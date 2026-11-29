@@ -134,6 +134,24 @@ printf '    %s\n' "$PACK_DIR/flashcat_serve.py"
 
 # ---------------------------------------------------------- 4. manifest.json
 step "Writing manifest.json"
+# 1.6.0 起 Splash 服务端在请求带 tools 时会把调用解析成 OpenAI tool_calls
+# （1.6 Qwen/GLM，1.7.2 起还有 Inkling）；更早的版本没有这条路径，不能声明。
+version_at_least() {
+  awk -v have="$1" -v need="$2" 'BEGIN {
+    n = split(have, a, "."); m = split(need, b, ".")
+    for (i = 1; i <= 3; i++) {
+      x = (i <= n ? a[i] : 0) + 0
+      y = (i <= m ? b[i] : 0) + 0
+      if (x > y) exit 0
+      if (x < y) exit 1
+    }
+    exit 0
+  }'
+}
+CAPABILITIES='"chat", "streaming", "vision", "reasoning", "singleModel", "draft"'
+if version_at_least "$VERSION" "1.6.0"; then
+  CAPABILITIES="$CAPABILITIES, \"tool-use\""
+fi
 cat > "$PACK_STAGING/manifest.json" <<EOF
 {
   "schemaVersion": 1,
@@ -170,7 +188,7 @@ cat > "$PACK_STAGING/manifest.json" <<EOF
   "defaultPort": $DEFAULT_PORT,
   "modelSwitch": "restart",
   "modelArgument": "id",
-  "capabilities": ["chat", "streaming", "vision", "reasoning", "singleModel", "draft"],
+  "capabilities": [$CAPABILITIES],
   "license": "Proprietary"
 }
 EOF

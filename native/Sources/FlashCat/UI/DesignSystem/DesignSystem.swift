@@ -27,6 +27,9 @@ enum DS {
         dark: 0xFFFFFF, light: 0xF4F6FA, darkAlpha: 0.05, lightAlpha: 1)
     /// 主画布 / 表单底。
     static let canvas = Color.adaptive(dark: 0x0E111B, light: 0xF2F4F8)
+    /// 详情页底色：沿用系统窗口底。原生统一工具栏是半透明的，底色不同
+    /// 会直接把标题栏染成另一档颜色，所以页面与顶部挡底必须共用这一个值。
+    static let pageFill = Color(nsColor: .windowBackgroundColor)
     /// 选中块、侧栏选中行、分段控件滑块。浅色是白色；夜间跟主题强调色走。
     static var selected: Color { ThemeRuntime.palette.selected.color }
     /// 窗口级浮层（弹出卡、菜单栏面板）。

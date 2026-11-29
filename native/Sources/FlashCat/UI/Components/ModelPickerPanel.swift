@@ -26,6 +26,8 @@ enum ModelPickerMetrics {
     static let width: CGFloat = 480
     static let maxHeight: CGFloat = 320
     static let emptyHeight: CGFloat = 96
+    /// 输入卡展开层的搜索行（33pt 输入 + 1pt 分隔线）。
+    static let searchHeight: CGFloat = 34
 
     static let floatingHorizontalPadding: CGFloat = 8
     static let inlineHorizontalPadding: CGFloat = 10
@@ -174,10 +176,12 @@ struct ModelPickerListContent: View {
             action: { onPick(model, engine) })
     }
 
-    private func capabilityBadge(for model: EngineModel) -> (symbol: String, help: String)? {
-        if model.supportsVideo { return ("film", "视频模型") }
-        if model.supportsImage { return ("photo", "图像模型") }
-        if model.supportsVision { return ("eye", "视觉模型") }
+    private func capabilityBadge(
+        for model: EngineModel
+    ) -> (symbol: String, label: String, help: String)? {
+        if model.supportsVideo { return ("film", "视频", "视频模型") }
+        if model.supportsImage { return ("photo", "图像", "图像模型") }
+        if model.supportsVision { return ("eye", "视觉", "视觉模型") }
         return nil
     }
 }
@@ -189,7 +193,7 @@ private struct ModelPickerRow: View {
     let selected: Bool
     let switching: Bool
     let stage: String
-    let capability: (symbol: String, help: String)?
+    let capability: (symbol: String, label: String, help: String)?
     let locked: Bool
     let action: () -> Void
 
@@ -218,10 +222,14 @@ private struct ModelPickerRow: View {
                         .frame(width: 12, height: 12)
                 } else {
                     if let capability {
-                        Image(systemName: capability.symbol)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(DS.text3)
-                            .help(L10n.t(capability.help))
+                        HStack(spacing: 3) {
+                            Image(systemName: capability.symbol)
+                                .font(.system(size: 10.5, weight: .medium))
+                            Text(L10n.t(capability.label))
+                                .font(.system(size: 9.5, weight: .medium))
+                        }
+                        .foregroundStyle(DS.text3)
+                        .help(L10n.t(capability.help))
                     }
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .bold))
@@ -363,6 +371,8 @@ struct ModelPickerInlinePanel: View {
     @State private var metrics = ModelPickerScrollMetrics()
     @State private var revealed = false
     @State private var positionedSelection = false
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
 
     private var shape: UnevenRoundedRectangle {
         UnevenRoundedRectangle(
@@ -373,37 +383,58 @@ struct ModelPickerInlinePanel: View {
             style: .continuous)
     }
 
+    private var filteredGroups: [ModelPickerGroup] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return groups }
+        return groups.compactMap { group in
+            let models = group.models.filter { model in
+                state.shortModelName(model.id).localizedCaseInsensitiveContains(needle)
+                    || model.id.localizedCaseInsensitiveContains(needle)
+            }
+            guard !models.isEmpty else { return nil }
+            return ModelPickerGroup(engine: group.engine, models: models)
+        }
+    }
+
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            if groups.isEmpty {
-                Text(L10n.t("暂无可用模型"))
-                    .font(DS.Font.sm)
-                    .foregroundStyle(DS.text3)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView(.vertical) {
-                    ModelPickerListContent(
-                        state: state,
-                        groups: groups,
-                        revealed: revealed,
-                        onPick: onPick
-                    )
-                    .padding(.horizontal, ModelPickerMetrics.inlineHorizontalPadding)
-                    .padding(.top, ModelPickerMetrics.topPadding)
-                    .padding(.bottom, ModelPickerMetrics.bottomPadding)
-                }
-                .scrollIndicators(.never)
-                .scrollPosition($scroll)
-                .onScrollGeometryChange(for: ModelPickerScrollMetrics.self) { geometry in
-                    ModelPickerScrollMetrics(
-                        offset: geometry.contentOffset.y,
-                        contentHeight: geometry.contentSize.height,
-                        viewportHeight: geometry.containerSize.height)
-                } action: { _, newValue in
-                    metrics = newValue
-                    positionSelectionIfNeeded(groups: groups, metrics: newValue)
+        VStack(spacing: 0) {
+            searchField
+            Rectangle()
+                .fill(DS.line)
+                .frame(height: 1)
+
+            ZStack(alignment: .topLeading) {
+                if filteredGroups.isEmpty {
+                    Text(L10n.t(query.isEmpty ? "暂无可用模型" : "没有匹配的模型"))
+                        .font(DS.Font.sm)
+                        .foregroundStyle(DS.text3)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView(.vertical) {
+                        ModelPickerListContent(
+                            state: state,
+                            groups: filteredGroups,
+                            revealed: revealed,
+                            onPick: onPick
+                        )
+                        .padding(.horizontal, ModelPickerMetrics.inlineHorizontalPadding)
+                        .padding(.top, ModelPickerMetrics.topPadding)
+                        .padding(.bottom, ModelPickerMetrics.bottomPadding)
+                    }
+                    .scrollIndicators(.never)
+                    .scrollPosition($scroll)
+                    .onScrollGeometryChange(for: ModelPickerScrollMetrics.self) { geometry in
+                        ModelPickerScrollMetrics(
+                            offset: geometry.contentOffset.y,
+                            contentHeight: geometry.contentSize.height,
+                            viewportHeight: geometry.containerSize.height)
+                    } action: { _, newValue in
+                        metrics = newValue
+                        positionSelectionIfNeeded(groups: filteredGroups, metrics: newValue)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(shape.fill(DS.floating))
@@ -431,7 +462,37 @@ struct ModelPickerInlinePanel: View {
             withAnimation(.easeOut(duration: 0.16)) {
                 revealed = true
             }
+            searchFocused = true
         }
+        .onChange(of: query) { _, _ in
+            positionedSelection = false
+            scroll.scrollTo(y: 0)
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(DS.text3)
+            TextField(L10n.t("搜索模型"), text: $query)
+                .textFieldStyle(.plain)
+                .font(DS.Font.prose(11.5))
+                .focused($searchFocused)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DS.text3)
+                }
+                .buttonStyle(.plain)
+                .help(L10n.t("清空搜索"))
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: ModelPickerMetrics.searchHeight - 1)
     }
 
     private func positionSelectionIfNeeded(
@@ -887,7 +948,9 @@ final class ModelPickerInlinePanelController: NSObject, NSWindowDelegate {
         let anchorRect = Self.screenRect(anchor)
         let width = max(240, anchorRect.width)
         let roomAbove = max(120, parent.frame.maxY - anchorRect.maxY - 10)
-        let height = min(ModelPickerCatalog.panelHeight(groups: groups), roomAbove)
+        let height = min(
+            ModelPickerCatalog.panelHeight(groups: groups) + ModelPickerMetrics.searchHeight,
+            roomAbove)
         let size = NSSize(width: width, height: height)
         let finalFrame = NSRect(
             x: anchorRect.minX,

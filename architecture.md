@@ -39,7 +39,7 @@ graph TD
 | --- | --- | --- |
 | `FlashCat` | macOS 壳：入口、装配根、编排层、媒体适配、菜单栏与七个原生页面 | [flashcat-app](native/Sources/FlashCat/SPEC.md) |
 | `UI` | 七个 SwiftUI 页面与控制台壳 | [flashcat-ui](native/Sources/FlashCat/UI-SPEC.md) |
-| `FlashCatCore` | 应用核心：对话 DTO/持久化、引擎运行时、模型目录与安装、`AppLog`、指标、`Ports/` 协议 | — |
+| `FlashCatCore` | 应用核心：对话 DTO/持久化、引擎运行时、模型目录与安装、`AppLog`、指标、`Ports/` 协议；`Plugins/` 与 `Workspaces/` 提供插件清单、侧栏快照、ToolboxStore、工作目录列表与 `workspaces.json` | — |
 | `FlashCatKit` | 引擎身份/端口/能力、清单解码、状态解析、路由、包安装、启动阶段判定 | [flashcat-kit](native/Sources/FlashCatKit/SPEC.md) |
 | `FlashCatKit/Gateway` | 只监听本机的双方言 HTTP 网关 | [flashcat-gateway](native/Sources/FlashCatKit/Gateway/SPEC.md) |
 | `FlashCatCLICore` / `FlashCatCLI` | `flashcat` 命令：解析、输出、控制客户端、离线读取与引擎安装 | [flashcat-cli](native/Sources/FlashCatCLICore/SPEC.md) |
@@ -54,7 +54,7 @@ graph TD
 | `Sources/FlashCatCore/` | 无 UI 的应用核心（独立 target） | 只 import Foundation / CoreGraphics / Combine / OSLog / `FlashCatKit`；不引用 `AppState` |
 | `App/` | 入口、菜单栏、状态栏、登录项、控制接口与网关适配、UI 状态 | 可以 import AppKit / SwiftUI |
 | `Composition/` | `AppState` 装配根与接线 | 只做对象构造与转发 |
-| `Orchestration/` | 对话 / 引擎 / 模型 / 下载 / Hub 编排与 App 侧端口协议 | 通过 `Ports` 协议与 Core 交互 |
+| `Orchestration/` | 对话 / 引擎 / 模型 / 下载 / Hub 编排与 App 侧端口协议；`Plugins/` 持有 WorkspaceCoordinator、ToolboxRuntime 与文件原语 | 通过 `Ports` 协议与 Core 交互 |
 | `Media/` | 依赖 AppKit / AVFoundation 的图像视频客户端、画廊与缩略图 | 只由 App 层装配 |
 | `UI/` | `DesignSystem/`、`Shell/`、`Components/`、`Features/<页面>/` | 只读 `AppState`，不取数、不写盘 |
 
@@ -84,6 +84,16 @@ graph TD
 **引擎运行时永不随应用打包。** 三个原因共同决定：pack 是 GB 级（oMLX 一个就 590 MB，全塞进来应用会从 15 MB 变成数 GB，签名与分发一起变复杂）；引擎有自己的上游发布节奏，做成 pack 才能让引擎页比对上游、单独更新而不发新版应用；引擎是上游项目的成果，重分发二进制存在许可与合规顾虑，所以仓库只发构建脚本、让用户机器自己装。
 
 **引擎差异收敛在 descriptor + adapter 两层。** descriptor 描述显示、端口、能力、模型目录布局、控制端点和遥测源；通用 OpenAI 兼容引擎可以只靠一份 manifest 接入。splash 的本地装配、oMLX 的多模型热加载这类真实差异，放进各自的编译期 adapter。业务层不再为具体引擎增加散落分支。
+
+**插件是目录里的声明式包，不是任意代码或 UI。** 启动时扫描两个位置：
+`Contents/Resources/plugins`（随 App 分发）与 `~/Library/Application Support/flashCat/plugins`
+（用户安装）。每个子目录只读一个 `plugin.json`：身份、能力、权限、侧栏展示参数与工具配方；
+Host 侧实现 `SidebarProvider` 与 `ToolboxRuntime` 两类扩展点。扫描不执行任何插件代码，
+单个包解析失败只产生一条 issue，其余插件照常加载。插件停用或目录被删除时，侧栏回退到
+`ChatThreadSections` 的时间分组，对话不再注册该插件的工具；`ChatThread.workspaceID`、
+`workspaces.json`、自定义工具与会话历史都仍归宿主，App 继续运行。安装 / 卸载就是增删目录，
+不需要重新编译或改二进制；插件自己的可变状态放在 `plugin-data/`，与扫描目录分开。
+MCP 桥仍不在本期范围。
 
 **网关自己打点。** 引擎层没有 per-session 指标：splash 只报累计比值，oMLX 只给聚合吞吐，MTPLX 连排队数都并进在跑数。唯一知道「每个请求什么时候进来、首个 token 何时到、一共吐了多少字」的地方就是网关本身，所以会话级读数在网关侧统计。
 

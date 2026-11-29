@@ -84,6 +84,26 @@ final class EngineCoreTests: XCTestCase {
         XCTAssertEqual(descriptor.modelControl?.load?.body?["default"], .bool(true))
     }
 
+    /// Splash 1.6 起服务端会在带 tools 的请求里把调用解析成 tool_calls，但旧 pack
+    /// 的 manifest 没声明这一位；按版本补上，1.4/1.5 不能补。
+    func testSplashPacksAdvertiseToolUseFrom16On() {
+        func descriptor(_ version: String) -> EngineDescriptor {
+            EngineDescriptor.resolve(
+                manifest: EngineManifest(
+                    id: .splash, name: "Splash", version: version, kind: .download,
+                    entrypoint: "python/bin/python3",
+                    launchProfiles: ["local": EngineLaunchProfile(args: ["serve"])],
+                    health: EngineHealthSpec(path: "/ready"),
+                    defaultPort: 8000, modelSwitch: .restart,
+                    capabilities: [.chat, .streaming], adapter: .splash))
+        }
+
+        XCTAssertFalse(descriptor("1.4.1").capabilitySet.contains(.toolUse))
+        XCTAssertFalse(descriptor("1.5.0").capabilitySet.contains(.toolUse))
+        XCTAssertTrue(descriptor("1.6.0").capabilitySet.contains(.toolUse))
+        XCTAssertTrue(descriptor("1.7.3").capabilitySet.contains(.toolUse))
+    }
+
     func testUnknownCapabilityIsPreservedInsteadOfThrowing() throws {
         let decoded = try JSONDecoder().decode(
             EngineCapability.self,

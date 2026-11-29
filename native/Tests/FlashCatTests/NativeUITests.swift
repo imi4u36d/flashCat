@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
+import SwiftUI
 import XCTest
 
 @testable import FlashCat
@@ -60,12 +61,119 @@ final class NativeUITests: XCTestCase {
         XCTAssertEqual(rows[1], ["A", "1"])
     }
 
+    func testTableColumnWidthsFollowContentAndCap() {
+        let header = [
+            MarkdownComposer.inlineTableCell("文件", isHeader: true, size: 15),
+            MarkdownComposer.inlineTableCell("作用", isHeader: true, size: 15),
+        ]
+        let longCell = MarkdownComposer.inlineTableCell(
+            String(repeating: "多行单元格内容，", count: 20), isHeader: false, size: 15)
+        let widths = MarkdownTableLayout.columnWidths(
+            rows: [header, [MarkdownComposer.inlineTableCell("index.html", isHeader: false, size: 15), longCell]],
+            style: .chat)
+
+        XCTAssertEqual(widths.count, 2)
+        XCTAssertGreaterThan(widths[0], 40)
+        XCTAssertLessThan(widths[0], 120)
+        // 长单元格封顶 320，不能把整张表撑到不可读。
+        XCTAssertEqual(widths[1], MarkdownTableLayout.maxColumnWidth, accuracy: 0.5)
+
+        // 资料卡的列宽含左右内边距，文字不能被内边距挤到折行。
+        let cardWidths = MarkdownTableLayout.columnWidths(
+            rows: [
+                header,
+                [
+                    MarkdownComposer.inlineTableCell("README.md", isHeader: false, size: 13.5),
+                    longCell,
+                ],
+            ],
+            style: .standard,
+            horizontalPadding: MarkdownTableLayout.cardHorizontalPadding * 2)
+        XCTAssertEqual(cardWidths[1], MarkdownTableLayout.maxColumnWidth, accuracy: 0.5)
+        let readmeWidth = ("README.md" as NSString).size(
+            withAttributes: [.font: DS.Font.proseNS(13.5, weight: .regular)]
+        ).width
+        XCTAssertGreaterThanOrEqual(
+            cardWidths[0],
+            readmeWidth + MarkdownTableLayout.cardHorizontalPadding * 2)
+    }
+
+    /// 表格的多行单元格必须把行撑开。曾经的实现把 `Grid` 放进横向
+    /// `ScrollView`，行高按单行算，第二行起文字全叠在一起（对话里
+    /// 「文件 / 行数 / 作用」这张表是最容易撞上的地方）。
+    @MainActor
+    func testTableRowsGrowWithWrappedText() {
+        func height(cell: String) -> CGFloat {
+            let markdown = """
+                | 文件 | 作用 |
+                |---|---|
+                | index.html | \(cell) |
+                """
+            let host = NSHostingView(
+                rootView: MarkdownView(text: markdown, style: .chat).frame(width: 520))
+            host.frame = NSRect(x: 0, y: 0, width: 520, height: 600)
+            host.layoutSubtreeIfNeeded()
+            return host.fittingSize.height
+        }
+
+        let singleLine = height(cell: "短说明")
+        let wrapped = height(cell: String(repeating: "很长的中文说明，", count: 12))
+        XCTAssertGreaterThan(wrapped, singleLine + 40)
+    }
+
     func testUnclosedFenceDoesNotLoseText() {
         let blocks = MarkdownBlock.parse("```\n仍有的内容")
         guard case .code(_, let code) = blocks[0].kind else {
             return XCTFail("未闭合的围栏仍按代码块呈现")
         }
         XCTAssertEqual(code, "仍有的内容")
+    }
+
+    /// 流式这一轮不能被回填成「已提交步骤」：那会把还在累积的整段思考按全文
+    /// 排版，主线程被每帧一次的重排占满，窗口整块画不出来（白屏）。
+    func testStreamingReasoningStaysLiveInsteadOfCommitted() {
+        let streaming = ChatMessage(
+            role: "assistant", content: "", model: "m",
+            reasoning: String(repeating: "思考一下这个问题。", count: 1000),
+            streaming: true)
+        let liveTurn = ConversationTurnBuilder.build(from: [streaming])[0]
+        XCTAssertTrue(liveTurn.workItems.isEmpty, "流式思考不能进已提交步骤")
+        XCTAssertEqual(liveTurn.liveReasoning, streaming.reasoning)
+
+        var finished = streaming
+        finished.streaming = false
+        let finishedTurn = ConversationTurnBuilder.build(from: [finished])[0]
+        XCTAssertEqual(finishedTurn.workItems.count, 1)
+        guard case .reasoning(let step) = finishedTurn.workItems[0] else {
+            return XCTFail("结束后思考应成为可折叠的工作历史")
+        }
+        XCTAssertEqual(step.text, finished.reasoning)
+    }
+
+    /// 思考再长，流式期间也只排版尾巴：行高不能随已累积字数增长。
+    /// 曾经的实现把整段思考当「旧消息」整段展开：1.5 万字、可选文本一次
+    /// 重排 11.8ms，流式每秒重排 60 次，主线程被占满，界面直接白屏。
+    @MainActor
+    func testStreamingReasoningRowHeightIgnoresAccumulatedLength() {
+        func height(_ reasoning: String) -> CGFloat {
+            let row = ConversationReasoningRow(
+                step: ConversationReasoningStep(id: "r", text: reasoning, duration: nil),
+                isLive: true,
+                animateStreaming: false,
+                liveStartedAt: nil,
+                open: .constant(false))
+            let host = NSHostingView(rootView: row.frame(width: 640))
+            host.frame = NSRect(x: 0, y: 0, width: 640, height: 1200)
+            host.layoutSubtreeIfNeeded()
+            return host.fittingSize.height
+        }
+
+        let unit = "这是一段很长的思考内容，用来验证流式期间不会整段展开排版。\n"
+        let short = height(String(repeating: unit, count: 40))
+        let long = height(String(repeating: unit, count: 400))
+
+        XCTAssertLessThan(short, 320, "流式思考只应露出最后几行")
+        XCTAssertEqual(long, short, accuracy: 2, "已累积的思考不能参与行高")
     }
 
     func testLogsFilterMapping() {

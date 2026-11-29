@@ -20,12 +20,18 @@ struct SettingsPage: View {
     /// 主题控制器单独观察：外观模式 / accent 家族变化时，设置页的分段与色板
     /// 要立刻跟上，但不把 mode 桥回 AppState（那会把窗口外观重置成系统浅色）。
     @ObservedObject var theme: ThemeController
+    /// 插件状态由壳层持有；设置页只读 / 调动作，不复制项目数据。
+    @ObservedObject var plugins: WorkspaceCoordinator
+    /// 扫描结果单独观察：插件被安装 / 卸载 / 重扫时，卡片和详情路由都要重算。
+    @ObservedObject var pluginHost: PluginHost
     /// 壳层在布局这一拍量到的详情区尺寸；宽 / 窄版式直接由它决定。
     let pageSize: CGSize
 
-    init(state: AppState, pageSize: CGSize) {
+    init(state: AppState, pageSize: CGSize, plugins: WorkspaceCoordinator) {
         _state = ObservedObject(wrappedValue: state)
         _theme = ObservedObject(wrappedValue: state.theme)
+        _plugins = ObservedObject(wrappedValue: plugins)
+        _pluginHost = ObservedObject(wrappedValue: state.pluginHost)
         self.pageSize = pageSize
     }
     @State var gatewayPort = ""
@@ -35,6 +41,7 @@ struct SettingsPage: View {
     @State var token = ""
     @State var showsChatParameters = false
     @State var confirmingResetDefaults = false
+    @State var pluginDetailID: String?
     @FocusState var focusedField: FocusField?
     @State var device = DeviceProfile.current()
     /// 思考设置走 `@AppStorage` 而不是本地镜像：`AppSettings` 不是
@@ -89,7 +96,26 @@ struct SettingsPage: View {
     var body: some View {
         let horizontal = Console.pageHorizontalPadding(compact: !isWide)
         ScrollView {
-            if isWide {
+            if let pluginDetailID,
+                let package = pluginHost.package(pluginDetailID)
+            {
+                PluginDetailPage(
+                    package: package,
+                    host: pluginHost,
+                    plugins: plugins,
+                    toolbox: state.toolbox,
+                    onBack: {
+                        withAnimation(DS.Motion.snappy) { self.pluginDetailID = nil }
+                    },
+                    onOpenChat: {
+                        state.section = .chat
+                        self.pluginDetailID = nil
+                    }
+                )
+                .padding(.horizontal, horizontal)
+                .padding(.top, Console.scrollTopInset(sidebarShown: state.showsSidebar))
+                .padding(.bottom, Console.contentBottomInset)
+            } else if isWide {
                 HStack(alignment: .top, spacing: Console.pageSectionGap) {
                     settingsNav
                         .padding(8)
@@ -135,6 +161,13 @@ struct SettingsPage: View {
         }
         .dsPageColumn()
         .onAppear(perform: load)
+        .onChange(of: section) { _, _ in pluginDetailID = nil }
+        .onChange(of: pluginHost.packages.map(\.id)) { _, ids in
+            // 正在看的插件被卸载：退回插件列表，而不是停在一个空详情页。
+            if let pluginDetailID, !ids.contains(pluginDetailID) {
+                self.pluginDetailID = nil
+            }
+        }
         .sheet(isPresented: $showsChatParameters) {
             ChatParametersSheet(state: state)
         }
@@ -290,6 +323,8 @@ struct SettingsPage: View {
                 thinkingCard(wide: wide)
                 imageCard
                 chatDefaultsCard
+            case .plugins:
+                pluginsCard(wide: wide)
             case .about:
                 infoCard
             }

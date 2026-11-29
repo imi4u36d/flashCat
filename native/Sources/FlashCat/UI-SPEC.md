@@ -27,7 +27,18 @@ SwiftUI / AppKit 视图，直接读取 `AppState` 的 `@Published` 状态，用�
 | `UI/Components/ModelFamily.swift` | 模型家族识别与家族徽标 |
 | `UI/Features/Models/ModelCardText.swift` | Hugging Face 模型卡的 Markdown 清洗 |
 | `UI/Features/Overview/OverviewPage.swift` | 当前模型条、三项实时指标、60 秒解码曲线、接口与运行状态卡、最近请求 |
-| `UI/Features/Chat/ChatPage.swift` | 会话转录、用户气泡 / 思考行 / 操作行（用户：复制 / 编辑重发；助手：复制 / 分支 / 重新生成）、新会话空态、输入卡与生成参数 |
+| `UI/Features/Chat/ChatPage.swift` | 对话页编排：转录、新会话空态、输入卡、生成参数与顶栏标题 |
+| `UI/Features/Chat/ChatTranscriptView.swift` | 轮次时间线：懒加载、贴底跟随、按会话的记忆、左侧轮次导航与「回到最新」 |
+| `UI/Features/Chat/Conversation/ConversationTurn.swift` | `ChatMessage[]` → 轮 / 工作历史 / 工作状态的纯投影与单测入口 |
+| `UI/Features/Chat/Conversation/ConversationTurnView.swift` | 单轮：用户气泡、工作历史、最终正文、附件 / 图片 / 视频与操作行 |
+| `UI/Features/Chat/Conversation/ConversationWorkHistoryView.swift` | 工作历史折叠、「已工作 N 秒 / 已停止」与思考 / 工具行 |
+| `UI/Features/Chat/Conversation/ConversationReasoningRow.swift` | 思考块：收起摘要、流式尾巴、240pt 正文与渐隐 |
+| `UI/Features/Chat/Conversation/ConversationToolCallRow.swift` | 工具调用摘要与展开内容；技能调用单独走一张卡 |
+| `UI/Features/Chat/Conversation/ConversationToolBatchRow.swift` | 连续只读调用的「查阅 N 项」聚合与展开 |
+| `UI/Features/Chat/Conversation/ConversationWorkingIndicator.swift` | Orbit 图标 + 扫光「工作中」+ 连续计时 |
+| `UI/Features/Chat/Conversation/ConversationStatusStrip.swift` | 输入卡上方的「N 个文件变更」状态胶囊 |
+| `UI/Features/Chat/Conversation/ConversationTurnRail.swift` | 左侧轮次条：悬停起峰、点击跳转 |
+| `UI/Features/Chat/Conversation/ChatMessageBits.swift` | 消息操作行的小按钮 |
 | `Core/Chat/ChatThreadSections.swift` | 侧栏「工作区」的搜索、置顶与按日期分组 |
 | `UI/Features/Chat/ChatRecents.swift` | 对话页顶栏的历史入口、新建对话按钮与会话弹层 |
 | `UI/Components/MarkdownView.swift` | 对话正文的块级 Markdown 渲染（标题/列表/表格/代码/引用）；代码块是等宽纯文本 + 行号栏，不做语法高亮（高亮把长代码切成一堆属性片段，首帧排版会慢数倍） |
@@ -43,12 +54,24 @@ SwiftUI / AppKit 视图，直接读取 `AppState` 的 `@Published` 状态，用�
 | `UI/Features/Engines/EngineConfigSheet.swift` | 单台引擎的调优开关 |
 | `UI/Features/Logs/LogsPage.swift` | 日志：合并全部引擎、来源 / 级别 / 搜索同一行、暂停、复制、清空 |
 | `Core/Logs/LogFeed.swift` | 多引擎日志尾巴合并、来源标签与按引擎指纹的增量裁剪 |
-| `UI/Features/Settings/SettingsPage.swift` | 分区设置：通用 / 模型来源 / 接口 / 对话 / 关于 |
+| `UI/Features/Settings/SettingsPage.swift` | 分区设置：通用 / 模型来源 / 接口 / 对话 / 插件 / 关于 |
 | `UI/Features/Lab/LabPage.swift` | 画廊：图片 / 视频网格、时长角标、多选导出、缩略图预取与详情入口 |
 | `UI/Features/Lab/GalleryDetailSheet.swift` | 生成结果详情：大图、视频播放、参数与提示词复用 |
 | `UI/Features/Chat/ChatColumn.swift` | 对话列宽换算：拖动上下限、落盘夹取与气泡 / 输入卡派生 |
 | `UI/Components/VideoPlayback.swift` | 用 QuickTime 打开生成视频，失败退回默认应用 |
 | `UI/Features/Launch/LaunchPage.swift` | 首次启动的硬件推荐与引擎安装 |
+| `UI/Shell/ProjectSidebar.swift` | 插件接管后的任务树：工作目录行、普通对话行、任务行、显示更多、项目移动与时间读数 |
+| `UI/Features/Plugins/PluginCenterSection.swift` | 设置 → 插件：两个插件卡、启停与详情入口 |
+| `UI/Features/Plugins/PluginDetailPage.swift` | 插件详情：工作目录或工具清单、启停、删除/恢复 |
+| `UI/Features/Plugins/ToolEditorSheet.swift` | 工具编辑器：参数、步骤、权限、保存 |
+| `UI/Features/Chat/ToolApprovalSheet.swift` | Agent 审批：写盘 diff，或工具箱创建/修改/删除预览 |
+| `Orchestration/Plugins/WorkspaceCoordinator.swift` | 插件侧视图状态：启用、工作目录、当前项目、排序与快照 |
+| `Orchestration/Plugins/WorkspaceToolRunner.swift` | 文件原语：list/read/search/write/copy/move/mkdir/delete/stat、路径围栏与写盘审批 |
+| `Orchestration/Plugins/ToolboxRuntime.swift` | 工具注册、配方执行、tool.* 元工具与工具改动审批 |
+| `Orchestration/Plugins/ToolCallTextParser.swift` | 文本工具协议解析：`tool` 代码块 / `<tool_call>` JSON / Qwen3 XML / Inkling 2 原生帧 / Mistral `[TOOL_CALLS]` / Llama `<\|python_tag\|>`、可见正文剥离 |
+| `Orchestration/Chat/ChatRunner+Agent.swift` | 有工作目录的对话循环：工具注册、原生 / 文本协议、执行、结果回填、收尾 |
+| `FlashCatCore/Plugins/` | PluginKit 描述符、PluginSettings、SidebarSnapshot、ToolboxStore 与工具定义 |
+| `FlashCatCore/Workspaces/` | Workspace 模型、工作目录列表与 `workspaces.json` 持久化（含旧根目录迁移） |
 | `UI/DesignSystem/DesignSystem.swift` / `DesignSystem+Shared.swift` / `Theme.swift` | 唯一设计源 `DS`、共享基础原语与三档原生外观（`跟随系统` / `日间` / `夜间`） |
 
 ## 窗口 chrome
@@ -111,54 +134,89 @@ SwiftUI / AppKit 视图，直接读取 `AppState` 的 `@Published` 状态，用�
 
 ## 对话
 
-对话页版式对齐 Splash 的 `ChatScreen` / `Composer` / `transcript`：
+对话页按 ZCode v4 的「轮」阅读语义重写；输入卡与壳层沿用原设计。
 
-- **单列转录。** 内容列默认 744pt（Splash 的 680pt 正文 + 左右各 32pt），正文、输入卡和
-  「回到最新」都在这条列上。列右边缘仍可拖动（下限 744，上限「页面宽度 − 40」），
-  双击回到默认；拖动只改内存值，松手才写 `UserDefaults("chat.columnWidth")`，读取时
-  按窗口夹一次但不回写。气泡最宽 = 列宽 − 64 − 88（默认 592）。转录底部留 44pt，
-  最后一行不会贴到输入卡的阴影上。
-- **用户消息。** 右对齐、轻玻璃强调色气泡（`DS.surface` 叠加强调色渐变、上亮下淡玻璃高光描边与轻投影），圆角 18pt；正文
-  15pt / 行距 3，图片 120pt 见方、圆角 12、不加内侧描边（图片自身收边），多图之间只留间距。行悬停浮出圆角胶囊操作行（复制 / 编辑重发，
-  胶囊只用底色不描边）；编辑会先确认「这之后的 N 条回答会被删除」。
-- **助手消息。** 不套外框气泡，顶部带 `ModelFamilyIcon` + 模型名身份行（流式时带呼吸点），下方是折叠思考块（收起为紧凑胶囊，展开为 `DS.bg` 浅底 + 强调色左竖条 + 思考正文，不再描边）；
-  正文按 Splash 的 15pt / 24pt
-  节奏渲染，标题 20 / 17 / 15，列表标记右对齐成一列，表格只留行间发丝线，代码块用
-  磨砂玻璃卡底 + 高光边 + 语言栏 + 复制图标，引用块配强调色竖条与浅底；代码按语言着色并带固定行号栏。正文下方是操作行：复制、从这里分支（把到这条回答为止的对话复制到新会话）、最后一轮的「重新生成」，
-  后面跟模型名 / tok/s / tokens / 首字 / 「已停止」。最后一轮常显（流式期间也显示），
-  更早的消息悬停才浮出，免得整页挂满操作行。
-- **流式输出与滚动。** `StreamingMarkdownView` 与思考正文都按 Splash `page.paced` 的节奏吐字：
-  每帧放出剩余积压的 `1 − e^(−dt/100ms)`，至少一个字符；首次出现整段显示，流结束
-  立即补齐。思考流式期间只显示最新约 5 行（顶部渐隐），正文开始或用户点开后展开
-  全文。转录区 `ScrollView` 带有顶部 16pt / 底部 24pt 的透明渐隐遮罩；在底部时跟随内容长高，往上翻后不再抢滚动；滚离底部浮出 32pt 的
-  玻璃「回到最新」圆钮。
-- **新会话。** 居中展示 66pt 玻璃品牌徽章（带柔和强调色光晕）与欢迎语「有什么可以帮你的？」；欢迎组不摆启动键，只留输入卡里的可交互玻璃状态胶囊（点击可切换模型）。
-  输入卡与欢迎组放在剩余空间约 1/3 处；
-  第一条消息发出后输入卡平滑移到页脚（24pt），转录在它上方淡入。两种状态共用同一个
-  输入卡视图，文本视图、输入法和光标不会重建。
-- **输入卡。** 22pt 圆角 `DS.floating` 玻璃浮层、聚焦时亮起单圈强调色描边与外侧柔光环、未聚焦时上亮下淡高光边；内边距 16/13/16/10，控件行间距 8。
-  上方是提示行、排队消息条与附件 chip 行。附件统一成 40pt chip：缩略图 / 类型图标 + 文件名 + 角色与尺寸 + 移除键；底图、首尾帧、参考图、参考视频、对话图片与文件共用同一种形状，旧的首尾帧槽位与附件分隔线取消。
-  下面是 15pt 单行起、最多 220pt 的输入框；输入区固定保留 44pt 高度，未聚焦与聚焦同高，只有焦点环随焦点变化。
-  底排从左到右：附件加号（媒体模型列出底图 / 首尾帧 / 参考图 / 参考视频；文本模型列出图片（仅视觉模型）与文件；媒体模型保留参数按钮）、「画」开关、图像工具模型、
-  上下文环（15pt，仅有占用时出现，悬停给出精确数字）、模型选择器（引擎图标 + 完整模型 id，无底色、无描边、无箭头，点 id 换模型）、
-  思考级别（脑图标 + 自动 / 关闭 / 低 / 中 / 高 / 极高，点开切换）、30pt 圆形发送 / 终止键（常态主题色实心圆 + 白箭头；生成中原地变红色实心 + 白色方格，图标不靠半透明区分状态）。
-  文本模型的生成参数收进设置页「对话参数」；思考级别直接在底排切换。文本 / 视觉模型的文件附件支持纯文本、源码、PDF 与 RTF，挂上时抽取文字，发送时并进引擎正文，气泡只显示「回形针 + 文件名」胶囊；视觉模型可挂图片。⌘V 粘贴 Finder 文件或截图会进附件，纯文本仍按原生粘贴；非视觉模型贴图会提示换视觉模型。带附件的消息不排队。
-  生成中继续输入并回车会把草稿排进队列：输入框上方按条显示「排队中 · 预览 · 取消」，当前回复结束后按顺序自动续发；
-  页面不在前台时先压住，切回来再发。占位提示只在未聚焦且草稿为空时显示，光标进来就收起，
-  避免和插入点叠在一起。上下文到 80% / 95% 时，输入卡上方出现提示与「新建对话」。
-- **模型列表与输入卡一体。** 对话页底排的模型入口不再打开独立浮层：列表直接长在输入卡上方，与输入卡同宽、零间隙、共用一条外边框，列表 320 封顶、超出在卡内滚动；打开时输入卡顶边拉直、模型名转强调色并出现下划线、焦点环熄灭并露出占位提示，收起后焦点与焦点环一起回来。概览页的入口仍是贴边浮层，但右缘对齐按钮、上沿贴住按钮下沿（压住顶栏底边 12pt），从按钮右下角 260ms 展开，按钮本身进入强调色开启态。自绘滚动条是 4pt 细胶囊，悬停 / 拖动 6pt、拖动转强调色；拇指可拖、点轨道跳转。模型按引擎分组，行高 30，组头 24；选中行 `accentSoft`，尾部是对勾与视觉 / 图像 / 视频能力图标。当前模型在一屏之外时，打开会先滚到它；点外部、Esc、切 Space 或移动窗口都会收起。
-- **对话页顶栏。** 有消息时右侧展示当前模型玻璃胶囊（`ChatModelControl`，只用底色不描边）与新建对话描边按钮，底缘带一条柔和发丝分隔线；新会话空态保持通透无分隔线。
-- **每个会话独立草稿。** 文本与图片 / 视频附件按 `currentThreadID` 存在
-  `ChatDraftStore.drafts` 里（单独的 store，不桥回 AppState，避免逐字重绘整个壳层）；
-  切会话、切页只换键，不会把上一段对话的附件带进下一段。
-- **会话列表。** 「最近对话」带搜索（标题与消息正文），按置顶 / 今天 / 昨天 / 最近 7 天 /
-  最近 30 天 / 更早分组；置顶的按置顶时间倒序。每行悬停浮出「…」菜单，右键同一组动作：
-  置顶 / 取消置顶、重命名…、删除…。顶栏只显示当前会话标题 + 下拉箭头，菜单同样三项；
-  删除与改名由壳层统一弹确认 / 输入框。历史上限 200 条，改名与置顶在每轮保存后保留。
-- **对话页的会话入口。** 顶栏在标题左侧常驻 `clock.arrow.circlepath`，点开一张
-  300pt 宽的实色浮层：标题行是「最近对话」+「新对话」，下面是同一套搜索与分组列表，
-  点会话、新建、改名或删除后浮层自动收起；顶栏右侧常驻「新对话」按钮。边栏收起时
-  也能在对话页里换会话、开新对话。
+- **转录单位是轮，不是消息。** `ChatTranscriptView` 先用 `ConversationTurnBuilder` 把扁平的
+  `ChatMessage[]` 折成 `ConversationTurn`：一问 + 它下面的 assistant 工作。`LazyVStack`
+  只按轮懒加载，已结束的轮通过 `ConversationTurnCache` 按消息指纹缓存，流式 token 只重算
+  最后一段。
+- **工作历史。** assistant 的思考与工具调用按发生顺序排在工作历史里。运行中整轮展开、顶部
+  不显示耗时；正常结束后默认折成「已工作 N 秒」，最终正文始终留在折叠区外；被停止 /
+  没有最终正文时强制展开，状态显示「已停止」，不带耗时。历史里每段思考、每条工具调用各自
+  可展开，展开状态只属于当前会话 UI，不落盘。
+- **思考块。** 收起态一行：`思考 持续了 N 秒`；运行中显示扫光「正在思考」+ 最后一行非空
+  文本（只排尾巴，不整段重排）。展开后左侧 2pt 竖线、正文最高 240pt 内部滚动，流式时
+  自动贴底并带上下渐隐。
+- **工具卡。** 收起是一行「图标 + 动作（读取 / 写入 / 搜索 / 技能…）+ 路径 / 参数 + 状态」；
+  展开后参数与结果用等宽文本。技能调用单独一张卡：`技能 <name>` + 原文输出，卡内最高
+  140pt 滚动。连续只读工具按 ZCode 的 Explore 聚合：收起是一行「查阅 N 项」，展开
+  仍是逐条工具行；相邻只读批次会合并。
+- **用户消息。** 右对齐实色气泡（`DS.surface` + 1px `DS.line`，圆角 14 / 右上 5），不再是
+  强调色玻璃；正文 15pt / 行距 3。附件、图片、首尾帧与参考素材仍在气泡上方。
+- **助手正文。** 不套气泡、不再逐条显示模型身份行；模型名 / tok/s / tokens / 首字收进
+  正文下方操作行的读数里。正文用 `StreamingMarkdownView`，图片、视频、图注与 seed 复制
+  沿用原逻辑。复制 / 分支 / 重新生成仍是悬停或最后一轮常显。
+- **运行反馈。** 运行中的轮底部显示 Orbit 圆点 + 扫光「工作中」+ 连续计时（`3 分 51 秒`），
+  350ms 后才出现，避免快速回答闪一下。
+- **轮次导航。** 转录左侧有一条 22pt 宽的轮次条：每一问一根小横条，悬停起峰并给出首行
+  预览，点击滚到那一轮；轮次少于 2 条时不显示。滚动时按视口内第一轮高亮，回到底部
+  时高亮最后一轮。
+- **文件变更胶囊。** 输入卡上方居中显示「N 个文件变更」，点开列出本会话成功写入 / 复制 /
+  移动 / 新建 / 删除的文件；没有变更时不占高度。
+- **滚动。** 保留按会话记忆与贴底跟随；内容长高时只有本来就贴底的人才跟随，历史收起导致
+  内容变矮时补一次定位。滚离底部浮出 32pt 的「回到最新」圆钮。消息层不再加渐隐 mask，
+  交给滚动视口原生裁剪。
+- **布局。** 内容列仍由 `ChatColumn` 控制（默认 744pt，可拖宽），每轮间距 28pt，列内左右
+  32pt，底部 44pt 让最后一行不贴输入卡。输入卡、文件变更胶囊和转录共用同一条列。
+- **新会话。** 保持居中品牌徽章与「有什么可以帮你的？」，第一条消息发出后输入卡移到页脚、
+  转录在它上方淡入。
+
+## 插件侧栏与 Agent
+
+- **侧栏接管。** 内置 Workspace Organizer 启用时，标题区是「任务列表」+ 搜索 + 筛选；
+  新建会话放在项目行上。项目行不再有折叠箭头，点击项目行或普通对话行折叠 / 展开任务区；
+  悬停项目行出现「新建会话」与「更多」，更多里提供置顶 / Finder / 从侧栏删除
+  （只移除视图归属，不删任务与磁盘目录）。
+  项目行 28pt、任务行 28pt，每个项目先铺 4 条再给「显示更多」；置顶项目排在最前。
+  折叠项目与「显示更多 / 收起」都走 0.28s 的高度动画：外框高度插值、内容按上沿裁切，
+  行随高度逐行露出 / 收回，下面的分组同步滑动；不用条件插行，避免整块行瞬间出现。
+  动画期间内容保持挂载、结束后释放；`accessibilityReduceMotion` 下直接切到终态。
+  最后是固定语义的「普通对话」，它也能从行内新建会话。任务行右键除置顶 / 改名 / 删除外
+  多一个「移动到项目」。停用插件或 provider 故障时立即回退到 `ChatThreadSections` 的时间
+  分组，工作目录与归属仍保留在 Host。
+- **两条根。** `ChatThread.workspaceID` 是用户打开的工作目录路径，nil 表示 APP 托管的
+  对话根，侧栏显示为「普通对话」。它随 `chat-history.json` 落盘；`ChatHistory.save`
+  重建线程时显式继承旧值，旧历史缺键解码为 nil。`workspaces.json` 只存用户主动打开过的
+  工作目录列表；插件开关与排序在 UserDefaults（`plugins.workspaceOrganizer.*`）。
+  没有工作区根、没有子目录扫描、没有重新扫描。新任务从标题栏铅笔菜单明确选择作用域：
+  当前工作目录、普通对话，或打开一个工作目录并直接建任务；项目行的 + 也走同一个
+  `NSOpenPanel`。旧 `workspaces.json` 的 `rootPath` 会迁移成一个工作目录，扫出来的子项目
+  不再自动成为项目；失去归属的任务留在「普通对话」，消息不丢。
+- **插件中心（设置 → 插件）。** 两张卡：任务列表、工具箱。每张卡只做启停与「详情」；
+  设置内全页详情，不带根目录 / 重扫 / 项目清单。任务列表负责工作目录与普通对话；
+  工具箱负责工具、权限与工具管理。
+- **工具箱。** 内置文件原语（list/read/search/write/copy/move/mkdir/delete）与六个
+  `tool.*` 元工具。详情页按自定义 / 内置 / 工具管理列出全部工具，支持启停、编辑、复制、
+  删除与恢复内置；参数、步骤、权限都是可编辑数据。工具配方只允许原语与
+  `filter.extensions` / `template`，不能引用元工具。
+- **Agent 对话。** 当前会话有 `workspaceID` 且工具箱启用时，`ChatRunner+Agent` 从
+  ToolboxRuntime 取当前工具表，多轮执行。读取自动，写入/移动/删除弹 `ToolApprovalSheet`；
+  自定义配方的批量写入按本次执行审批。路径相对工作目录，规范化 + 符号链接检查后拒绝越界。
+  工具卡展示调用名、路径与结果摘要；输入卡不重复项目名或引擎能力。
+  引擎能力只在内部选择线格式：`.toolUse` 取自已安装 pack 的 manifest（内置描述符只做兜底；
+  Splash 1.6 起按版本补上，1.6 解析 Qwen/GLM，1.7.2 起解析 Inkling），支持时走原生
+  `tool_calls`，否则走文本协议。原生路径把工具 schema 作为 `tools` 下发，引擎负责把模型
+  标签翻译成 OpenAI 结构；只有引擎不解析时，文本协议才从正文里辨认这些方言。
+  文本协议按标记认方言，不跟引擎绑定：`tool` 代码块 / `<tool_call>` JSON（本应用与 Hermes）、
+  Qwen3 的 `<function=…><parameter=…>` XML、Inkling 2 的
+  `<|message_model|>…<|content_invoke_tool_json|>` 帧、Mistral 的 `[TOOL_CALLS]`、
+  Llama 3.x 的 `<|python_tag|>`。引擎没把原生标签翻译成 `tool_calls` 时，这些内容会
+  原样落进正文，解析后按同一个工具流程执行并从可见正文里摘掉。
+- **对话里更新工具。** `tool.create / update / delete` 也走同一个审批弹层：创建/修改展示
+  定义预览，删除展示影响；批准后写入 ToolStore 并热注册，下一轮即可调用。工具定义不执行
+  任意脚本；Shell 与网络关闭。
+- **边界。** 插件只提供结构化侧栏 / 工具描述，不加载任意 SwiftUI 或 WebView；写盘只有
+  「允许本次 / 拒绝」（不记忆「始终允许」）。
 
 ## 画廊
 
@@ -326,3 +384,6 @@ SwiftUI / AppKit 视图，直接读取 `AppState` 的 `@Published` 状态，用�
   表格与行内语法；嵌套列表、脚注与 HTML 原样显示。
 - **超长对话仍是一次性重排。** `LazyVStack` 只实例化可见行，但流式期间最后一条
   消息每帧重解析 Markdown；八千字回答的尾段成本仍是 O(n)。
+- **工具首期只做配方。** 没有外部工具脚本、脚本沙箱、工具市场或「始终允许此项目」的写盘记忆；
+  工具定义可编辑、可删除、可恢复内置。Agent 工具不依赖引擎声明：支持 `.toolUse` 时走原生
+  `tool_calls`，否则走文本协议兜底。

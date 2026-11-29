@@ -20,8 +20,13 @@ enum MainWindow {
 
     static func show() {
         NSApp.activate(ignoringOtherApps: true)
-        // 窗口还在（只是被关到后台）时直接抬到前面，避免重复开窗。
-        if let window = NSApp.windows.first(where: { $0.title == "flashCat" && $0.canBecomeMain }) {
+        // 窗口还在（只是被关到后台 / 最小化）时直接抬到前面，避免重复开窗。
+        // 已经关闭的窗口也在 NSApp.windows 里；对它 makeKeyAndOrderFront 不会
+        // 重新建窗，必须走 openWindow，否则点 Dock 图标会看起来没反应。
+        if let window = NSApp.windows.first(where: { $0.title == "flashCat" && $0.canBecomeMain }),
+            window.isVisible || window.isMiniaturized
+        {
+            if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
             return
         }

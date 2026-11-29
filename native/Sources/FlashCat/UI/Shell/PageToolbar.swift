@@ -99,7 +99,7 @@ struct DSGlobalStatusCluster: View {
         case .failed:
             return (L10n.t("异常"), DS.err, false)
         case .ready where state.canChat:
-            return (L10n.t("运行中"), DS.ok, true)
+            return (L10n.t("引擎运行"), DS.ok, true)
         case .starting, .stopping:
             let stage = state.engineStageText
             return (stage.isEmpty ? L10n.t(state.serverState.rawValue) : stage, DS.warn, true)
@@ -272,7 +272,7 @@ private struct DSEngineToolbarPopover: View {
     private var status: (text: String, color: Color, live: Bool) {
         switch state.serverState {
         case .failed: return ("异常", DS.err, false)
-        case .ready where state.canChat: return ("运行中", DS.ok, true)
+        case .ready where state.canChat: return ("引擎运行", DS.ok, true)
         case .starting, .stopping:
             let stage = state.engineStageText
             return (stage.isEmpty ? state.serverState.rawValue : stage, DS.warn, true)

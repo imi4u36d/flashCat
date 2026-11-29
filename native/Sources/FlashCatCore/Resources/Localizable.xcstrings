@@ -161,6 +161,16 @@
         }
       }
     },
+    "%@ 个模型 · 按 Token 排序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ models · sorted by tokens"
+          }
+        }
+      }
+    },
     "%@ 安装失败：%@": {
       "localizations": {
         "en": {
@@ -197,6 +207,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ endpoint copied"
+          }
+        }
+      }
+    },
+    "%@ 月 %@ 日 · %@ 段对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@/%@ · %@ conversations"
+          }
+        }
+      }
+    },
+    "%@ 本《爱丽丝漫游奇境》": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ copies of Alice's Adventures in Wonderland"
+          }
+        }
+      }
+    },
+    "%@ 段": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sessions"
+          }
+        }
+      }
+    },
+    "%@ 段会话 · %@ 条消息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sessions · %@ messages"
           }
         }
       }
@@ -351,6 +401,36 @@
         }
       }
     },
+    "%d / %d 个工具启用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d / %d tools enabled"
+          }
+        }
+      }
+    },
+    "%d 个": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d"
+          }
+        }
+      }
+    },
+    "%d 个工作目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d working directories"
+          }
+        }
+      }
+    },
     "%lld / %lld 已安装": {
       "localizations": {
         "en": {
@@ -471,6 +551,16 @@
         }
       }
     },
+    "%lld 个文件变更": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld file changes"
+          }
+        }
+      }
+    },
     "%lld 个权重": {
       "localizations": {
         "en": {
@@ -481,12 +571,42 @@
         }
       }
     },
+    "%lld 个模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld models"
+          }
+        }
+      }
+    },
     "%lld 个活跃会话": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "%lld active sessions"
+          }
+        }
+      }
+    },
+    "%lld 分": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min"
+          }
+        }
+      }
+    },
+    "%lld 分 %lld 秒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min %lld s"
           }
         }
       }
@@ -507,6 +627,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld frames"
+          }
+        }
+      }
+    },
+    "%lld 时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld h"
+          }
+        }
+      }
+    },
+    "%lld 时 %lld 分": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld h %lld min"
           }
         }
       }
@@ -541,6 +681,16 @@
         }
       }
     },
+    "%lld 秒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld s"
+          }
+        }
+      }
+    },
     "%lld 秒前": {
       "localizations": {
         "en": {
@@ -567,6 +717,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld running"
+          }
+        }
+      }
+    },
+    "%lld 项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld items"
           }
         }
       }
@@ -601,6 +761,16 @@
         }
       }
     },
+    "30 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 days"
+          }
+        }
+      }
+    },
     "4 秒": {
       "localizations": {
         "en": {
@@ -617,6 +787,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "5s"
+          }
+        }
+      }
+    },
+    "7 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 days"
           }
         }
       }
@@ -697,6 +877,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Overlay Opacity"
+          }
+        }
+      }
+    },
+    "Agent 可读取项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent can read this project"
+          }
+        }
+      }
+    },
+    "Agent 工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent tools"
+          }
+        }
+      }
+    },
+    "Agent 工具需要引擎支持工具调用（如 MLX-Serve）：读取自动执行，写入前展示 diff 并等待确认。停用插件后侧栏回到时间分组，项目与任务归属保留。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent tools require an engine with tool calling (e.g. MLX-Serve): reads run automatically; writes show a diff and wait for confirmation. Disabling the plugin returns the sidebar to the date view and keeps projects and task assignments."
+          }
+        }
+      }
+    },
+    "Agent 请求写入文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent wants to write a file"
           }
         }
       }
@@ -861,6 +1081,16 @@
         }
       }
     },
+    "OpenAI 兼容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenAI compatible"
+          }
+        }
+      }
+    },
     "PLE 内存": {
       "localizations": {
         "en": {
@@ -927,6 +1157,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "REF2VA requires at least one reference image or video clip."
+          }
+        }
+      }
+    },
+    "Shell 关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shell · off"
+          }
+        }
+      }
+    },
+    "TOKEN · 近 30 天 %@ 段会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tokens · %@ sessions in the last 30 days"
+          }
+        }
+      }
+    },
+    "TOKEN · 近 7 天 %@ 段会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tokens · %@ sessions in the last 7 days"
+          }
+        }
+      }
+    },
+    "Token 总量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total tokens"
           }
         }
       }
@@ -1031,6 +1301,16 @@
         }
       }
     },
+    "· %d 个自定义": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· %d custom"
+          }
+        }
+      }
+    },
     "↑↓ 选择 · 回车运行 · ESC 关闭": {
       "localizations": {
         "en": {
@@ -1087,6 +1367,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "\"%@\" has %lld messages. They are deleted with it and cannot be recovered."
+          }
+        }
+      }
+    },
+    "一个会话只算一次：归给它消息最多的模型。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each session counts once, attributed to its most-used model."
+          }
+        }
+      }
+    },
+    "一个会话只算一次：归给它消息最多的模型。点一行切到该模型。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each session counts once, attributed to its most-used model. Click a row to switch to it."
           }
         }
       }
@@ -1201,6 +1501,16 @@
         }
       }
     },
+    "上次扫描 %@ · %d 个插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last scan %@ · %d plugins"
+          }
+        }
+      }
+    },
     "上次运行": {
       "localizations": {
         "en": {
@@ -1237,6 +1547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Next"
+          }
+        }
+      }
+    },
+    "下次启动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next launch"
           }
         }
       }
@@ -1461,6 +1781,36 @@
         }
       }
     },
+    "个工作目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "working directories"
+          }
+        }
+      }
+    },
+    "个工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tools"
+          }
+        }
+      }
+    },
+    "个工具启用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tools enabled"
+          }
+        }
+      }
+    },
     "中": {
       "localizations": {
         "en": {
@@ -1477,6 +1827,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Main Window"
+          }
+        }
+      }
+    },
+    "主题色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theme color"
+          }
+        }
+      }
+    },
+    "主题色预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theme color preview"
           }
         }
       }
@@ -1531,6 +1901,16 @@
         }
       }
     },
+    "仅统计本机已保存会话 · 保留最近 %@ 段": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local saved sessions only · %@ retained"
+          }
+        }
+      }
+    },
     "今天": {
       "localizations": {
         "en": {
@@ -1547,6 +1927,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Download one of the recommendations below, or use the Model Hub and choose this engine."
+          }
+        }
+      }
+    },
+    "从侧栏移除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from Sidebar"
           }
         }
       }
@@ -1577,6 +1967,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pick a model on the Models page"
+          }
+        }
+      }
+    },
+    "从第一段对话开始累计": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starts counting from your first conversation"
           }
         }
       }
@@ -1621,6 +2021,36 @@
         }
       }
     },
+    "任务不会删除，会回到「未归类」。重新扫描可以再加回来。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks are not deleted; they return to Unfiled. Rescan to add the project back."
+          }
+        }
+      }
+    },
+    "任务列表": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks"
+          }
+        }
+      }
+    },
+    "优化工作区目录结构": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace Organizer"
+          }
+        }
+      }
+    },
     "会从图库移除并从磁盘删除 %lld 个文件，无法恢复。": {
       "localizations": {
         "en": {
@@ -1657,6 +2087,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sessions"
+          }
+        }
+      }
+    },
+    "会话与 Token 都来自本机消息记录，删掉的会话不计入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions and tokens come from local message history; deleted sessions are excluded."
+          }
+        }
+      }
+    },
+    "会重置内置工具，自定义工具不变。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-ins will reset. Custom tools stay."
+          }
+        }
+      }
+    },
+    "位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location"
           }
         }
       }
@@ -1707,6 +2167,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sent as a system message before every conversation"
+          }
+        }
+      }
+    },
+    "你 %@ · 模型 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You %@ · Model %@"
           }
         }
       }
@@ -1791,12 +2261,42 @@
         }
       }
     },
+    "保存修订": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save revision"
+          }
+        }
+      }
+    },
+    "保存后立即对 Agent 生效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies to the Agent immediately."
+          }
+        }
+      }
+    },
     "保持构图，重绘细节": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Preserve composition and refine details"
+          }
+        }
+      }
+    },
+    "信息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Info"
           }
         }
       }
@@ -1891,12 +2391,62 @@
         }
       }
     },
+    "停用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disable"
+          }
+        }
+      }
+    },
+    "允许创建": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow creation"
+          }
+        }
+      }
+    },
+    "允许执行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow run"
+          }
+        }
+      }
+    },
+    "允许本次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow once"
+          }
+        }
+      }
+    },
     "先在引擎页装一个运行时": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Install a runtime on the Engines page"
+          }
+        }
+      }
+    },
+    "先在模型库下载一个模型；启动引擎后，这里会按消息落盘的 Token 用量、模型与时间聚合出整页统计。全部在本机计算，不上传任何内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download a model from the library first. Once the engine starts, this page aggregates token usage, models and time from saved messages — all computed locally, nothing is uploaded."
           }
         }
       }
@@ -1947,6 +2497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "All"
+          }
+        }
+      }
+    },
+    "全部任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All tasks"
           }
         }
       }
@@ -2111,6 +2671,16 @@
         }
       }
     },
+    "关闭。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off."
+          }
+        }
+      }
+    },
     "关闭三步清单": {
       "localizations": {
         "en": {
@@ -2177,6 +2747,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dismiss notification"
+          }
+        }
+      }
+    },
+    "其他 %@ 个模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ other models"
           }
         }
       }
@@ -2281,12 +2861,82 @@
         }
       }
     },
+    "内置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in"
+          }
+        }
+      }
+    },
     "内置对话": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Built-in chat"
+          }
+        }
+      }
+    },
+    "内置工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in tools"
+          }
+        }
+      }
+    },
+    "写入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write"
+          }
+        }
+      }
+    },
+    "写入 询问": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write · ask"
+          }
+        }
+      }
+    },
+    "写入与移动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write and move"
+          }
+        }
+      }
+    },
+    "写入与补丁": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writes & patches"
+          }
+        }
+      }
+    },
+    "写盘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write"
           }
         }
       }
@@ -2341,12 +2991,32 @@
         }
       }
     },
+    "分": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "m"
+          }
+        }
+      }
+    },
     "分辨率与帧数越大越吃显存；显存不足时先降尺寸，再减帧数。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Higher resolution and frame counts use more memory; reduce size or frames if memory runs low."
+          }
+        }
+      }
+    },
+    "切到 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to %@"
           }
         }
       }
@@ -2491,12 +3161,32 @@
         }
       }
     },
+    "列表": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List"
+          }
+        }
+      }
+    },
     "刚刚": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "just now"
+          }
+        }
+      }
+    },
+    "创建工具？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create tool?"
           }
         }
       }
@@ -2541,6 +3231,16 @@
         }
       }
     },
+    "删除 询问": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete · ask"
+          }
+        }
+      }
+    },
     "删除…": {
       "localizations": {
         "en": {
@@ -2567,6 +3267,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete conversation…"
+          }
+        }
+      }
+    },
+    "删除工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete tool"
+          }
+        }
+      }
+    },
+    "删除工具？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete tool?"
           }
         }
       }
@@ -2761,6 +3481,16 @@
         }
       }
     },
+    "加载问题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading issues"
+          }
+        }
+      }
+    },
     "半成品目录带 .flashcat-incomplete 标记，不会混进模型库": {
       "localizations": {
         "en": {
@@ -2831,12 +3561,32 @@
         }
       }
     },
+    "去模型库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Model Library"
+          }
+        }
+      }
+    },
     "参数": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Parameters"
+          }
+        }
+      }
+    },
+    "参数：每行 key=value，例如 path={{folder}}": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arguments: one key=value per line, e.g. path={{folder}}"
           }
         }
       }
@@ -3041,6 +3791,16 @@
         }
       }
     },
+    "取消这条排队消息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel this queued message"
+          }
+        }
+      }
+    },
     "取消选择": {
       "localizations": {
         "en": {
@@ -3081,12 +3841,52 @@
         }
       }
     },
+    "只修改工具箱；拒绝不会改动任何数据。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the toolbox changes; rejecting leaves everything untouched."
+          }
+        }
+      }
+    },
+    "只写入这一个文件；拒绝不会改动磁盘。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only this file will be written; denying leaves the disk unchanged."
+          }
+        }
+      }
+    },
     "只回复两个字：你好": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Reply with exactly two words: hello"
+          }
+        }
+      }
+    },
+    "只在当前工作目录内读取；打开目录即授权。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reads only inside the current working directory; opening a folder grants access."
+          }
+        }
+      }
+    },
+    "只扫描这一层子目录；每个文件夹就是一个项目。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only immediate subfolders are scanned; each folder is a project."
           }
         }
       }
@@ -3107,6 +3907,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Only show models that fit this Mac's memory"
+          }
+        }
+      }
+    },
+    "只看置顶": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned only"
           }
         }
       }
@@ -3171,6 +3981,16 @@
         }
       }
     },
+    "合计": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total"
+          }
+        }
+      }
+    },
     "名称": {
       "localizations": {
         "en": {
@@ -3211,6 +4031,16 @@
         }
       }
     },
+    "启动后统计": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Will be tracked"
+          }
+        }
+      }
+    },
     "启动后这里会显示 60 秒实时解码曲线。": {
       "localizations": {
         "en": {
@@ -3241,6 +4071,16 @@
         }
       }
     },
+    "启动引擎后可用于任何兼容客户端": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Available to any compatible client once the engine starts"
+          }
+        }
+      }
+    },
     "启动引擎后将自动切换为 60 秒实时解码曲线": {
       "localizations": {
         "en": {
@@ -3257,6 +4097,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Start an engine to stream logs here"
+          }
+        }
+      }
+    },
+    "启动引擎后，这里会按消息落盘的 Token 用量、模型与时间聚合出整页统计。全部在本机计算，不上传任何内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once the engine starts, this page aggregates token usage, models and time from saved messages — all computed locally, nothing is uploaded."
           }
         }
       }
@@ -3307,6 +4157,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Engine logs will appear here once the service is running"
+          }
+        }
+      }
+    },
+    "启用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable"
+          }
+        }
+      }
+    },
+    "启用 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable %@"
+          }
+        }
+      }
+    },
+    "启用工作区插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable workspace plugin"
           }
         }
       }
@@ -3421,6 +4301,26 @@
         }
       }
     },
+    "固定使用浅色外观": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always use Light appearance"
+          }
+        }
+      }
+    },
+    "固定使用深色外观": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always use Dark appearance"
+          }
+        }
+      }
+    },
     "固定入口，客户端不用改": {
       "localizations": {
         "en": {
@@ -3467,6 +4367,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keep the image model resident"
+          }
+        }
+      }
+    },
+    "图标橙": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icon orange"
           }
         }
       }
@@ -3521,6 +4431,26 @@
         }
       }
     },
+    "在 %@ 新建任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Task in %@"
+          }
+        }
+      }
+    },
+    "在 Finder 中打开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reveal in Finder"
+          }
+        }
+      }
+    },
     "在 Finder 中打开 %@": {
       "localizations": {
         "en": {
@@ -3541,6 +4471,26 @@
         }
       }
     },
+    "在侧栏「项目」中添加工作目录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add working directories from Projects in the sidebar."
+          }
+        }
+      }
+    },
+    "在对话中创建": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create in chat"
+          }
+        }
+      }
+    },
     "在对话里让模型生成图片后，作品会自动出现在这里。\n你发给模型的底图不会收录。": {
       "localizations": {
         "en": {
@@ -3557,6 +4507,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Videos generated in chat will appear here automatically.\nFirst-frame images you attach are not listed."
+          }
+        }
+      }
+    },
+    "在当前工作目录内读取。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reads inside the current working directory."
           }
         }
       }
@@ -3611,6 +4571,16 @@
         }
       }
     },
+    "在设置 → 插件里选择工作区根目录，或点「项目」旁的 + 添加文件夹。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a workspace root in Settings → Plugins, or click + next to Projects to add a folder."
+          }
+        }
+      }
+    },
     "在访达中显示": {
       "localizations": {
         "en": {
@@ -3647,6 +4617,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Increase port"
+          }
+        }
+      }
+    },
+    "处理中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working"
           }
         }
       }
@@ -3951,12 +4931,52 @@
         }
       }
     },
+    "外部": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "External"
+          }
+        }
+      }
+    },
+    "多": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More"
+          }
+        }
+      }
+    },
     "多模型": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Multi-model"
+          }
+        }
+      }
+    },
+    "夜间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark"
+          }
+        }
+      }
+    },
+    "天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "d"
           }
         }
       }
@@ -4231,6 +5251,26 @@
         }
       }
     },
+    "对话轮次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation turns"
+          }
+        }
+      }
+    },
+    "对象": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Object"
+          }
+        }
+      }
+    },
     "导出": {
       "localizations": {
         "en": {
@@ -4301,6 +5341,36 @@
         }
       }
     },
+    "小时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "h"
+          }
+        }
+      }
+    },
+    "少": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Less"
+          }
+        }
+      }
+    },
+    "尚未扫描": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not scanned yet"
+          }
+        }
+      }
+    },
     "尚未选择模型": {
       "localizations": {
         "en": {
@@ -4347,6 +5417,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Expand Sidebar"
+          }
+        }
+      }
+    },
+    "展开工作过程": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show work"
           }
         }
       }
@@ -4407,6 +5487,146 @@
           "stringUnit": {
             "state": "translated",
             "value": "Peak %@ tok/s"
+          }
+        }
+      }
+    },
+    "工作中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working"
+          }
+        }
+      }
+    },
+    "工作中 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working %@"
+          }
+        }
+      }
+    },
+    "工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace"
+          }
+        }
+      }
+    },
+    "工作区根目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace root"
+          }
+        }
+      }
+    },
+    "工作目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working directories"
+          }
+        }
+      }
+    },
+    "工作目录不存在：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working directory not found: %@"
+          }
+        }
+      }
+    },
+    "工作目录在侧栏「项目」里打开；Agent 工具由插件提供，读取自动执行，写入前展示 diff 并等待确认。停用插件后侧栏回到时间分组，工作目录与任务归属保留。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open working directories from Projects in the sidebar. Agent tools are provided by the plugin: reads run automatically, and writes show a diff for approval. Disabling the plugin returns the sidebar to the timeline; working directories and task assignments are kept."
+          }
+        }
+      }
+    },
+    "工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool"
+          }
+        }
+      }
+    },
+    "工具列表": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List tools"
+          }
+        }
+      }
+    },
+    "工具管理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool management"
+          }
+        }
+      }
+    },
+    "工具管理由 Host 执行，只可修改名称、描述和启停。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool management runs in the host; only name, description, and enablement are editable."
+          }
+        }
+      }
+    },
+    "工具箱": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toolbox"
+          }
+        }
+      }
+    },
+    "工具箱改动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toolbox change"
+          }
+        }
+      }
+    },
+    "工具详情": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool details"
           }
         }
       }
@@ -4491,6 +5711,16 @@
         }
       }
     },
+    "已从侧栏移除；任务保留在普通对话里，重新打开目录即可恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed from the sidebar. Tasks stay under General; reopen the folder to restore them."
+          }
+        }
+      }
+    },
     "已停止": {
       "localizations": {
         "en": {
@@ -4517,6 +5747,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stopped generating"
+          }
+        }
+      }
+    },
+    "已停用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disabled"
+          }
+        }
+      }
+    },
+    "已停用：运行时不会加载这个插件的侧栏接管或工具。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disabled: this plugin's sidebar takeover and tools are not loaded."
           }
         }
       }
@@ -4601,12 +5851,32 @@
         }
       }
     },
+    "已启用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enabled"
+          }
+        }
+      }
+    },
     "已在本机": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "On this Mac"
+          }
+        }
+      }
+    },
+    "已处理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
           }
         }
       }
@@ -4771,6 +6041,16 @@
         }
       }
     },
+    "已工作 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worked %@"
+          }
+        }
+      }
+    },
     "已恢复默认对话参数": {
       "localizations": {
         "en": {
@@ -4787,6 +6067,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Defaults restored"
+          }
+        }
+      }
+    },
+    "已打开工作目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working directory opened"
           }
         }
       }
@@ -4897,6 +6187,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Checked for engine updates; %lld failed: %@"
+          }
+        }
+      }
+    },
+    "已添加项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project added"
           }
         }
       }
@@ -5041,6 +6341,16 @@
         }
       }
     },
+    "底图": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source image"
+          }
+        }
+      }
+    },
     "建筑光影": {
       "localizations": {
         "en": {
@@ -5057,6 +6367,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Start a new local chat"
+          }
+        }
+      }
+    },
+    "开关": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle"
           }
         }
       }
@@ -5087,6 +6407,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Get Started"
+          }
+        }
+      }
+    },
+    "开始第一段对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start your first chat"
           }
         }
       }
@@ -5241,6 +6571,16 @@
         }
       }
     },
+    "引擎读数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine readings"
+          }
+        }
+      }
+    },
     "引擎运行时按 pack 分发，第一次打开需要下载（80 MB ~ 600 MB）。装好后控制台会自动接管。": {
       "localizations": {
         "en": {
@@ -5291,6 +6631,26 @@
         }
       }
     },
+    "当前会话没有工作目录，无法使用文件工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This conversation has no working directory, so file tools are unavailable."
+          }
+        }
+      }
+    },
+    "当前会话没有项目归属，无法使用文件工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This conversation has no project, so file tools are unavailable."
+          }
+        }
+      }
+    },
     "当前加载模型": {
       "localizations": {
         "en": {
@@ -5307,6 +6667,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Current Engine"
+          }
+        }
+      }
+    },
+    "当前引擎不支持工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This engine doesn't support tools"
           }
         }
       }
@@ -5381,6 +6751,16 @@
         }
       }
     },
+    "当前项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current project"
+          }
+        }
+      }
+    },
     "当前：%@": {
       "localizations": {
         "en": {
@@ -5447,6 +6827,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Macro Motion"
+          }
+        }
+      }
+    },
+    "必填": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Required"
           }
         }
       }
@@ -5531,6 +6921,16 @@
         }
       }
     },
+    "思考级别": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thinking level"
+          }
+        }
+      }
+    },
     "思考过程": {
       "localizations": {
         "en": {
@@ -5581,6 +6981,26 @@
         }
       }
     },
+    "恢复内置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore built-ins"
+          }
+        }
+      }
+    },
+    "恢复内置工具？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore built-in tools?"
+          }
+        }
+      }
+    },
     "恢复默认": {
       "localizations": {
         "en": {
@@ -5597,6 +7017,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hover for exact samples"
+          }
+        }
+      }
+    },
+    "悬浮玻璃侧栏与柔和渐变玻璃层": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Floating glass sidebar and soft gradient glass layers"
           }
         }
       }
@@ -5661,6 +7091,16 @@
         }
       }
     },
+    "打开一个工作目录，它本身就是项目；也可以直接新建普通对话。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open a working directory — it becomes the project — or start a General chat."
+          }
+        }
+      }
+    },
     "打开下载中心": {
       "localizations": {
         "en": {
@@ -5711,12 +7151,32 @@
         }
       }
     },
+    "打开工作目录…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Working Directory…"
+          }
+        }
+      }
+    },
     "打开应用时拉起默认引擎": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Start the default engine when the app opens"
+          }
+        }
+      }
+    },
+    "打开插件设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open plugin settings"
           }
         }
       }
@@ -5781,12 +7241,92 @@
         }
       }
     },
+    "打开目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open folder"
+          }
+        }
+      }
+    },
+    "执行中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running"
+          }
+        }
+      }
+    },
     "执行了非法指令": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Executed an illegal instruction"
+          }
+        }
+      }
+    },
+    "执行前展示 diff，允许本次 / 拒绝。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows a diff before writing; allow once or deny."
+          }
+        }
+      }
+    },
+    "执行前展示影响清单。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows affected items before running."
+          }
+        }
+      }
+    },
+    "执行前展示路径与计划。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows paths and plan before running."
+          }
+        }
+      }
+    },
+    "执行工具？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run tool?"
+          }
+        }
+      }
+    },
+    "扫描后会在这里列出项目。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projects will appear here after scanning."
+          }
+        }
+      }
+    },
+    "技能": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skill"
           }
         }
       }
@@ -5807,6 +7347,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keep inference on this Mac"
+          }
+        }
+      }
+    },
+    "把插件目录放到下面这个路径，App 下次启动会自动加载。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put plugin folders in the path below; flashCat loads them on next launch."
+          }
+        }
+      }
+    },
+    "把范围切回「全部」，就能看到更早的本机用量。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch the range back to All to see earlier local usage."
           }
         }
       }
@@ -5871,12 +7431,82 @@
         }
       }
     },
+    "拒绝": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deny"
+          }
+        }
+      }
+    },
     "拖动调节对话宽度，双击回到默认": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Drag to adjust column width; double-click to reset"
+          }
+        }
+      }
+    },
+    "持续了 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lasted %@"
+          }
+        }
+      }
+    },
+    "持续了几秒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A few seconds"
+          }
+        }
+      }
+    },
+    "按 37.3k tokens/本折算": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At 37.3k tokens per copy"
+          }
+        }
+      }
+    },
+    "按名称排序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sort by name"
+          }
+        }
+      }
+    },
+    "按工作目录组织任务与普通对话。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organize tasks and general chats by working directory."
+          }
+        }
+      }
+    },
+    "按工作目录组织任务列表，并让 Agent 读取、搜索、修改当前目录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organize tasks by working directory and let the Agent read, search, and edit the current directory."
           }
         }
       }
@@ -5901,12 +7531,32 @@
         }
       }
     },
+    "按最近活动排序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sort by recent"
+          }
+        }
+      }
+    },
     "按请求": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Per-request"
+          }
+        }
+      }
+    },
+    "按项目组织任务列表，并让 Agent 读取、搜索、修改当前项目。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organize tasks by project and let the agent read, search and edit the current project."
           }
         }
       }
@@ -5987,6 +7637,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Queued %lld"
+          }
+        }
+      }
+    },
+    "排队中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued"
           }
         }
       }
@@ -6131,6 +7791,16 @@
         }
       }
     },
+    "描述": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Description"
+          }
+        }
+      }
+    },
     "描述想生成的画面，或拖入底图重绘…": {
       "localizations": {
         "en": {
@@ -6171,6 +7841,16 @@
         }
       }
     },
+    "提示 %@ · 生成 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt %@ · Generated %@"
+          }
+        }
+      }
+    },
     "提示词": {
       "localizations": {
         "en": {
@@ -6197,6 +7877,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Prompt → Video"
+          }
+        }
+      }
+    },
+    "插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugin"
+          }
+        }
+      }
+    },
+    "插件信息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugin info"
+          }
+        }
+      }
+    },
+    "插件目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugin folder"
           }
         }
       }
@@ -6361,6 +8071,16 @@
         }
       }
     },
+    "收起工作过程": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide work"
+          }
+        }
+      }
+    },
     "收起思考": {
       "localizations": {
         "en": {
@@ -6421,12 +8141,42 @@
         }
       }
     },
+    "整数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integer"
+          }
+        }
+      }
+    },
     "文件": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Files"
+          }
+        }
+      }
+    },
+    "文件与文件夹工具，可在对话中创建和修改。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File and folder tools; create and edit them in chat."
+          }
+        }
+      }
+    },
+    "文件变更": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File changes"
           }
         }
       }
@@ -6451,6 +8201,16 @@
         }
       }
     },
+    "文本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text"
+          }
+        }
+      }
+    },
     "文本润色": {
       "localizations": {
         "en": {
@@ -6461,12 +8221,42 @@
         }
       }
     },
+    "新增工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New tool"
+          }
+        }
+      }
+    },
     "新对话": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "New Chat"
+          }
+        }
+      }
+    },
+    "新建任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New task"
+          }
+        }
+      }
+    },
+    "新建会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New chat"
           }
         }
       }
@@ -6487,6 +8277,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "New Chat (⌘N)"
+          }
+        }
+      }
+    },
+    "新建工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New tool"
+          }
+        }
+      }
+    },
+    "新建目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New folder"
           }
         }
       }
@@ -6531,6 +8341,26 @@
         }
       }
     },
+    "无法打开这个文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't open this folder"
+          }
+        }
+      }
+    },
+    "无法添加这个文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't add this folder"
+          }
+        }
+      }
+    },
     "日志": {
       "localizations": {
         "en": {
@@ -6557,6 +8387,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Logs folder has not been created yet"
+          }
+        }
+      }
+    },
+    "日间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
           }
         }
       }
@@ -6601,12 +8441,32 @@
         }
       }
     },
+    "显示更多": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show more"
+          }
+        }
+      }
+    },
     "显示边栏": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Show Sidebar"
+          }
+        }
+      }
+    },
+    "普通对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General"
           }
         }
       }
@@ -6727,6 +8587,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Update to %@"
+          }
+        }
+      }
+    },
+    "更新工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update tool"
           }
         }
       }
@@ -6861,6 +8731,16 @@
         }
       }
     },
+    "最长连续 %@ 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Longest streak: %@ days"
+          }
+        }
+      }
+    },
     "有什么可以帮你的？": {
       "localizations": {
         "en": {
@@ -6887,6 +8767,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Not downloaded"
+          }
+        }
+      }
+    },
+    "未启动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
           }
         }
       }
@@ -6921,6 +8811,26 @@
         }
       }
     },
+    "未完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incomplete"
+          }
+        }
+      }
+    },
+    "未归类": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unfiled"
+          }
+        }
+      }
+    },
     "未收录": {
       "localizations": {
         "en": {
@@ -6947,6 +8857,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unknown client"
+          }
+        }
+      }
+    },
+    "未知技能": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown skill"
           }
         }
       }
@@ -7131,6 +9051,26 @@
         }
       }
     },
+    "本机接口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local API"
+          }
+        }
+      }
+    },
+    "本机用量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Usage"
+          }
+        }
+      }
+    },
     "本机芯片": {
       "localizations": {
         "en": {
@@ -7147,6 +9087,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Weights need an engine's model directory. Install an engine on the Engines page first, then come back to download."
+          }
+        }
+      }
+    },
+    "权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions"
+          }
+        }
+      }
+    },
+    "杏桃": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apricot"
+          }
+        }
+      }
+    },
+    "来源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source"
           }
         }
       }
@@ -7291,12 +9261,32 @@
         }
       }
     },
+    "查看全部": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View all"
+          }
+        }
+      }
+    },
     "查看日志": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "View Logs"
+          }
+        }
+      }
+    },
+    "查看本轮变更的文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View files changed in this session"
           }
         }
       }
@@ -7337,6 +9327,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "View Notifications"
+          }
+        }
+      }
+    },
+    "查阅": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explore"
+          }
+        }
+      }
+    },
+    "标识": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identifier"
           }
         }
       }
@@ -7631,6 +9641,16 @@
         }
       }
     },
+    "模型用量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model usage"
+          }
+        }
+      }
+    },
     "模型画图时用哪个图像模型": {
       "localizations": {
         "en": {
@@ -7711,6 +9731,16 @@
         }
       }
     },
+    "正在准备写入…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing a write…"
+          }
+        }
+      }
+    },
     "正在切换模型，完成后自动切到 %@": {
       "localizations": {
         "en": {
@@ -7731,6 +9761,26 @@
         }
       }
     },
+    "正在思考": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thinking"
+          }
+        }
+      }
+    },
+    "正在执行工具…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running a tool…"
+          }
+        }
+      }
+    },
     "正在扫描…": {
       "localizations": {
         "en": {
@@ -7741,12 +9791,42 @@
         }
       }
     },
+    "正在搜索项目…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching the project…"
+          }
+        }
+      }
+    },
     "正在构建 %@，完成后再试": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Building %@. Try again when it finishes."
+          }
+        }
+      }
+    },
+    "正在查看目录…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listing the folder…"
+          }
+        }
+      }
+    },
+    "正在查看项目…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking at the project…"
           }
         }
       }
@@ -7811,6 +9891,16 @@
         }
       }
     },
+    "正在读取文件…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading a file…"
+          }
+        }
+      }
+    },
     "正常": {
       "localizations": {
         "en": {
@@ -7832,6 +9922,16 @@
       }
     },
     "步数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Steps"
+          }
+        }
+      }
+    },
+    "步骤": {
       "localizations": {
         "en": {
           "stringUnit": {
@@ -7877,6 +9977,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No recommended models match the current filters"
+          }
+        }
+      }
+    },
+    "没有匹配的任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching tasks"
           }
         }
       }
@@ -7961,12 +10071,62 @@
         }
       }
     },
+    "没有找到插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No plugins found"
+          }
+        }
+      }
+    },
+    "没有输入参数。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No inputs."
+          }
+        }
+      }
+    },
+    "没有输出。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No output."
+          }
+        }
+      }
+    },
     "活跃会话": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Active sessions"
+          }
+        }
+      }
+    },
+    "活跃天数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active days"
+          }
+        }
+      }
+    },
+    "活跃日历": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity"
           }
         }
       }
@@ -8011,12 +10171,32 @@
         }
       }
     },
+    "测试工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test tool"
+          }
+        }
+      }
+    },
     "浏览与下载将走 %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Browsing and downloads will use %@"
+          }
+        }
+      }
+    },
+    "消息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messages"
           }
         }
       }
@@ -8051,6 +10231,16 @@
         }
       }
     },
+    "添加": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        }
+      }
+    },
     "添加参考图（最多 9 张）": {
       "localizations": {
         "en": {
@@ -8067,6 +10257,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Add reference videos (up to 3, ≥5 frames each)"
+          }
+        }
+      }
+    },
+    "添加附件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add attachment"
+          }
+        }
+      }
+    },
+    "添加项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add project"
+          }
+        }
+      }
+    },
+    "添加项目文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add project folder"
           }
         }
       }
@@ -8137,6 +10357,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clear search"
+          }
+        }
+      }
+    },
+    "清除搜索与筛选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear search and filters"
           }
         }
       }
@@ -8271,6 +10501,26 @@
         }
       }
     },
+    "点按改为名称": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to sort by name"
+          }
+        }
+      }
+    },
+    "点按改为最近活动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to sort by recent"
+          }
+        }
+      }
+    },
     "热加载": {
       "localizations": {
         "en": {
@@ -8311,12 +10561,42 @@
         }
       }
     },
+    "玫瑰": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rose"
+          }
+        }
+      }
+    },
     "现代清水混凝土美术馆中庭，穿透天窗的丁达尔光线": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Modern bare concrete museum atrium with Tyndall light beams through skylights"
+          }
+        }
+      }
+    },
+    "玻璃": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glass"
+          }
+        }
+      }
+    },
+    "玻璃配悬浮侧栏，纯净配贴边实色侧栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glass pairs with the floating sidebar; Pure pairs with the flush solid sidebar"
           }
         }
       }
@@ -8427,6 +10707,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open in Preview"
+          }
+        }
+      }
+    },
+    "由工作区插件提供": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provided by the workspace plugin"
           }
         }
       }
@@ -8611,6 +10901,16 @@
         }
       }
     },
+    "确认删除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        }
+      }
+    },
     "确认恢复默认设置？": {
       "localizations": {
         "en": {
@@ -8671,6 +10971,16 @@
         }
       }
     },
+    "移动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move"
+          }
+        }
+      }
+    },
     "移除": {
       "localizations": {
         "en": {
@@ -8727,6 +11037,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remove base image"
+          }
+        }
+      }
+    },
+    "移除附件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove attachment"
+          }
+        }
+      }
+    },
+    "移除项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove project"
+          }
+        }
+      }
+    },
+    "移除项目？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove project?"
           }
         }
       }
@@ -8801,6 +11141,16 @@
         }
       }
     },
+    "第 %lld 条问题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Question %lld"
+          }
+        }
+      }
+    },
     "第 %lld 页 · %lld 条": {
       "localizations": {
         "en": {
@@ -8861,6 +11211,16 @@
         }
       }
     },
+    "等待确认写入…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for write approval…"
+          }
+        }
+      }
+    },
     "等待网关响应…": {
       "localizations": {
         "en": {
@@ -8897,6 +11257,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Levels are provided by the current engine"
+          }
+        }
+      }
+    },
+    "筛选任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter tasks"
           }
         }
       }
@@ -8941,6 +11311,46 @@
         }
       }
     },
+    "紫罗兰": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Violet"
+          }
+        }
+      }
+    },
+    "累计 TOKEN · 本机 %@ 段会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total tokens · %@ local sessions"
+          }
+        }
+      }
+    },
+    "纯净": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pure"
+          }
+        }
+      }
+    },
+    "纯净（跟随系统）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pure (System)"
+          }
+        }
+      }
+    },
     "纯文本": {
       "localizations": {
         "en": {
@@ -8967,6 +11377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Search Hugging Face weights through hf-mirror.com; choose an engine's model folder when downloading"
+          }
+        }
+      }
+    },
+    "结果": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Result"
           }
         }
       }
@@ -9091,6 +11511,26 @@
         }
       }
     },
+    "编辑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        }
+      }
+    },
+    "编辑工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit tool"
+          }
+        }
+      }
+    },
     "编辑并重发": {
       "localizations": {
         "en": {
@@ -9117,6 +11557,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gateway"
+          }
+        }
+      }
+    },
+    "网关打点 · 按 token 加权": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway metrics · token-weighted"
           }
         }
       }
@@ -9211,6 +11661,16 @@
         }
       }
     },
+    "自 %@ 起累计": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Since %@"
+          }
+        }
+      }
+    },
     "自动": {
       "localizations": {
         "en": {
@@ -9227,6 +11687,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Custom"
+          }
+        }
+      }
+    },
+    "自定义主题色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom theme color"
+          }
+        }
+      }
+    },
+    "自定义工具": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom tools"
           }
         }
       }
@@ -9257,6 +11737,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aerial snow-capped mountain sunrise above clouds, golden light sweeping the ridge"
+          }
+        }
+      }
+    },
+    "色彩模式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color Mode"
           }
         }
       }
@@ -9491,12 +11981,32 @@
         }
       }
     },
+    "询问": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask"
+          }
+        }
+      }
+    },
     "该引擎": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "This engine"
+          }
+        }
+      }
+    },
+    "详情": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Details"
           }
         }
       }
@@ -9551,12 +12061,52 @@
         }
       }
     },
+    "读取": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read"
+          }
+        }
+      }
+    },
+    "读取 自动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read · auto"
+          }
+        }
+      }
+    },
+    "读取工作目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read working directory"
+          }
+        }
+      }
+    },
     "读取提示词": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Reading prompt"
+          }
+        }
+      }
+    },
+    "读取项目目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read project files"
           }
         }
       }
@@ -9597,6 +12147,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Edge Glass"
+          }
+        }
+      }
+    },
+    "贴边纯色侧栏与实色分层表面": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edge-to-edge solid sidebar and layered opaque surfaces"
           }
         }
       }
@@ -9651,6 +12211,16 @@
         }
       }
     },
+    "跟随系统自动切换日间与夜间，或固定模式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow macOS light/dark mode automatically, or fix to one"
+          }
+        }
+      }
+    },
     "跳到设置分区": {
       "localizations": {
         "en": {
@@ -9661,12 +12231,42 @@
         }
       }
     },
+    "跳转到第 %lld 条问题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jump to question %lld"
+          }
+        }
+      }
+    },
     "跳转到页面或执行命令…": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Jump to a page or run a command…"
+          }
+        }
+      }
+    },
+    "输入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inputs"
+          }
+        }
+      }
+    },
+    "输入一句话就可以开始。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type a message to get started."
           }
         }
       }
@@ -9692,6 +12292,16 @@
       }
     },
     "输出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Output"
+          }
+        }
+      }
+    },
+    "输出名": {
       "localizations": {
         "en": {
           "stringUnit": {
@@ -9751,12 +12361,72 @@
         }
       }
     },
+    "近 20 周": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 20 weeks"
+          }
+        }
+      }
+    },
+    "近 20 周 · %@ 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 20 weeks · %@ days"
+          }
+        }
+      }
+    },
+    "近 20 周活跃日历，%@ 天有记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity over the last 20 weeks, %@ days with records"
+          }
+        }
+      }
+    },
+    "近 30 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 30 days"
+          }
+        }
+      }
+    },
+    "近 30 天 %@ 段": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sessions in the last 30 days"
+          }
+        }
+      }
+    },
     "近 5 分钟吞吐": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Throughput · Last 5 min"
+          }
+        }
+      }
+    },
+    "近 7 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 7 days"
           }
         }
       }
@@ -9777,6 +12447,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Back to %@"
+          }
+        }
+      }
+    },
+    "返回插件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to Plugins"
           }
         }
       }
@@ -9841,6 +12521,16 @@
         }
       }
     },
+    "还没有对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No conversations yet"
+          }
+        }
+      }
+    },
     "还没有已安装的本地模型": {
       "localizations": {
         "en": {
@@ -9891,12 +12581,42 @@
         }
       }
     },
+    "还没有自定义工具。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No custom tools yet."
+          }
+        }
+      }
+    },
+    "还没有记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No records yet"
+          }
+        }
+      }
+    },
     "还没有运行记录": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "No runs yet"
+          }
+        }
+      }
+    },
+    "还没有选择根目录。点「选择…」挑一个包含项目文件夹的目录，例如 ~/Projects。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No root selected. Choose a folder containing project folders, e.g. ~/Projects."
           }
         }
       }
@@ -9927,6 +12647,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "No model selected yet. Pick one on the Models page to start."
+          }
+        }
+      }
+    },
+    "还没有项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No projects yet"
+          }
+        }
+      }
+    },
+    "这个时间窗里还没有对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No conversations in this window"
           }
         }
       }
@@ -10007,6 +12747,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "This will remove the task entry for \"%@\" and clean up the incomplete directory."
+          }
+        }
+      }
+    },
+    "这段会话里还没有落盘的 token 用量。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No token usage has been recorded for these sessions yet."
           }
         }
       }
@@ -10097,6 +12847,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Select"
+          }
+        }
+      }
+    },
+    "选择…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose…"
+          }
+        }
+      }
+    },
+    "选择一个包含项目文件夹的目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a folder containing project folders"
+          }
+        }
+      }
+    },
+    "选择一个工作目录；它本身就是项目，不会扫描子目录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a working directory. It is the project; subfolders are not scanned."
+          }
+        }
+      }
+    },
+    "选择一个项目文件夹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a project folder"
           }
         }
       }
@@ -10257,6 +13047,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Engine integrated via runtime pack."
+          }
+        }
+      }
+    },
+    "遍历输出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For each"
           }
         }
       }
@@ -10461,12 +13261,32 @@
         }
       }
     },
+    "问问 FlashCat": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask FlashCat"
+          }
+        }
+      }
+    },
     "附上一张图片作重绘底图": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Attach a base image for image-to-image"
+          }
+        }
+      }
+    },
+    "随 App 分发": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundled with the app"
           }
         }
       }
@@ -10487,6 +13307,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Automatically switch between the light and dark skins with macOS"
+          }
+        }
+      }
+    },
+    "随 macOS 外观自动切换日间与夜间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically switch between Light and Dark with macOS"
+          }
+        }
+      }
+    },
+    "随 macOS 外观自动切换纯净日间 / 夜间皮肤": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically switch between Pure Light and Pure Dark with macOS"
           }
         }
       }
@@ -10561,6 +13401,26 @@
         }
       }
     },
+    "青瓷": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Celadon"
+          }
+        }
+      }
+    },
+    "靛蓝": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indigo"
+          }
+        }
+      }
+    },
     "非流式请求无逐秒曲线": {
       "localizations": {
         "en": {
@@ -10587,6 +13447,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Page"
+          }
+        }
+      }
+    },
+    "项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projects"
+          }
+        }
+      }
+    },
+    "项目上下文": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project context"
+          }
+        }
+      }
+    },
+    "项目根内只读；首次选择根目录即授权。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read-only under the project root; granted when you choose the root."
+          }
+        }
+      }
+    },
+    "项目目录不存在：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project folder not found: %@"
           }
         }
       }
@@ -10701,6 +13601,16 @@
         }
       }
     },
+    "首期关闭，插件不能自行开启。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off for now; plugins cannot enable it."
+          }
+        }
+      }
+    },
     "首次启动引导": {
       "localizations": {
         "en": {
@@ -10771,6 +13681,26 @@
         }
       }
     },
+    "默认值": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default"
+          }
+        }
+      }
+    },
+    "默认图标橙；只影响强调色，状态色与引擎色不跟随": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icon orange by default; affects accent colors only, not status or engine colors"
+          }
+        }
+      }
+    },
     "默认引擎端口": {
       "localizations": {
         "en": {
@@ -10801,146 +13731,6 @@
         }
       }
     },
-    "日间": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Light"
-          }
-        }
-      }
-    },
-    "夜间": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dark"
-          }
-        }
-      }
-    },
-    "玻璃": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Glass"
-          }
-        }
-      }
-    },
-    "玻璃配悬浮侧栏，纯净配贴边实色侧栏": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Glass pairs with the floating sidebar; Pure pairs with the flush solid sidebar"
-          }
-        }
-      }
-    },
-    "纯净": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pure"
-          }
-        }
-      }
-    },
-    "纯净（跟随系统）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pure (System)"
-          }
-        }
-      }
-    },
-    "固定使用浅色外观": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Always use Light appearance"
-          }
-        }
-      }
-    },
-    "固定使用深色外观": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Always use Dark appearance"
-          }
-        }
-      }
-    },
-    "悬浮玻璃侧栏与柔和渐变玻璃层": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Floating glass sidebar and soft gradient glass layers"
-          }
-        }
-      }
-    },
-    "贴边纯色侧栏与实色分层表面": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edge-to-edge solid sidebar and layered opaque surfaces"
-          }
-        }
-      }
-    },
-    "色彩模式": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Color Mode"
-          }
-        }
-      }
-    },
-    "跟随系统自动切换日间与夜间，或固定模式": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Follow macOS light/dark mode automatically, or fix to one"
-          }
-        }
-      }
-    },
-    "随 macOS 外观自动切换日间与夜间": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatically switch between Light and Dark with macOS"
-          }
-        }
-      }
-    },
-    "随 macOS 外观自动切换纯净日间 / 夜间皮肤": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatically switch between Pure Light and Pure Dark with macOS"
-          }
-        }
-      }
-    },
     "默认顺序": {
       "localizations": {
         "en": {
@@ -10967,756 +13757,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "(No prompt recorded)"
-          }
-        }
-      }
-    },
-    "工作区": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Workspace"
-          }
-        }
-      }
-    },
-    "还没有对话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No conversations yet"
-          }
-        }
-      }
-    },
-    "输入一句话就可以开始。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Type a message to get started."
-          }
-        }
-      }
-    },
-    "开始第一段对话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start your first chat"
-          }
-        }
-      }
-    },
-    "问问 FlashCat": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ask FlashCat"
-          }
-        }
-      }
-    },
-    "思考级别": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thinking level"
-          }
-        }
-      }
-    },
-    "排队中": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Queued"
-          }
-        }
-      }
-    },
-    "添加附件": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add attachment"
-          }
-        }
-      }
-    },
-    "移除附件": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove attachment"
-          }
-        }
-      }
-    },
-    "取消这条排队消息": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cancel this queued message"
-          }
-        }
-      }
-    },
-    "底图": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Source image"
-          }
-        }
-      }
-    },
-    "%lld 个模型": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld models"
-          }
-        }
-      }
-    },
-    "引擎读数": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Engine readings"
-          }
-        }
-      }
-    },
-    "%@ 个模型 · 按 Token 排序": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ models · sorted by tokens"
-          }
-        }
-      }
-    },
-    "%@ 月 %@ 日 · %@ 段对话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@/%@ · %@ conversations"
-          }
-        }
-      }
-    },
-    "30 天": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "30 days"
-          }
-        }
-      }
-    },
-    "7 天": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "7 days"
-          }
-        }
-      }
-    },
-    "OpenAI 兼容": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OpenAI compatible"
-          }
-        }
-      }
-    },
-    "Token 总量": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Total tokens"
-          }
-        }
-      }
-    },
-    "一个会话只算一次：归给它消息最多的模型。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Each session counts once, attributed to its most-used model."
-          }
-        }
-      }
-    },
-    "一个会话只算一次：归给它消息最多的模型。点一行切到该模型。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Each session counts once, attributed to its most-used model. Click a row to switch to it."
-          }
-        }
-      }
-    },
-    "下次启动": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Next launch"
-          }
-        }
-      }
-    },
-    "从第一段对话开始累计": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Starts counting from your first conversation"
-          }
-        }
-      }
-    },
-    "会话与 Token 都来自本机消息记录，删掉的会话不计入。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sessions and tokens come from local message history; deleted sessions are excluded."
-          }
-        }
-      }
-    },
-    "先在模型库下载一个模型；启动引擎后，这里会按消息落盘的 Token 用量、模型与时间聚合出整页统计。全部在本机计算，不上传任何内容。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Download a model from the library first. Once the engine starts, this page aggregates token usage, models and time from saved messages — all computed locally, nothing is uploaded."
-          }
-        }
-      }
-    },
-    "其他 %@ 个模型": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ other models"
-          }
-        }
-      }
-    },
-    "切到 %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Switch to %@"
-          }
-        }
-      }
-    },
-    "去模型库": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open Model Library"
-          }
-        }
-      }
-    },
-    "合计": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Total"
-          }
-        }
-      }
-    },
-    "启动后统计": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Will be tracked"
-          }
-        }
-      }
-    },
-    "启动引擎后可用于任何兼容客户端": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Available to any compatible client once the engine starts"
-          }
-        }
-      }
-    },
-    "启动引擎后，这里会按消息落盘的 Token 用量、模型与时间聚合出整页统计。全部在本机计算，不上传任何内容。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Once the engine starts, this page aggregates token usage, models and time from saved messages — all computed locally, nothing is uploaded."
-          }
-        }
-      }
-    },
-    "多": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "More"
-          }
-        }
-      }
-    },
-    "少": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Less"
-          }
-        }
-      }
-    },
-    "未启动": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stopped"
-          }
-        }
-      }
-    },
-    "本机接口": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local API"
-          }
-        }
-      }
-    },
-    "本机用量": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local Usage"
-          }
-        }
-      }
-    },
-    "模型用量": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Model usage"
-          }
-        }
-      }
-    },
-    "活跃天数": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Active days"
-          }
-        }
-      }
-    },
-    "活跃日历": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activity"
-          }
-        }
-      }
-    },
-    "消息": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Messages"
-          }
-        }
-      }
-    },
-    "网关打点 · 按 token 加权": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gateway metrics · token-weighted"
-          }
-        }
-      }
-    },
-    "自 %@ 起累计": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Since %@"
-          }
-        }
-      }
-    },
-    "近 20 周": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last 20 weeks"
-          }
-        }
-      }
-    },
-    "近 20 周活跃日历，%@ 天有记录": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activity over the last 20 weeks, %@ days with records"
-          }
-        }
-      }
-    },
-    "近 30 天": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last 30 days"
-          }
-        }
-      }
-    },
-    "近 7 天": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last 7 days"
-          }
-        }
-      }
-    },
-    "还没有记录": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No records yet"
-          }
-        }
-      }
-    },
-    "这段会话里还没有落盘的 token 用量。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No token usage has been recorded for these sessions yet."
-          }
-        }
-      }
-    },
-    "累计 TOKEN · 本机 %@ 段会话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Total tokens · %@ local sessions"
-          }
-        }
-      }
-    },
-    "TOKEN · 近 7 天 %@ 段会话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tokens · %@ sessions in the last 7 days"
-          }
-        }
-      }
-    },
-    "TOKEN · 近 30 天 %@ 段会话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tokens · %@ sessions in the last 30 days"
-          }
-        }
-      }
-    },
-    "提示 %@ · 生成 %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prompt %@ · Generated %@"
-          }
-        }
-      }
-    },
-    "近 30 天 %@ 段": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ sessions in the last 30 days"
-          }
-        }
-      }
-    },
-    "你 %@ · 模型 %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You %@ · Model %@"
-          }
-        }
-      }
-    },
-    "最长连续 %@ 天": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Longest streak: %@ days"
-          }
-        }
-      }
-    },
-    "%@ 段": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ sessions"
-          }
-        }
-      }
-    },
-    "仅统计本机已保存会话 · 保留最近 %@ 段": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local saved sessions only · %@ retained"
-          }
-        }
-      }
-    },
-    "%@ 段会话 · %@ 条消息": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ sessions · %@ messages"
-          }
-        }
-      }
-    },
-    "%@ 本《爱丽丝漫游奇境》": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ copies of Alice's Adventures in Wonderland"
-          }
-        }
-      }
-    },
-    "按 37.3k tokens/本折算": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "At 37.3k tokens per copy"
-          }
-        }
-      }
-    },
-    "近 20 周 · %@ 天": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last 20 weeks · %@ days"
-          }
-        }
-      }
-    },
-    "这个时间窗里还没有对话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No conversations in this window"
-          }
-        }
-      }
-    },
-    "把范围切回「全部」，就能看到更早的本机用量。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Switch the range back to All to see earlier local usage."
-          }
-        }
-      }
-    },
-    "查看全部": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "View all"
-          }
-        }
-      }
-    },
-    "主题色": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Theme color"
-          }
-        }
-      }
-    },
-    "默认图标橙；只影响强调色，状态色与引擎色不跟随": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Icon orange by default; affects accent colors only, not status or engine colors"
-          }
-        }
-      }
-    },
-    "图标橙": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Icon orange"
-          }
-        }
-      }
-    },
-    "杏桃": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apricot"
-          }
-        }
-      }
-    },
-    "玫瑰": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rose"
-          }
-        }
-      }
-    },
-    "青瓷": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Celadon"
-          }
-        }
-      }
-    },
-    "靛蓝": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Indigo"
-          }
-        }
-      }
-    },
-    "紫罗兰": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Violet"
-          }
-        }
-      }
-    },
-    "自定义主题色": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Custom theme color"
-          }
-        }
-      }
-    },
-    "主题色预览": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Theme color preview"
           }
         }
       }

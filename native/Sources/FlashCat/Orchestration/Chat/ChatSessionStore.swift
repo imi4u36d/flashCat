@@ -21,6 +21,9 @@ final class ChatSessionStore: ObservableObject {
     /// 一次 `section` 带出来的全局重绘。现在它是正经的发布值：侧栏高亮、
     /// 草稿键、转录区与顶栏标题都订阅这一个来源。
     @Published var currentThreadID = ""
+    /// 当前会话所属的工作目录；nil = 普通对话。与 threadID 同源：切会话、新建
+    /// 会话时一起发布，侧栏的任务树据此过滤与新建。
+    @Published var currentWorkspaceID: String?
     /// 后台生成完成、读者还没点回去的会话。侧栏与「最近对话」在该行的时间
     /// 槽里点一颗强调色圆点，替掉原来的浮层提示；点开会话即清除。
     @Published var unreadThreadIDs: Set<String> = []
@@ -29,6 +32,11 @@ final class ChatSessionStore: ObservableObject {
     @Published var pendingThreadDelete: ChatThread?
     /// 待改名的线程。壳层统一弹输入框；侧栏与对话页标题菜单都只挂起这一条。
     @Published var pendingThreadRename: ChatThread?
+    /// Agent 请求写入文件时挂在这里；壳层弹审批，同意后 ChatRunner 继续。
+    /// 只保留一个：工具循环是串行的，同一时刻不会有两个写盘请求。
+    @Published private(set) var pendingToolApproval: ToolApprovalRequest?
+    private var approvalContinuation: CheckedContinuation<Bool, Never>?
+
     @Published var imageToolEnabled = ImageToolSettings.enabled {
         didSet { ImageToolSettings.setEnabled(imageToolEnabled) }
     }
@@ -40,5 +48,30 @@ final class ChatSessionStore: ObservableObject {
     /// 代价是对话模型和图像模型同时占内存；设置页可以关掉。
     @Published var imageToolResident = ImageToolSettings.resident {
         didSet { ImageToolSettings.setResident(imageToolResident) }
+    }
+
+    /// 等用户点「允许本次 / 拒绝」。挂起期间 ChatRunner 的生成任务仍在，
+    /// 取消生成会走 `cancelPendingToolApproval()` 把它按拒绝收尾。
+    func requestToolApproval(_ request: ToolApprovalRequest) async -> Bool {
+        if let approvalContinuation {
+            self.approvalContinuation = nil
+            pendingToolApproval = nil
+            approvalContinuation.resume(returning: false)
+        }
+        return await withCheckedContinuation { continuation in
+            approvalContinuation = continuation
+            pendingToolApproval = request
+        }
+    }
+
+    func resolveToolApproval(_ approved: Bool) {
+        guard let continuation = approvalContinuation else { return }
+        approvalContinuation = nil
+        pendingToolApproval = nil
+        continuation.resume(returning: approved)
+    }
+
+    func cancelPendingToolApproval() {
+        resolveToolApproval(false)
     }
 }

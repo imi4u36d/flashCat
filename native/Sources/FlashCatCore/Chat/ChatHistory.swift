@@ -10,13 +10,21 @@ package struct ChatThread: Identifiable, Equatable {
     /// 置顶到「最近对话」最上方的时间；nil 表示未置顶。置顶是会话属性，
     /// 跟标题一起落盘，重启后仍然有效。
     package var pinnedAt: Date? = nil
+    /// 会话归属的工作目录路径。nil 表示普通对话（APP 对话根）：旧历史、
+    /// 没有工作目录的新会话，以及目录已从侧栏移除的任务都走这里。路径作为
+    /// 稳定 id，重新打开同一个目录会恢复归属。
+    package var workspaceID: String? = nil
     package var messages: [ChatMessage]
 
-    package init(id: String, title: String, updatedAt: Date, pinnedAt: Date? = nil, messages: [ChatMessage]) {
+    package init(
+        id: String, title: String, updatedAt: Date, pinnedAt: Date? = nil,
+        workspaceID: String? = nil, messages: [ChatMessage]
+    ) {
         self.id = id
         self.title = title
         self.updatedAt = updatedAt
         self.pinnedAt = pinnedAt
+        self.workspaceID = workspaceID
         self.messages = messages
     }
 
@@ -54,6 +62,8 @@ package final class ChatHistory {
         let updatedAt: Double
         /// 老历史没有这个键，解码为 nil（未置顶）。
         var pinnedAt: Double?
+        /// 老历史没有这个键，解码为 nil（普通对话）。
+        var workspaceID: String?
         let messages: [StoredMessage]
     }
 
@@ -86,6 +96,10 @@ package final class ChatHistory {
         /// 工具调用与结果：回放上下文要原样带给引擎，重启后也得能接上。
         var toolCalls: [ChatToolCall]?
         var toolResults: [ChatToolResult]?
+        /// `native` / `text`。旧历史没有这个键，按原生工具调用回放。
+        var toolProtocol: String?
+        /// 思考与工具调用的顺序。旧历史没有这个键，界面按聚合布局渲染。
+        var activity: [ChatActivityStep]?
         /// 视频结果：MP4 落在 support/videos 下，历史只记路径与说明。
         var videoPath: String?
         var videoNote: String?
@@ -153,6 +167,7 @@ package final class ChatHistory {
                     id: item.id, title: item.title,
                     updatedAt: Date(timeIntervalSince1970: item.updatedAt),
                     pinnedAt: item.pinnedAt.map { Date(timeIntervalSince1970: $0) },
+                    workspaceID: item.workspaceID,
                     messages: item.messages.map { message in
                         let usage =
                             (message.promptTokens != nil || message.completionTokens != nil)
@@ -179,6 +194,9 @@ package final class ChatHistory {
                             imagePaths: message.imagePaths ?? [],
                             toolCalls: message.toolCalls ?? [],
                             toolResults: message.toolResults ?? [],
+                            toolProtocol: ChatToolProtocol(
+                                rawValue: message.toolProtocol ?? "") ?? .native,
+                            activity: message.activity ?? [],
                             videoPath: message.videoPath,
                             videoNote: message.videoNote,
                             videoSourcePath: message.videoSourcePath,
@@ -251,6 +269,8 @@ package final class ChatHistory {
             imagePaths: message.imagePaths.isEmpty ? nil : message.imagePaths,
             toolCalls: message.toolCalls.isEmpty ? nil : message.toolCalls,
             toolResults: message.toolResults.isEmpty ? nil : message.toolResults,
+            toolProtocol: message.toolProtocol == .native ? nil : message.toolProtocol.rawValue,
+            activity: message.activity.isEmpty ? nil : message.activity,
             videoPath: message.videoPath,
             videoNote: message.videoNote,
             videoSourcePath: message.videoSourcePath,
@@ -296,6 +316,15 @@ package final class ChatHistory {
         write(threads)
     }
 
+    /// 把一条会话移动到工作目录或普通对话。只改元数据，不动正文；插件停用
+    /// 后这条归属仍然保留。未知 threadID 静默忽略，和 rename/pin 的语义一致。
+    package func setWorkspace(_ workspaceID: String?, for threadID: String) {
+        var threads = load()
+        guard let index = threads.firstIndex(where: { $0.id == threadID }) else { return }
+        threads[index].workspaceID = workspaceID
+        write(threads)
+    }
+
     /// 历史文件可能越滚越大，序列化和写盘放在主线程会让每轮回答结束时
     /// 顿一下。缓存同步更新，磁盘写入排到串行后台队列，顺序保持不变。
     private let writeQueue = DispatchQueue(
@@ -309,6 +338,7 @@ package final class ChatHistory {
                 id: thread.id, title: thread.title,
                 updatedAt: thread.updatedAt.timeIntervalSince1970,
                 pinnedAt: thread.pinnedAt?.timeIntervalSince1970,
+                workspaceID: thread.workspaceID,
                 messages: thread.messages.map(Self.stored))
         }
         let sink = onWriteFailure
@@ -349,7 +379,10 @@ package final class ChatHistory {
     /// 同一段对话只占一条：`threadID` 已存在就原地覆盖并提到最前，只有新会话
     /// 才 insert。以前这里无条件 insert 新 id，而每轮生成结束都会调一次，于是
     /// 一段三轮对话会在「最近对话」里留下 6/8 两条、侧栏看起来像两段。
-    package func save(messages: [ChatMessage], threadID: String, updatedAt: Date = Date()) {
+    package func save(
+        messages: [ChatMessage], threadID: String, workspaceID: String? = nil,
+        updatedAt: Date = Date()
+    ) {
         let completed = Self.savable(messages)
         guard !completed.isEmpty else { return }
 
@@ -367,7 +400,9 @@ package final class ChatHistory {
         threads.insert(
             ChatThread(
                 id: threadID, title: title, updatedAt: updatedAt,
-                pinnedAt: existing?.pinnedAt, messages: completed),
+                pinnedAt: existing?.pinnedAt,
+                workspaceID: workspaceID ?? existing?.workspaceID,
+                messages: completed),
             at: 0)
         write(Array(threads.prefix(Self.limit)))
     }
@@ -420,6 +455,8 @@ package final class ConversationStore {
         let imagePaths: [String]?
         let toolCalls: [ChatToolCall]?
         let toolResults: [ChatToolResult]?
+        let toolProtocol: String?
+        let activity: [ChatActivityStep]?
         let videoPath: String?
         let videoNote: String?
         let videoSourcePath: String?
@@ -461,6 +498,9 @@ package final class ConversationStore {
                 imagePaths: item.imagePaths ?? [],
                 toolCalls: item.toolCalls ?? [],
                 toolResults: item.toolResults ?? [],
+                toolProtocol: ChatToolProtocol(
+                    rawValue: item.toolProtocol ?? "") ?? .native,
+                activity: item.activity ?? [],
                 videoPath: item.videoPath,
                 videoNote: item.videoNote,
                 videoSourcePath: item.videoSourcePath,
@@ -522,6 +562,8 @@ package final class ConversationStore {
                 imagePaths: message.imagePaths.isEmpty ? nil : message.imagePaths,
                 toolCalls: message.toolCalls.isEmpty ? nil : message.toolCalls,
                 toolResults: message.toolResults.isEmpty ? nil : message.toolResults,
+                toolProtocol: message.toolProtocol == .native ? nil : message.toolProtocol.rawValue,
+                activity: message.activity.isEmpty ? nil : message.activity,
                 videoPath: message.videoPath,
                 videoNote: message.videoNote,
                 videoSourcePath: message.videoSourcePath,

@@ -9,10 +9,14 @@ import Foundation
 extension ChatRunner {
     // MARK: - 对话里主动画图
 
-    /// 当前引擎会不会说工具调用协议。只挂在支持工具的引擎上：给别的引擎
-    /// 发 `tools` 字段，轻则被忽略，重则 400。
+    /// 当前引擎会不会说工具调用协议。以已安装 pack 的 manifest 为准：能力位属于
+    /// pack 版本，内置描述符只是没有安装信息时的兜底。给不支持的引擎发 `tools`
+    /// 字段，轻则被忽略，重则 400。
     var activeEngineSupportsToolUse: Bool {
-        activeEngine.capabilities.contains(.toolUse)
+        let capabilities =
+            controller?.installation.descriptor.capabilitySet
+            ?? activeEngine.capabilities
+        return capabilities.contains(.toolUse)
     }
 
     /// 工具可借用的图像模型：当前引擎里报了 image 能力、且没被隐藏的。
@@ -90,7 +94,8 @@ extension ChatRunner {
             imageProgress: "正在准备图像模型")
         messages.append(placeholder)
         streamMessageID = placeholder.id.uuidString
-        history.save(messages: messages, threadID: threadID)
+        history.save(
+            messages: messages, threadID: threadID, workspaceID: currentWorkspaceID)
         threads = history.load()
         generating = true
         generationStatus = "正在准备图像模型"
@@ -227,7 +232,8 @@ extension ChatRunner {
             ChatMessage(role: "assistant", content: "", model: chatModel, createdAt: Date(), streaming: true))
         streamMessageID = messages[messages.count - 1].id.uuidString
         // 先把这一问摆进最近对话：换模型要几十秒，用户中途切走也点得回来。
-        history.save(messages: messages, threadID: threadID)
+        history.save(
+            messages: messages, threadID: threadID, workspaceID: currentWorkspaceID)
         threads = history.load()
         generating = true
         generationStatus = "生成中"
@@ -417,6 +423,7 @@ extension ChatRunner {
                 }
 
                 sent.append(ChatTurn(role: "assistant", content: answer, toolCalls: calls))
+                self.recordToolCalls(calls, generation: generation)
                 var results: [ChatToolResult] = []
                 var drawnPaths: [String] = []
                 for call in calls {
@@ -437,7 +444,7 @@ extension ChatRunner {
                             role: "tool", content: outcome.result.content,
                             toolCallID: outcome.result.callID))
                 }
-                self.recordToolExchange(calls: calls, results: results, generation: generation)
+                self.recordToolResults(results, generation: generation)
                 rounds += 1
                 // 视觉模型：把刚落盘的成品按生成顺序回传，让它在同一轮里
                 // 真正「看见」自己画了什么，再决定补画还是收尾。这是一条
@@ -647,9 +654,11 @@ extension ChatRunner {
         }
     }
 
-    /// 组装回放给引擎的上下文。画过图的 assistant 轮要带着 tool_calls，
-    /// 紧接着按 call_id 补 tool 结果——只留最终文字的话，模型会忘记自己画了
-    /// 什么，用户追问「第二张换个光线」时它接不上。
+    /// 组装回放给引擎的上下文。画过图或调用过 Agent 工具的 assistant 轮要
+    /// 带着调用与结果回放——只留最终文字的话，模型会忘记自己做过什么，用户
+    /// 追问时它接不上。原生工具用 `tool_calls` + `tool` 轮；文本协议则把
+    /// 调用块拼回 assistant 正文，再以 user 轮补结果，绝不向不支持原生工具
+    /// 的引擎发 `tool` 角色。
     func conversationTurns() -> [ChatTurn] {
         var turns: [ChatTurn] = []
         let lastUserImagesID =
@@ -658,15 +667,38 @@ extension ChatRunner {
             if !message.toolCalls.isEmpty {
                 let answered = Set(message.toolResults.map(\.callID))
                 if message.toolCalls.allSatisfy({ answered.contains($0.id) }) {
-                    turns.append(
-                        ChatTurn(
-                            role: "assistant", content: message.content,
-                            toolCalls: message.toolCalls))
-                    for result in message.toolResults {
+                    // 换到不支持原生工具的引擎后，原生历史也要降级成文本回放；
+                    // 否则 Splash 会收到 role=tool 和 tool_calls 而拒绝整轮请求。
+                    if message.toolProtocol == .text || !activeEngineSupportsToolUse {
+                        var content = message.content
+                        for call in message.toolCalls {
+                            let block = ToolCallTextFormat.callBlock(call)
+                            content += content.isEmpty ? block : "\n\n" + block
+                        }
+                        turns.append(ChatTurn(role: "assistant", content: content))
+                        for result in message.toolResults {
+                            guard
+                                let call = message.toolCalls.first(where: {
+                                    $0.id == result.callID
+                                })
+                            else { continue }
+                            turns.append(
+                                ChatTurn(
+                                    role: "user",
+                                    content: ToolCallTextFormat.resultMessage(
+                                        call: call, result: result)))
+                        }
+                    } else {
                         turns.append(
                             ChatTurn(
-                                role: "tool", content: result.content,
-                                toolCallID: result.callID))
+                                role: "assistant", content: message.content,
+                                toolCalls: message.toolCalls))
+                        for result in message.toolResults {
+                            turns.append(
+                                ChatTurn(
+                                    role: "tool", content: result.content,
+                                    toolCallID: result.callID))
+                        }
                     }
                     continue
                 }
@@ -750,15 +782,35 @@ extension ChatRunner {
         return text
     }
 
-    /// 调用与结果留在消息里，下一轮（甚至重启后）还要按原样回放给引擎。
-    func recordToolExchange(
-        calls: [ChatToolCall],
-        results: [ChatToolResult],
-        generation: Int
-    ) {
+    /// 把这一轮的思考和它要求的调用按发生顺序写进时间线。调用先记 id，
+    /// 执行结果还能随后补；顺序一旦落下来，界面就能在「模型要求调用」的位置
+    /// 展示工具，而不是把所有调用攒到消息末尾。
+    func recordTurnActivity(reasoning: String, callIDs: [String], generation: Int) {
         guard sendGeneration == generation else { return }
+        guard !reasoning.isEmpty || !callIDs.isEmpty else { return }
+        updateStreamingMessage { message in
+            if !reasoning.isEmpty {
+                message.activity.append(ChatActivityStep(reasoning: reasoning))
+            }
+            if !callIDs.isEmpty {
+                message.activity.append(ChatActivityStep(callIDs: callIDs))
+            }
+        }
+    }
+
+    /// 调用先落进消息，再执行：时间线按 id 找得到这一批，执行中也能显示
+    /// 「执行中」。结果等执行完再补，回放上下文用的仍是完整的一对。
+    func recordToolCalls(_ calls: [ChatToolCall], generation: Int) {
+        guard sendGeneration == generation, !calls.isEmpty else { return }
         updateStreamingMessage { message in
             message.toolCalls.append(contentsOf: calls)
+        }
+    }
+
+    /// 调用与结果留在消息里，下一轮（甚至重启后）还要按原样回放给引擎。
+    func recordToolResults(_ results: [ChatToolResult], generation: Int) {
+        guard sendGeneration == generation, !results.isEmpty else { return }
+        updateStreamingMessage { message in
             message.toolResults.append(contentsOf: results)
         }
     }
@@ -780,7 +832,9 @@ extension ChatRunner {
         guard sendGeneration == generation else { return }
         let elapsed = Date().timeIntervalSince(started)
         updateStreamingMessage { message in
-            if !content.isEmpty { message.content = content }
+            // 始终用清洗过的 transcript 收尾：最后一轮可能只吐出工具标记，
+            // 引擎把它们当正文流进来，`content` 为空时留着的就是那串控制符。
+            message.content = content
             message.streaming = false
             message.toolStage = nil
             message.seconds = elapsed

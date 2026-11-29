@@ -346,11 +346,13 @@ struct ComposerSendButton: View {
     }
 
     private var fill: Color {
-        streaming ? stopFill : DS.accentFill
+        if streaming { return stopFill }
+        return enabled ? DS.accentFill : DS.hover
     }
 
     private var iconColor: Color {
-        streaming ? .white : DS.onAccent
+        if streaming { return .white }
+        return enabled ? DS.onAccent : DS.text3
     }
 
     var body: some View {
@@ -365,7 +367,9 @@ struct ComposerSendButton: View {
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(fill))
                 .overlay {
-                    if enabled && hovering {
+                    if !enabled && !streaming {
+                        Circle().strokeBorder(DS.line2, lineWidth: 1)
+                    } else if enabled && hovering {
                         Circle().fill(Color.white.opacity(0.10))
                     }
                 }

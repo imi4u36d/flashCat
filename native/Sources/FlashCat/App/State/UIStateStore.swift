@@ -22,7 +22,9 @@ final class UIStateStore: ObservableObject {
     @Published var section: Page = .overview
     /// 设置页当前分区。放在这里是为了让命令面板能「跳到设置 · 模型来源」，
     /// 而不是只打开设置的第一屏。
-    @Published var settingsSection: SettingsSection = .general
+    @Published var settingsSection: SettingsSection {
+        didSet { defaults.set(settingsSection.rawValue, forKey: "settings.section") }
+    }
     /// Re-open the launch page from the engines tab; the page is also shown
     /// automatically while no engine is installed.
     @Published var showsLaunchPage = false
@@ -60,8 +62,14 @@ final class UIStateStore: ObservableObject {
 
     private var toastWork: DispatchWorkItem?
 
+    private let defaults: UserDefaults
+
     init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         showsSidebar = defaults.object(forKey: "sidebarVisible") as? Bool ?? true
+        settingsSection =
+            defaults.string(forKey: "settings.section")
+            .flatMap(SettingsSection.init(rawValue:)) ?? .general
     }
 
     // MARK: toasts

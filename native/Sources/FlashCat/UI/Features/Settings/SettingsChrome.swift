@@ -15,6 +15,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case models
     case api
     case chat
+    case plugins
     case about
 
     var id: String { rawValue }
@@ -25,6 +26,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .models: return "模型来源"
         case .api: return "接口"
         case .chat: return "对话"
+        case .plugins: return "插件"
         case .about: return "关于"
         }
     }
@@ -35,6 +37,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .models: return "square.stack.3d.up"
         case .api: return "network"
         case .chat: return "bubble.left.and.bubble.right"
+        case .plugins: return "puzzlepiece.extension"
         case .about: return "info.circle"
         }
     }

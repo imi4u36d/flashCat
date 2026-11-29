@@ -8,6 +8,12 @@ import FlashCatKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// 对话页顶部 chrome 的高度。原生统一工具栏浮在内容之上，
+/// 转录必须让出这一条，否则正文会钻到会话标题下面。
+enum ChatChrome {
+    static let topBarHeight: CGFloat = 44
+}
+
 /// 对话页：单列转录、用户淡色气泡、助手无气泡、思考折叠行、悬停操作行与页脚输入卡。
 struct ChatPage: View {
     @ObservedObject var state: AppState
@@ -74,20 +80,35 @@ struct ChatPage: View {
                     }
                 }
             } composer: {
-                ChatComposerHost(
-                    state: state,
-                    draftStore: state.chatDrafts,
-                    chat: chat,
-                    isActive: isActive,
-                    editingMessageID: $editingMessageID,
-                    composerFocused: $composerFocused,
-                    showsModelPicker: $showsModelPicker
-                )
+                VStack(spacing: 8) {
+                    ConversationStatusStrip(chat: chat)
+                    ChatComposerHost(
+                        state: state,
+                        draftStore: state.chatDrafts,
+                        chat: chat,
+                        isActive: isActive,
+                        editingMessageID: $editingMessageID,
+                        composerFocused: $composerFocused,
+                        showsModelPicker: $showsModelPicker
+                    )
+                }
                 .padding(.horizontal, ChatColumn.contentInset)
+                // 只给输入卡本身加位置动画：空态到对话时它从中间滑到底部，
+                // 卡片、底排、边框和阴影一起动；整页动画会让控件脱层。
+                .animation(reduceMotion ? nil : Motion.settle, value: !hasMessages)
             }
-            .animation(reduceMotion ? nil : Motion.settle, value: !hasMessages)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // 统一工具栏浮在内容之上；这一条实底把滚到标题栏下面的正文盖住。
+        // 必须用页面底色：工具栏是半透明的，换成别的色会把右侧标题栏
+        // 染成和其余六页不同的颜色。转录另外加了同高的内容内边距，
+        // 滚到顶部时第一行仍然完整可见。
+        .overlay(alignment: .top) {
+            DS.pageFill
+                .frame(height: ChatChrome.topBarHeight)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
         .toolbar {
             ToolbarItem(id: DSToolbarSlot.title, placement: .navigation) {
                 chatToolbarTitle
@@ -148,7 +169,13 @@ struct ChatPage: View {
 
     private func syncMessageSummary(_ messages: [ChatMessage]) {
         let nonEmpty = !messages.isEmpty
-        if hasMessages != nonEmpty { hasMessages = nonEmpty }
+        if hasMessages != nonEmpty {
+            // 只让空态 → 对话这一拍走显式动画；页面级 .animation 会把
+            // 输入卡内部的布局也一起插值，底排会从卡片上脱开。
+            withAnimation(reduceMotion ? nil : Motion.settle) {
+                hasMessages = nonEmpty
+            }
+        }
         let firstID = messages.first?.id
         if firstMessageID != firstID { firstMessageID = firstID }
     }

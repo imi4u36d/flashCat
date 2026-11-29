@@ -4,8 +4,12 @@
 import FlashCatCore
 import SwiftUI
 
-/// 对话转录区：只订阅 `ChatStore`，与输入卡草稿和外层壳层解耦，
-/// 避免逐字输入、指标每秒刷新或切页动画带动整份长对话重排。
+/// 对话转录区：按「轮」而不是按消息渲染。
+///
+/// 阅读语义对齐 ZCode v4：
+/// - 用户问题与它下面的 assistant 工作是一轮，虚拟列表不把一轮拆开；
+/// - 工作历史在结束后折成「已工作 N 秒」，最终正文始终留在折叠区外；
+/// - 流式这一轮只更新自己的尾巴，已结束的轮通过 `Equatable` 跳过重排。
 struct ChatTranscriptView: View {
     @ObservedObject var chat: ChatStore
     let threadID: String
@@ -22,23 +26,24 @@ struct ChatTranscriptView: View {
     /// 用户正在主动滚动时，内容长高不再把视图拽回底部。
     @State private var userScrolling = false
     /// 「加载更早」按会话记：换一段会话各算各的，删掉会话也只是留个用不到的键。
-    /// 切到一段会话时清零：展开过的那几百行如果跟着带进下一次切换，每次都要
-    /// 重排一遍，越展开越慢；回到会话时重新按窗口显示，需要再点一次「加载更早」。
     @State private var earlierBatches: [String: Int] = [:]
-    /// 合并同一帧内的多次滚动请求，避免高度变化与状态变更连续两次触发 `scrollTo("bottom")`。
+    /// 合并同一帧内的多次滚动请求，避免高度变化与状态变更连续两次触发 `scrollTo`。
     @State private var scrollScheduled = false
+    /// 已结束的轮次只随消息集合变化重算；流式 token 只碰最后一段。
+    @State private var turnCache = ConversationTurnCache()
+    /// 点过左侧轮次条之后，那一轮保持高亮；回到底部就交还给最后一轮。
+    @State private var jumpedTurnID: String?
+    /// 视口内至少露出一部分的轮次；用来在没有点击时也高亮当前轮。
+    @State private var visibleTurnIDs: Set<String> = []
+    @State private var scrolledActiveTurnID: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// 转录一次排进布局的正文上限（UTF-8 字节）。使用 `utf8.count` O(1) 累加，
-    /// 避免在长对话每次 `body` 求值时执行 O(N) 的 `String.count` 扫描。
+    /// 转录一次排进布局的正文上限（UTF-8 字节）。
     static let transcriptUTF8Budget = 24_000
     /// 「加载更早」一次补多少条。
     static let loadEarlierBatch = 40
 
-    /// 按正文 UTF-8 预算从末尾往前数，能排多少条就排多少条。最后一条不算进预算：
-    /// 它再长也得显示，而且流式输出时它一直在长——算进去会让窗口每来一批
-    /// 字就缩一截，读者往上翻的位置也跟着跳。
     static func budgetedMessageCount(_ messages: [ChatMessage]) -> Int {
         var bytes = 0
         var count = 0
@@ -61,16 +66,38 @@ struct ChatTranscriptView: View {
         return Array(chat.messages.suffix(windowCount))
     }
 
+    /// 正在流式的那一段（从它前面的 user 开始）每帧重建；它之前的历史走缓存。
+    private func splitLiveMessages(
+        _ messages: [ChatMessage]
+    ) -> (
+        settled: [ChatMessage], live: [ChatMessage]
+    ) {
+        guard let streamingIndex = messages.lastIndex(where: { $0.streaming }) else {
+            return (messages, [])
+        }
+        var start = streamingIndex
+        while start > 0 {
+            start -= 1
+            if messages[start].role == "user" {
+                return (Array(messages[..<start]), Array(messages[start...]))
+            }
+        }
+        return (Array(messages[..<streamingIndex]), Array(messages[streamingIndex...]))
+    }
+
     var body: some View {
-        ScrollViewReader { proxy in
+        let messages = visibleMessages
+        let parts = splitLiveMessages(messages)
+        let turns =
+            turnCache.turns(for: parts.settled, threadID: threadID)
+            + ConversationTurnBuilder.build(from: parts.live)
+
+        return ScrollViewReader { proxy in
             ScrollView {
-                // 懒加载：切会话时只实例化视口附近的行。用 `VStack` 时窗口内的
-                // 每一行（含几百行的代码块）都要在首帧完整排版，大对话切换实测
-                // 150ms 级；`LazyVStack` 把同一场景压到 30ms 以内。
                 LazyVStack(alignment: .leading, spacing: 28) {
-                    if chat.messages.count > visibleMessages.count {
+                    if chat.messages.count > messages.count {
                         Button {
-                            let anchor = visibleMessages.first?.id
+                            let anchor = turns.first?.id
                             earlierBatches[threadID, default: 0] += Self.loadEarlierBatch
                             if let anchor {
                                 DispatchQueue.main.async {
@@ -81,37 +108,61 @@ struct ChatTranscriptView: View {
                             Label(
                                 L10n.format(
                                     "加载更早的 %lld 条",
-                                    Int64(min(Self.loadEarlierBatch, chat.messages.count - visibleMessages.count))),
+                                    Int64(
+                                        min(
+                                            Self.loadEarlierBatch,
+                                            chat.messages.count - messages.count))),
                                 systemImage: "arrow.up")
                         }
                         .buttonStyle(.ds(.ghost, size: .small))
                         .frame(maxWidth: .infinity)
                     }
 
-                    ForEach(visibleMessages) { message in
-                        messageRow(message)
+                    ForEach(turns) { turn in
+                        ConversationTurnView(
+                            turn: turn,
+                            modelName: turn.assistant?.model.map(shortModelName) ?? activeEngineName,
+                            startupStage: chat.chatStartupStage,
+                            maxBubbleWidth: bubbleMaxWidth,
+                            isLast: turn.id == turns.last?.id,
+                            canRegenerate: !supportsVideo && !chat.generating,
+                            canBranch: !chat.generating,
+                            animateStreaming: isActive && turn.isRunning,
+                            onEdit: { message in onEdit(message) },
+                            onBranch: onBranch,
+                            onRegenerate: onRegenerate
+                        )
+                        .equatable()
+                        .id(turn.id)
+                        .onScrollVisibilityChange(threshold: 0.15) { visible in
+                            if visible {
+                                visibleTurnIDs.insert(turn.id)
+                            } else {
+                                visibleTurnIDs.remove(turn.id)
+                            }
+                            if let first = turns.first(where: { visibleTurnIDs.contains($0.id) }) {
+                                scrolledActiveTurnID = first.id
+                            }
+                        }
                     }
 
-                    // 底部哨兵：没有额外留白，输入卡在布局里自己占位。
                     Color.clear
                         .frame(height: 1)
                         .id("bottom")
                 }
                 .padding(.horizontal, ChatColumn.contentInset)
                 .padding(.top, 28)
-                // 输入卡是浮层，底部多留一段，最后一行不会贴到卡的阴影上。
                 .padding(.bottom, 44)
             }
+            // 让出原生工具栏那一条；滚到标题栏下面的正文由 ChatPage 的实底盖住。
+            .contentMargins(.top, ChatChrome.topBarHeight, for: .scrollContent)
             .scrollIndicators(.never)
-            // 底部锚点兼两件事：首次布局直接按底部落位，内容长高时把底部锚在
-            // 视口底部。落位不交给 `scrollTo`：它依赖列表此刻量出来的高度，
-            // 切页回来时窗口外的行还没量，算出的偏移会落在内容中段，甚至落到
-            // 内容之外（整块空白）。锚点不会跟用户抢滚动：往上翻时它只是保持
-            // 偏移，人自己滚回底部后又自动接管。
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .onScrollPhaseChange { _, newPhase in
-                userScrolling = (newPhase == .interacting || newPhase == .tracking || newPhase == .decelerating)
+                userScrolling =
+                    newPhase == .interacting || newPhase == .tracking || newPhase == .decelerating
+                if userScrolling { jumpedTurnID = nil }
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentSize.height <= geometry.containerSize.height
@@ -120,28 +171,34 @@ struct ChatTranscriptView: View {
             } action: { _, bottom in
                 guard isActive else { return }
                 if bottom {
-                    if !atBottom { withAnimation(reduceMotion ? nil : Motion.quick) { atBottom = true } }
+                    if !atBottom {
+                        withAnimation(reduceMotion ? nil : Motion.quick) { atBottom = true }
+                    }
                 } else if !chat.generating || userScrolling {
-                    // 生成过程中内容撑高不应误判成用户上翻；只有非生成态或
-                    // 用户真的在滚动时，才退出「跟随底部」。
-                    if atBottom { withAnimation(reduceMotion ? nil : Motion.quick) { atBottom = false } }
+                    if atBottom {
+                        withAnimation(reduceMotion ? nil : Motion.quick) { atBottom = false }
+                    }
                 }
             }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.contentSize.height
             } action: { oldHeight, newHeight in
-                guard isActive, chat.generating, atBottom, oldHeight > 0, newHeight > oldHeight + 1 else { return }
-                scheduleScroll(proxy)
+                guard isActive, oldHeight > 0, abs(newHeight - oldHeight) > 1 else { return }
+                if newHeight > oldHeight {
+                    guard chat.generating, atBottom, !userScrolling else { return }
+                    scheduleScroll(proxy)
+                } else if atBottom, !userScrolling {
+                    // 历史收起 / 工具行合拢时偏移还停在旧高度上，贴底的人本来就该
+                    // 留在底部，这里再钉一次，顺带把偏移拉回有效范围。
+                    scheduleScroll(proxy)
+                }
             }
             .onChange(of: chat.messages.count) { _, count in
                 guard isActive else { return }
-                // 同一段对话里追加 / 清空：等这一帧布局完成再定位，
-                // 否则会滚到尚不存在的旧位置。换会话不经过这里——滚动视图
-                // 随 `threadID` 重建，初始锚点已经落到底部。
                 DispatchQueue.main.async {
                     if count == 0 {
                         atBottom = true
-                        proxy.scrollTo("top", anchor: .top)
+                        proxy.scrollTo("bottom", anchor: .bottom)
                     } else {
                         restoreBottom(proxy, animated: true)
                     }
@@ -157,18 +214,29 @@ struct ChatTranscriptView: View {
                     scheduleScroll(proxy, force: true)
                 }
             }
-            // 换一段对话就换一个滚动视图：新视图按 `initialOffset` 重新落到
-            // 底部，不用 `scrollTo` 猜位置（猜出来的位置会停在内容中段）。
-            // 上面的滚动回调都挂在这个 id 里面，换会话时随旧视图退场，只对
-            // 同一段对话里的增删生效。
             .id(threadID)
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 16)
-                    Rectangle().fill(Color.black)
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 24)
+            .overlay(alignment: .leading) {
+                if turns.count >= 2 {
+                    ConversationTurnRail(
+                        turns: turns,
+                        activeID: atBottom
+                            ? turns.last?.id
+                            : (jumpedTurnID ?? scrolledActiveTurnID)
+                    ) { id in
+                        jumpedTurnID = id
+                        if reduceMotion {
+                            proxy.scrollTo(id, anchor: .top)
+                        } else {
+                            withAnimation(Motion.glide) {
+                                proxy.scrollTo(id, anchor: .top)
+                            }
+                        }
+                    }
+                    .padding(.leading, 4)
+                    // 靠上排列，别再让三根小横条漂在视口正中间；
+                    // 顶部让出工具栏和首条内容。
+                    .padding(.top, ChatChrome.topBarHeight + 28)
+                    .frame(maxHeight: .infinity, alignment: .top)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -181,46 +249,29 @@ struct ChatTranscriptView: View {
                 }
             }
         }
-        // 挂在 `id(threadID)` 外面：里面那层换会话时整个被替换，收不到变化。
-        // 切进来的会话从「只按字节窗口」开始，别把上次展开的几百行带进来；
-        // `atBottom` 也得跟着复位——在上一段里往上翻过的话，它还是 false，
-        // 新会话就会顶着一个「回到底部」按钮、也不跟随新内容。
+        .onChange(of: atBottom) { _, bottom in
+            if bottom { jumpedTurnID = nil }
+        }
         .onChange(of: threadID) { _, newID in
             earlierBatches.removeValue(forKey: newID)
             atBottom = true
+            jumpedTurnID = nil
+            visibleTurnIDs.removeAll()
+            scrolledActiveTurnID = nil
         }
     }
 
-    private func messageRow(_ message: ChatMessage) -> some View {
-        MessageRow(
-            message: message,
-            modelName: message.model.map(shortModelName) ?? activeEngineName,
-            startupStage: chat.chatStartupStage,
-            maxBubbleWidth: bubbleMaxWidth,
-            isLast: message.id == chat.messages.last?.id,
-            canRegenerate: !supportsVideo && !chat.generating,
-            canBranch: !chat.generating,
-            animateStreaming: isActive && message.streaming,
-            onEdit: { onEdit(message) },
-            onBranch: { onBranch(message.id) },
-            onRegenerate: onRegenerate
-        )
-        .equatable()
-        .id(message.id)
-    }
-
     private func scheduleScroll(_ proxy: ScrollViewProxy, animated: Bool = false, force: Bool = false) {
-        guard force || atBottom else { return }
+        guard force || (atBottom && !userScrolling) else { return }
         guard !scrollScheduled else { return }
         scrollScheduled = true
         DispatchQueue.main.async {
             scrollScheduled = false
+            guard force || (atBottom && !userScrolling) else { return }
             scroll(proxy, animated: animated, force: force)
         }
     }
 
-    /// 把对话区落到底部。首次布局只量到一部分高度时，稍后再补一次，
-    /// 让超大回答（长代码块）也停在最后一条上；读者自己往上翻时不抢位置。
     private func restoreBottom(_ proxy: ScrollViewProxy, animated: Bool) {
         guard !chat.messages.isEmpty else {
             atBottom = true
@@ -247,5 +298,36 @@ struct ChatTranscriptView: View {
             proxy.scrollTo("bottom", anchor: .bottom)
         }
         atBottom = true
+    }
+}
+
+/// 已结束轮次的投影缓存。流式 token 每秒几十次，不能每次都把整段历史里的
+/// 思考重新 `count` / `dropFirst` 一遍；这里用消息身份与长度做一次廉价指纹，
+/// 只有集合或内容真的变了才重算。
+@MainActor
+private final class ConversationTurnCache {
+    private var fingerprint: Int?
+    private var turns: [ConversationTurn] = []
+
+    func turns(for messages: [ChatMessage], threadID: String) -> [ConversationTurn] {
+        var hasher = Hasher()
+        hasher.combine(threadID)
+        hasher.combine(messages.count)
+        for message in messages {
+            hasher.combine(message.id)
+            hasher.combine(message.streaming)
+            hasher.combine(message.interrupted)
+            hasher.combine(message.content.utf8.count)
+            hasher.combine(message.reasoning?.utf8.count ?? -1)
+            hasher.combine(message.toolCalls.count)
+            hasher.combine(message.toolResults.count)
+            hasher.combine(message.activity.count)
+            if let seconds = message.seconds { hasher.combine(seconds) }
+        }
+        let next = hasher.finalize()
+        if next == fingerprint { return turns }
+        fingerprint = next
+        turns = ConversationTurnBuilder.build(from: messages)
+        return turns
     }
 }

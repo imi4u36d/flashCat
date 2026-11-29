@@ -103,6 +103,7 @@ final class FakeEngineCatalog: EngineCataloging {
 struct FakeChatStream: ChatStreaming {
     var lastUsage = ChatUsage()
     var lastToolCalls: [ChatToolCall] = []
+    var lastReasoning = ""
 
     func send(
         port: Int,

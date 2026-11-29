@@ -1,0 +1,2250 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>flashCat · 插件化工作区 — 设计对比</title>
+<style>
+/* ============================================================
+   flashCat · 插件化工作区
+   对照页：左侧为 v2.0.0 实机侧栏（226 × 856 pt），
+   右侧为同尺寸可交互原型。所有尺寸均为逻辑点。
+   ============================================================ */
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{
+  margin:0;
+  color:#101725;
+  background:
+    radial-gradient(900px 460px at 12% -8%, rgba(66,63,220,.075), transparent 68%),
+    #F4F5F9;
+  font:14px/1.72 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+button{font:inherit;color:inherit}
+a{color:#3431C4;text-underline-offset:2px}
+::selection{background:rgba(66,63,220,.16)}
+.mono{font-family:"SF Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+.ico{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+.ico.fill{fill:currentColor;stroke:none}
+.wrap{max-width:1180px;margin:0 auto;padding:0 40px}
+[hidden]{display:none !important}
+
+:root{
+  --ink:#101725;
+  --ink2:#445263;
+  --ink3:#57697F;
+  --ink4:#5F6F82;
+  --surface:#FFFFFF;
+  --line:rgba(16,23,37,.10);
+  --line2:rgba(16,23,37,.16);
+  --accent:#423FDC;
+  --accent-deep:#3431C4;
+  --accent-soft:#EEEDFC;
+  --accent-line:rgba(66,63,220,.22);
+  --ok:#0A6B49;
+  --warn:#9A5A00;
+  --danger:#B7352A;
+  --code:#10131F;
+  --mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --shadow:0 18px 40px rgba(16,23,37,.14),0 1px 2px rgba(16,23,37,.10);
+}
+
+/* ---------- hero ---------- */
+.hero{padding:68px 0 0}
+.kicker{
+  display:flex;align-items:center;gap:10px;
+  font:10.5px/1 var(--mono);letter-spacing:.15em;color:var(--ink3);
+}
+.kicker .dot{width:5px;height:5px;border-radius:50%;background:var(--accent)}
+h1{
+  margin:22px 0 18px;max-width:900px;
+  font-size:46px;line-height:1.18;font-weight:700;letter-spacing:-.028em;
+  text-wrap:balance;
+}
+h1 em{font-style:normal;color:var(--accent-deep)}
+.lead{max-width:760px;margin:0;font-size:15.5px;line-height:1.9;color:#3D4A5E}
+.lead b{font-weight:600;color:var(--ink)}
+.lead .mono{font-size:12.5px;color:var(--ink2);background:rgba(16,23,37,.055);padding:1px 5px;border-radius:4px}
+
+.facts{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  margin:38px 0 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+}
+.fact{padding:16px 26px 18px 0;border-right:1px solid var(--line)}
+.fact:last-child{border-right:0;padding-right:0}
+.fact .k{font:9.5px/1 var(--mono);letter-spacing:.13em;color:var(--ink3);text-transform:uppercase}
+.fact b{display:block;margin-top:7px;font-size:20px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+.fact span{display:block;margin-top:2px;font-size:11.5px;line-height:1.55;color:var(--ink3)}
+.fact b .small{font-size:11px;font-weight:500;color:var(--ink3);letter-spacing:0;margin-left:3px}
+
+.gate{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin:20px 0 0;padding:10px 14px;
+  border:1px solid var(--accent-line);background:rgba(255,255,255,.62);
+  border-radius:9px;font-size:11.5px;color:var(--ink2);
+}
+.gate .ico{width:13px;height:13px;color:var(--accent)}
+.gate b{color:var(--ink);font-weight:600}
+.toc{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;margin:16px 0 0;padding:10px 0 0;border-top:1px solid var(--line);font-size:12px}
+.toc .mono{font-size:11.5px;letter-spacing:.12em;color:var(--ink3)}
+.toc a{color:var(--ink2);text-decoration:none;border-radius:4px;padding:2px 0}
+.toc a:hover{color:var(--accent-deep);text-decoration:underline}
+
+
+/* ---------- sections ---------- */
+.sec{padding:58px 0 0}
+.sec + .sec{margin-top:58px;border-top:1px solid var(--line);padding-top:46px}
+.sec-head{display:flex;align-items:baseline;gap:14px;margin:0 0 22px}
+.sec-kicker{font:10.5px/1 var(--mono);letter-spacing:.12em;color:var(--accent);white-space:nowrap}
+.sec-title{margin:0;font-size:24px;font-weight:600;letter-spacing:-.018em;line-height:1.3}
+.sec-note{margin-left:auto;font-size:11.5px;color:var(--ink3);text-align:right;line-height:1.5}
+.sec-intro{max-width:780px;margin:-6px 0 24px;font-size:13.5px;line-height:1.82;color:var(--ink2)}
+.sec-intro b{color:var(--ink);font-weight:600}
+
+/* ---------- stage ---------- */
+.stage{
+  background:#E9EAF0;border:1px solid rgba(16,23,37,.08);border-radius:20px;
+  padding:17px 26px 22px;
+}
+.stage-bar{display:flex;align-items:center;flex-wrap:wrap;gap:9px 14px;margin-bottom:18px}
+.stage-bar .cap{font-size:11.5px;color:var(--ink2)}
+.stage-bar .cap b{color:var(--ink)}
+.stage-bar .spacer{flex:1;min-width:8px}
+.seg{display:flex;background:#fff;border:1px solid var(--line2);border-radius:7px;overflow:hidden;flex:none}
+.seg button{
+  border:0;background:transparent;padding:4px 9px;font-size:10.5px;color:var(--ink2);
+  cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.seg button + button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:#171821;color:#fff}
+.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.toggle-chip{
+  display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);
+  background:rgba(255,255,255,.72);border-radius:7px;padding:4px 9px;
+  font-size:10.5px;color:var(--ink2);cursor:pointer;white-space:nowrap;
+}
+.toggle-chip .dot{width:5px;height:5px;border-radius:50%;background:var(--ink4)}
+.toggle-chip[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-deep)}
+.toggle-chip[aria-pressed="true"] .dot{background:var(--accent)}
+.toggle-chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.legend-note{font:9.5px/1 var(--mono);letter-spacing:.06em;color:var(--ink3)}
+
+.stage-body{display:flex;align-items:flex-start;justify-content:center;gap:52px}
+.panels{display:flex;align-items:flex-start;justify-content:center;gap:56px}
+.panel-col{position:relative;width:calc(226px * var(--z,1));flex:none}
+.panel-label{display:flex;align-items:center;gap:8px;height:17px;margin:0 0 9px}
+.panel-label .tag{font:9.5px/1 var(--mono);letter-spacing:.13em;color:var(--ink3)}
+.panel-label .name{font-size:12px;font-weight:600;color:#20263A;white-space:nowrap}
+.panel-label .state{
+  margin-left:auto;font-size:9.5px;color:var(--ink3);white-space:nowrap;
+  border:1px solid var(--line);background:rgba(255,255,255,.6);border-radius:999px;padding:2px 6px;
+}
+.panel-label .state.hot{color:var(--accent-deep);border-color:var(--accent-line);background:var(--accent-soft)}
+.panel-box{
+  width:calc(226px * var(--z,1));height:calc(856px * var(--z,1));
+  position:relative;background:#F2F2F2;border-radius:12px 0 0 12px;
+  box-shadow:var(--shadow);
+}
+.panel-box.before{overflow:hidden}
+.scaler{
+  width:226px;height:856px;position:relative;
+  transform:scale(var(--z,1));transform-origin:top left;
+}
+.before-img{display:block;width:226px;height:856px;border-radius:12px 0 0 12px}
+.stage-foot{display:flex;align-items:flex-start;gap:18px;margin-top:20px;padding-top:15px;border-top:1px solid rgba(16,23,37,.10)}
+.stage-foot .hint{font-size:11.5px;line-height:1.65;color:var(--ink2);max-width:520px}
+.stage-foot .hint b{font-weight:600;color:var(--ink)}
+.stage-foot .note{font-size:10.5px;line-height:1.65;color:var(--ink3);margin-left:auto;max-width:430px;text-align:right}
+
+/* ---------- annotations ---------- */
+.annotation-mark{
+  position:absolute;right:-30px;width:18px;height:18px;border-radius:50%;
+  display:grid;place-items:center;background:var(--accent);color:#fff;
+  font:9.5px/1 var(--mono);z-index:8;pointer-events:none;
+  box-shadow:0 2px 7px rgba(66,63,220,.35);
+}
+.annotation-mark::before{
+  content:"";position:absolute;right:18px;top:8.5px;width:11px;height:1px;background:var(--accent);opacity:.55;
+}
+.no-annotations .annotation-mark{display:none}
+.fallback-mode .annotation-mark{display:none}
+
+/* ---------- legend ---------- */
+.legend{max-width:372px;margin:0;padding:0;list-style:none}
+.legend li{display:grid;grid-template-columns:21px 1fr;gap:11px;padding:10px 0;border-top:1px solid var(--line)}
+.legend li:first-child{border-top:0;padding-top:0}
+.legend li:last-child{padding-bottom:0}
+.legend .n{width:19px;padding-top:1px;font:11px/1 var(--mono);color:var(--accent);letter-spacing:.02em}
+.legend h3{margin:0 0 2px;font-size:12px;font-weight:600;line-height:1.5;color:#20263A}
+.legend p{margin:0;font-size:11px;line-height:1.62;color:var(--ink2)}
+.legend p em{font-style:normal;color:var(--ink);font-weight:500}
+.fallback-mode .legend{opacity:.58;transition:opacity .2s ease}
+
+/* ============================================================
+   方案侧栏本体 .sb — 语义 token 对应 flashCat DS
+   ============================================================ */
+.sb{
+  --sb-bg:#F2F2F2;
+  --sb-text:#101725;
+  --sb-text2:#445263;
+  --sb-text3:#57697F;
+  --sb-text4:#5F6F82;
+  --sb-meta:#4E5F74;
+  --sb-accent:#423FDC;
+  --sb-accent-soft:#DDDDEF;
+  --sb-accent-line:rgba(66,63,220,.24);
+  --sb-hover:rgba(16,23,37,.05);
+  --sb-row-selected:#E3E4E5;
+  --sb-surface:#FFFFFF;
+  --sb-line:rgba(16,23,37,.085);
+  --sb-danger:#B7352A;
+
+  width:226px;height:856px;position:relative;display:flex;flex-direction:column;
+  color:var(--sb-text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;
+  font-size:13px;line-height:1.25;
+  background:var(--sb-bg);
+  border-radius:12px 0 0 12px;
+  border-right:1px solid var(--sb-line);
+  overflow:visible;
+}
+.sb.dark{
+  --sb-bg:#17181D;
+  --sb-text:#F3F5F9;
+  --sb-text2:#B9C2CE;
+  --sb-text3:#98A3B2;
+  --sb-text4:#8C96A5;
+  --sb-meta:#98A3B2;
+  --sb-accent:#A7A1FF;
+  --sb-accent-soft:rgba(139,134,255,.18);
+  --sb-accent-line:rgba(167,161,255,.30);
+  --sb-hover:rgba(255,255,255,.065);
+  --sb-row-selected:rgba(255,255,255,.09);
+  --sb-surface:#23252D;
+  --sb-line:rgba(255,255,255,.09);
+  --sb-danger:#FF9A91;
+}
+.sb *{box-sizing:border-box}
+.sb button{border:0;background:none;padding:0;margin:0;cursor:pointer;font:inherit;color:inherit;text-align:left}
+.sb :focus-visible{outline:2px solid var(--sb-accent);outline-offset:1px;border-radius:6px}
+
+/* chrome */
+.sb-chrome{height:44px;flex:none;position:relative}
+.sb-lights{position:absolute;left:20px;top:15.5px;display:flex;gap:11px}
+.sb-lights i{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.13)}
+.sb-lights .r{background:#FF5F57}
+.sb-lights .y{background:#FEBC2E}
+.sb-lights .g{background:#28C840}
+.sb-toggle{
+  position:absolute;right:8px;top:8px;width:25px;height:25px;border-radius:6px;
+  display:grid;place-items:center;color:var(--sb-text3);background:rgba(16,23,37,.045);
+}
+.dark .sb-toggle{background:rgba(255,255,255,.07)}
+.sb-toggle .ico{width:13px;height:13px}
+
+/* nav */
+.nav{margin:8px 8px 0;flex:none;display:flex;flex-direction:column;gap:1px}
+.nav-row{
+  height:32px;border-radius:6px;display:flex;align-items:center;gap:9px;
+  padding:0 8px 0 10px;color:var(--sb-text2);font-size:13.5px;
+  transition:background .12s ease,color .12s ease;
+}
+.nav-row:hover{background:var(--sb-hover)}
+.nav-row .nav-ico{width:20px;display:grid;place-items:center;color:var(--sb-text2)}
+.nav-row .nav-ico .ico{width:14.5px;height:14.5px}
+.nav-row .label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-row .badge{
+  font:10.5px/1 var(--mono);font-variant-numeric:tabular-nums;
+  color:var(--sb-meta);background:rgba(16,23,37,.06);
+  padding:2px 5px 2.5px;border-radius:4px;min-width:18px;text-align:center;
+}
+.dark .nav-row .badge{background:rgba(255,255,255,.08)}
+.nav-row.active{background:var(--sb-accent-soft);color:var(--sb-text);font-weight:500}
+.nav-row.active .nav-ico{color:var(--sb-accent)}
+.nav-row.active .badge{background:rgba(66,63,220,.12);color:var(--sb-accent)}
+.dark .nav-row.active .badge{background:rgba(167,161,255,.18)}
+
+/* rules */
+.sb-rule{height:1px;background:var(--sb-line);margin:12px 10px 0;flex:none}
+.footer-rule{height:1px;background:var(--sb-line);margin:0 10px;flex:none}
+
+/* plugin zone */
+.plugin-zone{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.task-head{
+  height:28px;margin:8px 10px 0;flex:none;display:flex;align-items:center;gap:4px;
+  padding:0 2px 0 8px;
+}
+.task-title{display:flex;align-items:baseline;gap:3px;min-width:0;white-space:nowrap}
+.task-title .t{font-size:12px;font-weight:600;color:var(--sb-text3);letter-spacing:.01em}
+.task-title .count{font:12px/1 var(--mono);color:var(--sb-text4);font-variant-numeric:tabular-nums}
+.plugin-pill{
+  font-size:11px;font-weight:600;line-height:1;color:var(--sb-accent);
+  background:var(--sb-accent-soft);border-radius:4px;padding:2.5px 5px;margin-left:3px;
+  letter-spacing:.06em;white-space:nowrap;
+}
+.head-actions{margin-left:auto;display:flex;align-items:center;gap:1px;flex:none}
+.icon-btn{
+  width:20px;height:20px;border-radius:5px;display:grid;place-items:center;
+  color:var(--sb-text3);flex:none;
+}
+.icon-btn .ico{width:12.5px;height:12.5px}
+.icon-btn:hover{background:var(--sb-hover);color:var(--sb-text2)}
+.icon-btn.accent{color:var(--sb-accent)}
+.icon-btn.accent:hover{background:var(--sb-accent-soft);color:var(--sb-accent)}
+.icon-btn.active{background:var(--sb-accent-soft);color:var(--sb-accent)}
+
+/* search row */
+.search-row{
+  height:28px;margin:8px 10px 0;flex:none;border-radius:6px;
+  background:rgba(16,23,37,.055);box-shadow:inset 0 0 0 1px var(--sb-accent-line);
+  display:flex;align-items:center;gap:5px;padding:0 6px 0 7px;color:var(--sb-text3);
+}
+.dark .search-row{background:rgba(255,255,255,.06)}
+.search-row .ico{width:12px;height:12px}
+.search-row input{
+  flex:1;min-width:0;border:0;background:transparent;outline:none;
+  font:12.5px/1 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:var(--sb-text);
+}
+.search-row input::placeholder{color:var(--sb-text3);opacity:.9}
+.search-row .esc{font:9px/1 var(--mono);color:var(--sb-text3);opacity:.8;padding:2px 3px;border-radius:3px;background:rgba(16,23,37,.05)}
+.dark .search-row .esc{background:rgba(255,255,255,.07)}
+.search-row .clear{display:grid;place-items:center;color:var(--sb-text3);width:16px;height:16px}
+.search-row .clear .ico{width:11px;height:11px}
+
+/* project header */
+.project-head{
+  height:24px;margin:2px 10px 0;flex:none;display:flex;align-items:center;gap:2px;
+  padding:0 2px 0 8px;color:var(--sb-text3);
+}
+.project-head .chev-all{width:16px;height:16px;display:grid;place-items:center;color:var(--sb-text3);flex:none}
+.project-head .chev-all .ico{width:9px;height:9px;transform:rotate(90deg)}
+.project-head .label{font-size:12px;font-weight:600;letter-spacing:.02em}
+.project-head .spacer{flex:1}
+.project-head .icon-btn{width:18px;height:18px}
+.project-head .icon-btn .ico{width:11.5px;height:11.5px}
+
+/* projects */
+.projects{
+  flex:1;min-height:0;overflow-y:auto;padding:0 8px 4px;
+  scrollbar-width:none;position:relative;
+}
+.projects::-webkit-scrollbar{display:none}
+.project{margin-bottom:2px;border-radius:6px}
+.project:last-child{margin-bottom:0}
+.project-row{
+  height:28px;width:100%;border-radius:6px;display:flex;align-items:center;gap:7px;
+  padding:0 6px 0 10px;color:var(--sb-text);position:relative;
+  transition:background .1s ease;
+}
+.project-row:hover{background:var(--sb-hover)}
+.project-row .folder{width:14px;height:14px;color:var(--sb-text3)}
+.project-row .folder .ico{width:14px;height:14px}
+.project-row .name{flex:1;min-width:0;font-size:13px;font-weight:500;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--sb-text)}
+.project-row .mini-count{
+  font:10px/1 var(--mono);color:var(--sb-meta);background:rgba(16,23,37,.055);
+  border-radius:4px;padding:2px 4px;font-variant-numeric:tabular-nums;
+}
+.dark .project-row .mini-count{background:rgba(255,255,255,.07)}
+.project-row .chev{width:9px;height:9px;color:var(--sb-text4);flex:none;transform:rotate(0deg);transition:transform .14s ease}
+.project:not(.collapsed) .project-row .chev{transform:rotate(90deg)}
+.project-row.empty .folder{color:var(--sb-text4)}
+.project-row.empty .name{color:var(--sb-text2);font-weight:400}
+
+/* tasks */
+.tasks{display:flex;flex-direction:column;margin:0;padding:0}
+.task-line{position:relative;height:28px;width:100%;border-radius:6px;display:flex;align-items:center;color:var(--sb-text)}
+.task-line:hover{background:var(--sb-hover)}
+.task-line.selected{background:var(--sb-row-selected)}
+.task-line.selected::before{
+  content:"";position:absolute;left:-4px;top:7px;width:2.5px;height:14px;border-radius:999px;background:var(--sb-accent);
+}
+.task-hit{
+  flex:1;min-width:0;height:28px;display:flex;align-items:center;gap:6px;
+  padding:0 6px 0 22px;border-radius:6px;color:inherit;width:100%;
+}
+.task-line.selected .task-hit{font-weight:500}
+.task-hit .pin{width:11px;height:11px;color:var(--sb-accent);flex:none}
+.task-hit .pin .ico{width:11px;height:11px}
+.task-hit .title{flex:1;min-width:0;font-size:13px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-hit .meta{
+  width:32px;height:20px;flex:none;position:relative;display:flex;align-items:center;justify-content:flex-end;
+  font:12px/1 var(--mono);color:var(--sb-text3);font-variant-numeric:tabular-nums;
+}
+.task-hit .meta .time{white-space:nowrap;transition:opacity .12s ease}
+.task-hit .meta .more{
+  position:absolute;right:0;top:2px;width:16px;height:16px;display:grid;place-items:center;
+  color:var(--sb-text3);opacity:0;transition:opacity .12s ease;
+}
+.task-hit .meta .more .ico{width:13px;height:13px}
+.task-line:hover .task-hit .meta .time,
+.task-line:focus-within .task-hit .meta .time{opacity:0}
+.task-line:hover .task-hit .meta .more,
+.task-line:focus-within .task-hit .meta .more{opacity:1}
+.task-line.pinned .task-hit{padding-right:26px}
+.task-line .trash{
+  position:absolute;right:4px;top:4px;width:20px;height:20px;border-radius:4px;
+  display:grid;place-items:center;color:var(--sb-text3);opacity:.62;
+}
+.task-line .trash:hover{background:rgba(183,53,42,.09);color:var(--sb-danger);opacity:1}
+.dark .task-line .trash:hover{background:rgba(255,154,145,.12)}
+.task-line .trash .ico{width:12.5px;height:12.5px}
+.task-line[data-extra="true"]{display:none}
+.project.show-all .task-line[data-extra="true"]{display:flex}
+.more-row{
+  height:24px;width:100%;border-radius:5px;display:flex;align-items:center;
+  padding:0 6px 0 22px;font-size:11.5px;color:var(--sb-text3);white-space:nowrap;
+}
+.more-row:hover{background:var(--sb-hover);color:var(--sb-text2)}
+.project.collapsed .tasks{display:none}
+
+.no-results{
+  padding:28px 10px 0;text-align:center;font-size:11.5px;line-height:1.6;color:var(--sb-text3);
+}
+.no-results b{display:block;font-size:12px;color:var(--sb-text2);font-weight:600;margin-bottom:2px}
+
+/* footer */
+.sb-footer{margin-top:auto;flex:none;padding-bottom:8px}
+.task-center{
+  height:30px;margin:4px 8px 0;width:calc(100% - 16px);border-radius:6px;
+  display:flex;align-items:center;gap:9px;padding:0 10px;color:var(--sb-text2);font-size:13px;
+}
+.task-center:hover{background:var(--sb-hover)}
+.task-center .nav-ico{width:20px;display:grid;place-items:center;color:var(--sb-text2)}
+.task-center .nav-ico .ico{width:14.5px;height:14.5px}
+.task-center .label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-center .live{display:inline-flex;align-items:center;gap:5px;font:12px/1 var(--mono);color:var(--sb-text3);white-space:nowrap}
+.live-dot{width:5px;height:5px;border-radius:50%;background:var(--sb-accent);flex:none;animation:pulse 2.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.5;transform:scale(.9)}50%{opacity:1;transform:scale(1.08)}}
+.task-center .badge{
+  font:10px/1 var(--mono);color:var(--sb-text2);background:rgba(16,23,37,.06);
+  border-radius:4px;padding:2px 4px;min-width:16px;text-align:center;
+}
+.dark .task-center .badge{background:rgba(255,255,255,.08)}
+.settings-row{
+  height:30px;margin:2px 8px 0;width:calc(100% - 16px);border-radius:6px;
+  display:flex;align-items:center;gap:9px;padding:0 10px;color:var(--sb-text2);
+  font-size:13px;text-decoration:none;
+}
+.settings-row:hover{background:var(--sb-hover)}
+.settings-row .nav-ico{width:20px;display:grid;place-items:center;color:var(--sb-text2)}
+.settings-row .nav-ico .ico{width:14.5px;height:14.5px}
+.settings-row .label{flex:1}
+.settings-row .shortcut{font:10px/1 var(--mono);color:var(--sb-text3);opacity:0;transition:opacity .12s ease}
+.settings-row:hover .shortcut{opacity:.8}
+
+/* fallback */
+.fallback{flex:1;min-height:0;display:flex;flex-direction:column}
+.fallback-list{flex:1;min-height:0;overflow-y:auto;padding:0 8px 4px;scrollbar-width:none}
+.fallback-list::-webkit-scrollbar{display:none}
+.fallback-list .task-hit{padding-left:10px}
+.fallback-list .more-row{display:none}
+.group-label{
+  height:22px;display:flex;align-items:center;padding-left:10px;margin-top:7px;
+  font-size:10.5px;font-weight:600;letter-spacing:.02em;color:var(--sb-text3);
+}
+.group-label:first-child{margin-top:1px}
+.fallback-head .t{color:var(--sb-text3)}
+
+/* toast + popovers */
+.toast{
+  position:absolute;left:12px;right:12px;bottom:74px;z-index:30;
+  background:var(--sb-text);color:var(--sb-bg);font-size:10.5px;line-height:1.45;
+  padding:8px 10px;border-radius:7px;box-shadow:0 10px 24px rgba(16,23,37,.22);
+  opacity:0;transform:translateY(5px);pointer-events:none;transition:opacity .16s ease,transform .16s ease;
+}
+.toast.show{opacity:1;transform:translateY(0)}
+.filter-menu{
+  position:absolute;top:32px;right:10px;z-index:25;width:158px;
+  background:var(--sb-surface);border:1px solid var(--sb-line);border-radius:8px;
+  box-shadow:0 14px 32px rgba(16,23,37,.18);padding:5px;
+}
+.filter-menu .mh{font-size:9.5px;letter-spacing:.08em;color:var(--sb-text3);padding:5px 8px 4px}
+.filter-menu button{
+  width:100%;height:27px;border-radius:5px;display:flex;align-items:center;gap:7px;
+  padding:0 8px;font-size:11.5px;color:var(--sb-text2);
+}
+.filter-menu button:hover{background:var(--sb-hover);color:var(--sb-text)}
+.filter-menu button .check{width:12px;height:12px;margin-left:auto;color:var(--sb-accent);opacity:0}
+.filter-menu button[aria-checked="true"]{background:var(--sb-accent-soft);color:var(--sb-text)}
+.filter-menu button[aria-checked="true"] .check{opacity:1}
+.filter-menu button .check .ico{width:12px;height:12px}
+.task-pop{
+  position:absolute;left:10px;right:10px;bottom:74px;z-index:26;
+  background:var(--sb-surface);border:1px solid var(--sb-line);border-radius:10px;
+  box-shadow:0 16px 36px rgba(16,23,37,.20);padding:10px;
+}
+.task-pop .ph{display:flex;align-items:center;gap:6px;padding:0 2px 7px;font-size:9.5px;letter-spacing:.08em;color:var(--sb-text3)}
+.task-pop .ph .live-dot{width:4px;height:4px}
+.task-pop .pi{display:flex;align-items:center;gap:8px;padding:7px 2px;border-top:1px solid var(--sb-line)}
+.task-pop .pi:first-of-type{border-top:0}
+.task-pop .pi .pt{flex:1;min-width:0}
+.task-pop .pi b{display:block;font-size:11.5px;font-weight:500;color:var(--sb-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-pop .pi span{display:block;font-size:9.5px;color:var(--sb-text3);margin-top:2px}
+.task-pop .bar{height:2px;border-radius:999px;background:rgba(16,23,37,.08);margin-top:4px;overflow:hidden}
+.dark .task-pop .bar{background:rgba(255,255,255,.10)}
+.task-pop .bar i{display:block;height:100%;border-radius:999px;background:var(--sb-accent)}
+.task-pop .all{
+  display:block;width:100%;text-align:center;font-size:10.5px;color:var(--sb-accent);
+  padding:7px 0 2px;border-top:1px solid var(--sb-line);margin-top:2px;
+}
+
+/* ---------- section 1: fallback note + diff ---------- */
+.spec-strip{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:1px;
+  background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;
+  margin-top:18px;
+}
+.spec-strip .cell{background:rgba(255,255,255,.7);padding:12px 14px 13px}
+.spec-strip .k{font:9.5px/1 var(--mono);letter-spacing:.1em;color:var(--ink3)}
+.spec-strip b{display:block;margin-top:5px;font-size:12px;font-weight:600;color:var(--ink)}
+.spec-strip span{display:block;margin-top:2px;font-size:10.5px;line-height:1.55;color:var(--ink2)}
+
+.diff-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,.75fr);gap:20px;align-items:start}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.58)}
+table.diff{border-collapse:collapse;width:100%;min-width:560px;font-size:11.5px}
+table.diff th{
+  text-align:left;padding:10px 12px;background:rgba(255,255,255,.7);
+  border-bottom:1px solid var(--line);font-size:10px;letter-spacing:.08em;color:var(--ink3);font-weight:600;
+}
+table.diff td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.55;color:var(--ink2)}
+table.diff tr:last-child td{border-bottom:0}
+table.diff td:first-child{color:var(--ink);font-weight:500;white-space:nowrap}
+table.diff td.now{color:var(--ink3)}
+table.diff td.after{color:var(--ink)}
+table.diff td.after b{font-weight:600}
+.pill{
+  display:inline-block;font-size:9.5px;line-height:1.2;padding:2px 5px;border-radius:4px;
+  background:var(--accent-soft);color:var(--accent-deep);border:1px solid var(--accent-line);
+  white-space:nowrap;
+}
+.pill.ok{background:rgba(14,124,85,.08);color:var(--ok);border-color:rgba(14,124,85,.20)}
+.pill.warn{background:rgba(154,90,0,.08);color:var(--warn);border-color:rgba(154,90,0,.18)}
+.pill.neutral{background:rgba(16,23,37,.05);color:var(--ink3);border-color:var(--line)}
+.side-card{
+  border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.66);
+  padding:15px 16px 16px;
+}
+.side-card .eyebrow{font:9.5px/1 var(--mono);letter-spacing:.12em;color:var(--accent);margin-bottom:9px}
+.side-card h3{margin:0 0 5px;font-size:14px;font-weight:600;letter-spacing:-.01em}
+.side-card > p{margin:0 0 12px;font-size:11.5px;line-height:1.65;color:var(--ink2)}
+.state-list{list-style:none;margin:0;padding:0}
+.state-list li{display:grid;grid-template-columns:18px 1fr;gap:8px;padding:9px 0;border-top:1px solid var(--line)}
+.state-list li:first-child{border-top:0;padding-top:0}
+.state-list .ico{width:15px;height:15px;margin-top:2px;color:var(--accent)}
+.state-list b{display:block;font-size:11.5px;font-weight:600;color:var(--ink)}
+.state-list span{display:block;font-size:10.5px;line-height:1.6;color:var(--ink2)}
+.side-card .foot{
+  margin-top:12px;padding-top:10px;border-top:1px solid var(--line);
+  font:10px/1.55 var(--mono);color:var(--ink3);
+}
+.diff-grid{margin-top:22px}
+
+/* boundary overlay */
+.plugin-zone.show-boundary{outline:1.5px dashed var(--sb-accent);outline-offset:3px;border-radius:4px}
+.annotation-mark.is-hidden{display:none}
+.project.searching .project-row .chev{transform:rotate(90deg)}
+
+/* ---------- architecture ---------- */
+.arch-flow{
+  display:grid;grid-template-columns:minmax(0,1fr) 34px minmax(0,1.12fr) 34px minmax(0,1fr);
+  align-items:stretch;margin-top:22px;
+}
+.arch-col{
+  border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.66);
+  padding:14px 14px 12px;min-width:0;
+}
+.arch-col.plugin{border-top:3px solid var(--accent)}
+.arch-col.host{border-top:3px solid #101725}
+.arch-col.ui{border-top:3px solid #0E7C55}
+.arch-k{font:9.5px/1 var(--mono);letter-spacing:.11em;color:var(--ink3);margin-bottom:9px}
+.arch-col h3{margin:0 0 9px;font-size:13px;font-weight:600;letter-spacing:-.01em}
+.arch-item{padding:8px 0;border-top:1px solid var(--line)}
+.arch-item:first-of-type{border-top:0;padding-top:0}
+.arch-item b{display:block;font:10.5px/1.4 var(--mono);color:var(--ink);font-weight:600}
+.arch-item span{display:block;margin-top:2px;font-size:10.5px;line-height:1.55;color:var(--ink2)}
+.arch-arrow{display:grid;place-items:center;color:var(--accent)}
+.arch-arrow .ico{width:17px;height:17px}
+.arch-band{
+  margin-top:10px;padding:8px 9px;border-radius:7px;background:rgba(16,23,37,.045);
+  font:9.5px/1.55 var(--mono);color:var(--ink3);
+}
+.dark .arch-band{background:rgba(255,255,255,.05)}
+
+.principles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+.principle{border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.62);padding:13px 14px}
+.principle .pi{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);margin-bottom:8px}
+.principle .pi .ico{width:14px;height:14px}
+.principle h3{margin:0 0 3px;font-size:12px;font-weight:600}
+.principle p{margin:0;font-size:10.5px;line-height:1.62;color:var(--ink2)}
+
+.code-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}
+.code-card{background:var(--code);border-radius:12px;padding:12px 13px 13px;color:#D8DEE9;border:1px solid rgba(255,255,255,.06);min-width:0}
+.code-card .ck{font:9px/1 var(--mono);letter-spacing:.1em;color:#8D96A8;margin-bottom:8px}
+.code-card pre{margin:0;font:10.5px/1.6 var(--mono);white-space:pre;overflow-x:auto;scrollbar-width:thin}
+.tok-k{color:#C4B5FD}.tok-s{color:#A7F3D0}.tok-c{color:#7C8798}.tok-f{color:#93C5FD}
+
+.perm-strip{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);
+  border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:18px;
+}
+.perm{background:rgba(255,255,255,.7);padding:12px 13px}
+.perm .ph{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:600;color:var(--ink)}
+.perm .ph .ico{width:13px;height:13px;color:var(--ink3)}
+.perm p{margin:4px 0 0;font-size:10.5px;line-height:1.55;color:var(--ink2)}
+.perm .tag{display:inline-block;margin-top:5px;font-size:9px;line-height:1.2;padding:2px 5px;border-radius:4px}
+.perm .tag.ok{background:rgba(14,124,85,.09);color:var(--ok)}
+.perm .tag.ask{background:rgba(154,90,0,.09);color:var(--warn)}
+.perm .tag.off{background:rgba(16,23,37,.06);color:var(--ink3)}
+
+.plugin-center{
+  display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);
+  margin-top:18px;border:1px solid var(--line);border-radius:14px;overflow:hidden;
+  background:rgba(255,255,255,.66);
+}
+.pc-list{padding:13px;border-right:1px solid var(--line)}
+.pc-head{font:9.5px/1 var(--mono);letter-spacing:.1em;color:var(--ink3);margin-bottom:9px}
+.pc-row{display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:8px;border:1px solid transparent}
+.pc-row.active{background:var(--accent-soft);border-color:var(--accent-line)}
+.pc-ico{width:27px;height:27px;border-radius:7px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;color:var(--accent);flex:none}
+.dark .pc-ico{background:#1D1F27}
+.pc-ico .ico{width:14px;height:14px}
+.pc-row .pc-t{flex:1;min-width:0}
+.pc-row b{display:block;font-size:11.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc-row span{display:block;font-size:9.5px;line-height:1.4;color:var(--ink3);margin-top:1px}
+.pc-row .st{font-size:9px;color:var(--ok);background:rgba(14,124,85,.08);border-radius:4px;padding:2px 5px;flex:none}
+.pc-row.muted .pc-ico{color:var(--ink3)}
+.pc-row.muted b{color:var(--ink2)}
+.pc-detail{padding:14px 16px 15px;min-width:0}
+.pc-detail h3{margin:0 0 2px;font-size:15px;letter-spacing:-.01em}
+.pc-meta{font:9.5px/1.4 var(--mono);color:var(--ink3)}
+.pc-desc{margin:8px 0 10px;font-size:11.5px;line-height:1.65;color:var(--ink2)}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:9.5px;line-height:1.2;padding:3px 6px;border-radius:4px;background:rgba(16,23,37,.05);color:var(--ink2);border:1px solid var(--line)}
+.chip.accent{background:var(--accent-soft);color:var(--accent-deep);border-color:var(--accent-line)}
+.perm-line{display:flex;align-items:center;gap:7px;padding:6px 0;border-top:1px solid var(--line);font-size:10.5px;color:var(--ink2)}
+.perm-line:first-of-type{margin-top:10px}
+.perm-line .ico{width:12px;height:12px;color:var(--ink3)}
+.perm-line b{margin-left:auto;font-weight:600;color:var(--ink);white-space:nowrap}
+.perm-line b.ask{color:var(--warn)}
+.perm-line b.off{color:var(--ink3)}
+
+.file-refs{
+  display:grid;grid-template-columns:1fr 1fr;gap:0 22px;margin-top:18px;
+  border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.55);padding:4px 16px;
+}
+.file-refs div{display:flex;gap:9px;padding:9px 0;border-top:1px solid var(--line);font-size:10.5px;line-height:1.55;color:var(--ink2)}
+.file-refs div:nth-child(-n+2){border-top:0}
+.file-refs code{font:9.5px/1.5 var(--mono);color:var(--ink);flex:none;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.as-built{
+  margin-top:14px;padding:10px 12px;border-left:2px solid var(--accent);
+  background:rgba(238,237,252,.6);font-size:10.5px;line-height:1.65;color:var(--ink2);
+}
+.as-built b{color:var(--ink)}
+
+/* ---------- agent chat ---------- */
+.chat-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+.chat-card{border:1px solid var(--line);border-radius:14px;background:#fff;overflow:hidden;box-shadow:0 10px 26px rgba(16,23,37,.06)}
+.chat-card .ch{display:flex;align-items:center;gap:7px;padding:9px 13px;border-bottom:1px solid var(--line);background:#FAFAFC;font-size:10.5px;color:var(--ink3)}
+.chat-card .ch b{font-size:12px;color:var(--ink);font-weight:600}
+.chat-card .ch .chip{margin-left:auto}
+.chat-body{padding:13px;display:flex;flex-direction:column;gap:9px;background:#FBFBFD;overflow:hidden}
+.chat-card.before .chat-body{height:392px}
+.chat-card.after .chat-body{height:548px}
+.bubble{max-width:88%;padding:8px 10px;border-radius:11px;font-size:11.5px;line-height:1.62}
+.bubble.user{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+.bubble.assistant{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:4px;color:var(--ink)}
+.bubble.assistant.muted{color:var(--ink2)}
+.tool-card{border:1px solid var(--line);border-radius:9px;background:#fff;padding:8px 9px;display:flex;flex-direction:column;gap:5px}
+.tool-card.write{border-color:var(--accent-line);box-shadow:0 0 0 2px rgba(66,63,220,.06)}
+.tool-card .th{display:flex;align-items:center;gap:5px;font:9.5px/1.2 var(--mono);color:var(--ink3);min-width:0}
+.tool-card .th .ico{width:12px;height:12px;color:var(--ink3)}
+.tool-card .tname{font-size:10.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tool-card .risk{margin-left:auto;font-size:8.5px;line-height:1.2;padding:2px 4px;border-radius:3px;white-space:nowrap}
+.tool-card .risk.read{background:rgba(14,124,85,.08);color:var(--ok)}
+.tool-card .risk.write{background:rgba(154,90,0,.09);color:var(--warn)}
+.tool-card .summary{font-size:10.5px;line-height:1.5;color:var(--ink2)}
+.tool-card .path{font:9px/1.4 var(--mono);color:var(--ink3);background:rgba(16,23,37,.035);border-radius:4px;padding:3px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.diff-mini{font:9px/1.55 var(--mono);background:#10131F;color:#D7DCE5;border-radius:5px;padding:6px 7px;white-space:pre;overflow-x:auto}
+.diff-mini .add{color:#7BE0A8}.diff-mini .del{color:#FF9A91}.diff-mini .mut{color:#7D8796}
+.approval{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.approval button{font-size:9.5px;line-height:1.2;padding:4px 7px;border-radius:5px;border:1px solid var(--line2);background:#fff;color:var(--ink2);cursor:pointer}
+.approval button:hover{border-color:var(--accent-line);color:var(--accent-deep)}
+.approval button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.approval button:disabled{opacity:.55;cursor:default}
+.approval .status{margin-left:auto;font-size:9px;color:var(--ink3)}
+.approval-result{display:flex;align-items:center;gap:5px;font-size:9.5px;color:var(--ok)}
+.approval-result .ico{width:11px;height:11px}
+.chat-composer{margin-top:auto;border:1px solid var(--line2);border-radius:10px;padding:7px 8px;display:flex;align-items:center;gap:5px;background:#fff}
+.empty-cap{margin-top:auto;border:1px dashed var(--line2);border-radius:8px;padding:7px 9px;background:rgba(16,23,37,.018);display:flex;flex-direction:column;gap:2px}
+.empty-cap .ech{display:flex;align-items:center;gap:5px;font-size:9px;letter-spacing:.04em;color:var(--ink3);margin-bottom:2px}
+.empty-cap .ech .ico{width:11px;height:11px}
+.empty-cap .ecr{display:flex;align-items:center;font-size:9.5px;line-height:1.5;color:var(--ink3)}
+.empty-cap .ecr span{flex:1}
+.empty-cap .ecr b{font-weight:500}
+.chat-card.before .chat-composer{margin-top:0}
+.sb.dark .plugin-zone.show-boundary::after{color:#17181D}
+
+.chat-composer .ph{flex:1;min-width:0;font-size:10.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.composer-chip{font-size:8.5px;line-height:1.2;padding:2px 5px;border-radius:4px;background:rgba(16,23,37,.05);color:var(--ink3);white-space:nowrap}
+.composer-chip.accent{background:var(--accent-soft);color:var(--accent-deep)}
+.send{width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;flex:none}
+.send .ico{width:11px;height:11px;stroke-width:2.2}
+.chat-bullets{list-style:none;margin:12px 0 0;padding:0}
+.chat-bullets li{display:flex;gap:6px;padding:5px 0;font-size:10.5px;line-height:1.6;color:var(--ink2)}
+.chat-bullets .ico{width:12px;height:12px;color:var(--accent);margin-top:2px}
+.chat-bullets b{color:var(--ink);font-weight:600}
+
+.demo-note{margin:11px 0 0;font-size:10px;line-height:1.6;color:var(--ink3)}
+.loop{display:flex;align-items:stretch;gap:7px;margin-top:18px}
+.loop-step{flex:1;min-width:0;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.62);padding:9px 10px}
+.loop-step .n{font:9px/1 var(--mono);color:var(--accent);letter-spacing:.06em}
+.loop-step b{display:block;margin-top:4px;font-size:10.5px;font-weight:600;color:var(--ink)}
+.loop-step span{display:block;margin-top:1px;font-size:9.5px;line-height:1.5;color:var(--ink3)}
+.loop-step.gate{border-color:var(--accent-line);background:var(--accent-soft)}
+.loop-arrow{width:13px;display:grid;place-items:center;color:var(--accent);flex:none}
+.loop-arrow .ico{width:12px;height:12px}
+
+.security{
+  display:grid;grid-template-columns:26px 1fr;gap:11px;margin-top:18px;padding:14px 16px;
+  border:1px solid rgba(154,90,0,.18);border-radius:12px;background:rgba(255,250,241,.7);
+}
+.security .si{width:26px;height:26px;border-radius:7px;background:rgba(154,90,0,.09);color:var(--warn);display:grid;place-items:center}
+.security .si .ico{width:14px;height:14px}
+.security h3{margin:0 0 3px;font-size:12px;font-weight:600}
+.security ul{margin:0;padding:0 0 0 14px;font-size:10.5px;line-height:1.7;color:var(--ink2)}
+.security li::marker{color:var(--warn)}
+.reuse{
+  margin-top:12px;padding:11px 14px;border-left:2px solid var(--accent);
+  background:rgba(238,237,252,.6);font-size:10.5px;line-height:1.65;color:var(--ink2);
+}
+.reuse b{color:var(--ink)}
+
+/* ---------- rollout / confirm ---------- */
+.rollout{display:grid;grid-template-columns:repeat(3,1fr);gap:13px;margin-top:20px}
+.phase{border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.64);padding:14px 15px}
+.phase.p0{border-top:3px solid var(--accent)}
+.phase.p1{border-top:3px solid #101725}
+.phase.p2{border-top:3px solid #B9C2CE}
+.phase .pn{font:9.5px/1 var(--mono);letter-spacing:.1em;color:var(--ink3)}
+.phase h3{margin:5px 0 3px;font-size:14px;font-weight:600;letter-spacing:-.01em}
+.phase .ps{font-size:10px;color:var(--ink3)}
+.phase ul{list-style:none;margin:10px 0 0;padding:0}
+.phase li{position:relative;padding:4px 0 4px 13px;font-size:10.5px;line-height:1.55;color:var(--ink2)}
+.phase li::before{content:"";position:absolute;left:0;top:11px;width:4px;height:4px;border-radius:50%;background:var(--accent)}
+.phase.p1 li::before{background:#101725}
+.phase.p2 li::before{background:#B9C2CE}
+.phase .pfoot{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font:9px/1.5 var(--mono);color:var(--ink3)}
+
+.acceptance{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:18px}
+.acc{background:rgba(255,255,255,.7);padding:11px 13px;display:grid;grid-template-columns:16px 1fr;gap:7px;font-size:10.5px;line-height:1.6;color:var(--ink2)}
+.acc .ico{width:13px;height:13px;color:var(--ok);margin-top:2px}
+.acc b{color:var(--ink);font-weight:600}
+
+.confirm{margin-top:22px}
+.confirm-head{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+.confirm-head h3{margin:0;font-size:15px;font-weight:600}
+.confirm-head span{font-size:12px}
+.confirm-head span{font-size:12px;color:var(--ink3)}
+.confirm-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.confirm-card{border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.66);padding:13px 14px;position:relative}
+.confirm-card.recommended{border-color:var(--accent-line);box-shadow:0 0 0 3px rgba(66,63,220,.05)}
+.confirm-card .ck{font:9px/1 var(--mono);letter-spacing:.1em;color:var(--ink3)}
+.confirm-card h4{margin:5px 0 7px;font-size:12.5px;font-weight:600;line-height:1.4}
+.confirm-card .rec{position:absolute;right:11px;top:11px;font-size:8.5px;color:var(--accent-deep);background:var(--accent-soft);border-radius:4px;padding:2px 5px}
+.confirm-card ul{list-style:none;margin:0;padding:0}
+.confirm-card li{display:flex;gap:6px;padding:4px 0;font-size:10.5px;line-height:1.55;color:var(--ink2)}
+.confirm-card li .dot{width:5px;height:5px;border-radius:50%;border:1px solid var(--ink4);margin-top:5px;flex:none}
+.confirm-card li.pick .dot{background:var(--accent);border-color:var(--accent)}
+.confirm-card li.pick{color:var(--ink);font-weight:500}
+
+.cta{
+  margin-top:22px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  padding:18px 20px;border-radius:14px;background:#10131F;color:#fff;
+}
+.cta .ci{width:34px;height:34px;border-radius:9px;background:rgba(255,255,255,.09);display:grid;place-items:center;color:#C4B5FD;flex:none}
+.cta .ci .ico{width:16px;height:16px}
+.cta h3{margin:0 0 2px;font-size:14px;font-weight:600;color:#fff}
+.cta p{margin:0;font-size:10.5px;line-height:1.6;color:#AEB7C8}
+.cta code{margin-left:auto;font:9.5px/1.5 var(--mono);color:#C4B5FD;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);border-radius:6px;padding:6px 8px;white-space:nowrap}
+.page-foot{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin:34px 0 46px;padding-top:14px;border-top:1px solid var(--line);
+  font-size:10px;color:var(--ink3);
+}
+.page-foot .mono{font-size:9.5px}
+.page-foot .spacer{flex:1}
+
+/* ---------- responsive ---------- */
+@media (max-width:1100px){
+  .stage-body{flex-wrap:wrap}
+  .legend{max-width:720px;width:100%;margin:16px auto 0;display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
+  .legend li:nth-child(2){border-top:0;padding-top:0}
+  .arch-flow{grid-template-columns:1fr;gap:10px}
+  .arch-arrow{transform:rotate(90deg);height:22px}
+  .principles,.code-grid,.perm-strip{grid-template-columns:1fr 1fr}
+  .diff-grid{grid-template-columns:1fr}
+  .chat-grid{grid-template-columns:1fr}
+  .chat-card.before .chat-body,.chat-card.after .chat-body{height:auto;min-height:360px}
+  .rollout{grid-template-columns:1fr}
+  .confirm-grid{grid-template-columns:1fr}
+  .acceptance{grid-template-columns:1fr}
+}
+@media (max-width:760px){
+  .wrap{padding:0 22px}
+  .hero{padding-top:48px}
+  h1{font-size:36px}
+  .facts{grid-template-columns:1fr 1fr}
+  .fact:nth-child(2){border-right:0}
+  .fact:nth-child(1),.fact:nth-child(2){border-bottom:1px solid var(--line);padding-bottom:14px}
+  .fact:nth-child(3),.fact:nth-child(4){padding-top:14px}
+  .sec-head{flex-wrap:wrap}
+  .sec-note{margin-left:0;text-align:left;width:100%}
+  .panels{gap:28px}
+  .stage{padding:14px 16px 18px}
+  .stage-bar{gap:8px 10px}
+  .stage-bar .spacer{display:none}
+  .spec-strip{grid-template-columns:1fr 1fr}
+  .plugin-center{grid-template-columns:1fr}
+  .pc-list{border-right:0;border-bottom:1px solid var(--line)}
+  .file-refs{grid-template-columns:1fr}
+  .file-refs div:nth-child(2){border-top:1px solid var(--line)}
+  .loop{flex-wrap:wrap}
+  .loop-step{flex:1 1 44%}
+  .loop-arrow{display:none}
+  .cta code{margin-left:0;white-space:normal}
+}
+@media (max-width:620px){
+  .stage-body{display:block}
+  .panels{flex-direction:column;align-items:center;gap:26px}
+  .legend{grid-template-columns:1fr;margin-top:20px}
+  .legend li:nth-child(2){border-top:1px solid var(--line);padding-top:10px}
+  .annotation-mark{display:none}
+  .stage-foot{flex-direction:column;gap:6px}
+  .stage-foot .note{margin-left:0;text-align:left}
+  .facts{grid-template-columns:1fr}
+  .fact{border-right:0;border-bottom:1px solid var(--line);padding:12px 0}
+  .fact:last-child{border-bottom:0}
+  .fact:nth-child(3),.fact:nth-child(4){padding-top:12px}
+  .spec-strip{grid-template-columns:1fr}
+  h1{font-size:31px}
+  .lead{font-size:14px}
+  .principles,.code-grid,.perm-strip{grid-template-columns:1fr}
+  .chat-body{min-height:0}
+  table.diff{min-width:0;table-layout:fixed}
+  table.diff th,table.diff td{padding:8px 7px}
+  table.diff td:first-child{white-space:normal}
+  table.diff td .pill{white-space:normal}
+  table.diff th:nth-child(1),table.diff td:nth-child(1){width:26%}
+  table.diff th:nth-child(2),table.diff td:nth-child(2){width:34%}
+  table.diff th:nth-child(3),table.diff td:nth-child(3){width:40%}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
+}
+
+/* ===== document readability floor =====
+   The 226pt sidebar mockup keeps the app's native compact DS sizes (10.5pt meta);
+   everything outside it gets a 12px floor so the design document itself reads comfortably. */
+.kicker{font-size:12px;line-height:1.4}
+.fact .k{font-size:11.5px;line-height:1.35}
+.fact span{font-size:12px}
+.fact b .small{font-size:12px}
+.sec-kicker{font-size:11.5px;line-height:1.35}
+.sec-note{font-size:12px}
+.sec-intro{font-size:14px}
+.gate{font-size:12px}
+.stage-bar .cap{font-size:12px}
+.seg button{font-size:12px}
+.toggle-chip{font-size:12px}
+.panel-label{height:20px}
+.panel-label .tag{font-size:11.5px;line-height:1.35}
+.panel-label .state{font-size:12px;line-height:1.1}
+.stage-foot .hint,.stage-foot .note{font-size:12px}
+.legend h3,.legend p,.legend .n{font-size:12px}
+.spec-strip .k{font-size:11.5px;line-height:1.35}
+.spec-strip span{font-size:12px}
+table.diff th,table.diff td{font-size:12px}
+.pill{font-size:12px}
+.side-card .eyebrow{font-size:11.5px;line-height:1.35}
+.side-card > p,.state-list b,.state-list span,.side-card .foot{font-size:12px}
+.arch-k{font-size:11.5px;line-height:1.35}
+.arch-item b,.arch-item span,.arch-band{font-size:12px}
+.principle p{font-size:12px}
+.code-card .ck{font-size:11.5px;line-height:1.35}
+.code-card pre{font-size:14px}
+.as-built{font-size:14px;line-height:1.7}
+.pc-head{font-size:11.5px;line-height:1.35}
+.pc-row b,.pc-row span,.pc-row .st,.pc-meta,.pc-desc,.chip,.perm-line,.file-refs div,.file-refs code{font-size:12px}
+.pc-meta{line-height:1.55}
+.perm .tag{font-size:12px}
+.perm .ph,.perm p{font-size:12px}
+.chat-card .ch,.bubble{font-size:12px}
+.tool-card .th,.tool-card .tname,.tool-card .risk,.tool-card .summary,.tool-card .path{font-size:12px}
+.diff-mini,.approval button,.approval .status,.approval-result,.chat-composer .ph,.composer-chip,.chat-bullets li,.empty-cap .ech,.empty-cap .ecr,.demo-note{font-size:12px}
+.chat-grid > div{min-width:0}
+.chat-grid .chat-card,.chat-grid .chat-bullets{min-width:0;max-width:100%}
+.chat-bullets{max-width:100%}
+.chat-bullets li{min-width:0;max-width:100%}
+.chat-bullets li span{min-width:0;overflow-wrap:anywhere}
+.chat-bullets b{overflow-wrap:anywhere}
+.loop-step .n,.loop-step b,.loop-step span{font-size:12px}
+.security ul{font-size:12px}
+.reuse{font-size:14px;line-height:1.7}
+.phase .pn{font-size:11.5px;line-height:1.35}
+.phase .ps,.phase li,.phase .pfoot,.acc{font-size:12px}
+.confirm-card .ck{font-size:11.5px;line-height:1.35}
+.confirm-card li,.rec{font-size:12px}
+.confirm-card .rec{font-size:12px}
+.cta p,.cta code,.page-foot{font-size:12px}
+.page-foot .mono{font-size:12px}
+@media (min-width:1101px){
+  .chat-card.before .chat-body{height:430px}
+  .chat-card.after .chat-body{height:620px}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5h8.5a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3H8l-4 2.6V5.5Z"/><path d="M18 8.5h1.5a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H19v2.2l-3.2-2.2"/></symbol>
+    <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m5.2 17 4.3-4 2.9 2.5 3-3.2 3.4 4.7"/></symbol>
+    <symbol id="i-overview" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+    <symbol id="i-models" viewBox="0 0 24 24"><path d="m12 3 8 4.4-8 4.4-8-4.4L12 3Z"/><path d="m4 11.7 8 4.4 8-4.4"/><path d="m4 16.4 8 4.4 8-4.4"/></symbol>
+    <symbol id="i-engine" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.2"/><rect x="9.2" y="9.2" width="5.6" height="5.6" rx="1"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></symbol>
+    <symbol id="i-logs" viewBox="0 0 24 24"><path d="M6 3.5h7.5l4.5 4.5v12.5H6z"/><path d="M13.5 3.5V8H18M9 11.5h6M9 14.5h6M9 17.5h4"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9.5M18.5 7H20M4 12h3.5M12 12h8M4 17h8M17 17h3"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.6"/><path d="M9 4.5v15M5.5 8.5h1.5M5.5 11.5h1.5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8L4 5Z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M8 5v14M5 8l3-3 3 3M16 19V5M13 16l3 3 3-3"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.8a2 2 0 0 1 2-2h3.2l1.6 2h8.2a2 2 0 0 1 2 2v8.4a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6.8Z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3.5h6l-1 5 3 3v1.5H7V11.5l3-3-1-5Z"/><path d="M12 13v7.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9 7V4.8h6V7M7 7l1 12.2h8L17 7M10 10.5v5.5M14 10.5v5.5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.35" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 2.5 5.5 13h5.3l-1 8.5 8-11h-5.4l.8-8Z"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 5.5h16v13H4z"/><path d="M4 13h4l2 3h4l2-3h4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.3 4.2L19 6.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10.5" rx="2"/><path d="M8 10V8a4 4 0 0 1 8 0v2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.6-6 9.5-6 9.5 6 9.5 6-3.6 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="m4 20 4.4-1 11-11a2.05 2.05 0 0 0-2.9-2.9l-11 11L4 20Z"/><path d="m13.9 6.6 3.1 3.1"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="m7.5 9 3 3-3 3M12.5 15H17"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13.5 6.5 19 12l-5.5 5.5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4L12 3Z"/><path d="M12 9v5M12 17v.6"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M8 3v3M16 3v3M6 6h12v5.5a6 6 0 0 1-12 0V6ZM12 17.5V22"/></symbol>
+  </defs>
+</svg>
+
+<header class="hero wrap">
+  <div class="kicker"><span class="dot"></span>FLASHCAT · PLUGIN SYSTEM / DESIGN PROPOSAL 01</div>
+  <h1>把工作区交给插件，<br>把对话变成 <em>Agent</em>。</h1>
+  <p class="lead">
+    同一个插件接口，向上接管侧栏结构，向下提供文件工具。第一期先做「优化工作区目录结构」：
+    项目分组、任务归属、可停用回退；第二期把同一套工具接进对话，让模型能读、搜、改当前项目。
+  </p>
+  <div class="facts">
+    <div class="fact"><div class="k">Scope</div><b>任务区</b><span>导航、设置、任务中心仍归 Host</span></div>
+    <div class="fact"><div class="k">UI model</div><b>声明式快照</b><span>插件给结构，Host 用原生组件画</span></div>
+    <div class="fact"><div class="k">Ownership</div><b>Host 持有</b><span>项目、归属与会话不归插件所有</span></div>
+    <div class="fact"><div class="k">Write gate</div><b>默认询问<span class="small">写盘</span></b><span>读自动、写确认、shell 关闭</span></div>
+  </div>
+  <div class="gate">
+    <svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>
+    <span><b>这份稿子不改代码。</b>先确认侧栏接管范围、插件 UI 机制与写盘权限，再按 P0 → P1 实施。</span>
+  </div>
+  <nav class="toc" aria-label="设计稿目录">
+    <span class="mono">CONTENTS</span>
+    <a href="#sidebar">01 侧栏</a>
+    <a href="#boundary">02 边界</a>
+    <a href="#api">03 插件接口</a>
+    <a href="#agent">04 Agent</a>
+    <a href="#rollout">05 落地</a>
+    <a href="#plugins">插件中心</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <!-- ================= 01 SIDEBAR ================= -->
+  <section class="sec" id="sidebar" style="--z:1">
+    <div class="sec-head">
+      <span class="sec-kicker">01 / SIDEBAR</span>
+      <h2 class="sec-title">侧栏：从时间线到项目树</h2>
+      <span class="sec-note">左：v2.0.0 实机 · 右：同尺寸可交互原型<br>226 × 856 pt</span>
+    </div>
+    <p class="sec-intro">
+      现在「工作区」是一条按时间分组的长列表：会话没有项目归属，新建对话也不知道该落在哪个目录。
+      插件接管后，同一个区域变成 <b>项目 → 置顶任务 → 任务</b> 的树；导航、设置与任务中心不动。
+      停用插件，列表回到时间分组，数据不丢。
+    </p>
+
+    <div class="stage" id="stage">
+      <div class="stage-bar">
+        <span class="cap"><b>接管状态</b></span>
+        <div class="seg" role="group" aria-label="插件接管状态">
+          <button id="pluginOnBtn" aria-pressed="true">插件开</button>
+          <button id="pluginOffBtn" aria-pressed="false">插件关</button>
+        </div>
+        <span class="spacer"></span>
+        <span class="cap">缩放</span>
+        <div class="seg" role="group" aria-label="缩放">
+          <button id="zoom09" aria-pressed="false">90%</button>
+          <button id="zoom10" aria-pressed="true">100%</button>
+        </div>
+        <button class="toggle-chip" id="annotBtn" aria-pressed="true"><span class="dot"></span>标注</button>
+        <button class="toggle-chip" id="boundaryBtn" aria-pressed="false" title="用虚线标出插件接管区"><span class="dot"></span>插件边界</button>
+        <button class="toggle-chip" id="themeBtn" aria-pressed="false"><span class="dot"></span>夜间</button>
+      </div>
+
+      <div class="stage-body">
+        <div class="panels">
+          <div class="panel-col">
+            <div class="panel-label">
+              <span class="tag">BEFORE</span>
+              <span class="name">现在 · v2.0.0</span>
+              <span class="state">实机截图</span>
+            </div>
+            <div class="panel-box before">
+              <div class="scaler">
+                <img class="before-img" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOIAAANYCAYAAADZqTFZAAABTmlDQ1BJQ0MgUHJvZmlsZQAAeJx9kD1LA0EQhp/TSCRJoSA2WqQTJUq8iB+NEKOokOKIisbucomJmsTlciJ2dv4B0X8g/oM0KaytBEHBysLKVkij4ZxL1PiFuwzvw7szu7MDHSFTqaIPKJUdO7U4F95Ib4b9TwQZoJtpNNOqqLhhJCWFD/2+6rdont6Menf9Pv93BbK5iiX6KqFbynZAiwobB47y+Ei4z5amhE88zrf4wuNMi2vNnNVUQvhauMcqmFnhB+FI5ouf/8Kl4r713oPXfShXXlsR7ZcYZJ4FkrLDGOhMMc4MSzKjv2smmjUJ9lAcYrNNngKOVMfFURTJCS9TxmKMiLBOVGLSm/XPGba97DHERuSpQNvbeYTaGfRetb2hXfnOLFymlWmbn5PV6r7KVkxvcbAKXaeu+7wO/mFo3LnuS9V1G+fQeS+19Tdz21tNX5fCQQAAk6lJREFUeJztnQV0FFkThW/cBQgkuLu7u7s7LO7Ov+jiLrv44u62uLu7uwUIGoi7J/+pGmbIRCAJE+iE+g59Mi3T3TP07XqvXk9dPWf3gIjw8HAQERER/Dfq67CwMLi7u8LN5TOsrKxhZWUBC3MzGBkZwtjQEHr6etDX14c+baynmvi1IAhxQu+Dq18EiU5PT4/Fp56IkKAgvH7pCPu09khjlwKmxgZab44sVkEQflCI9EIdFQGVEN+/ewdrS3Okd7CDvr6IThASE8OICBKgKhoSYaGhcHR8hry5csDKwuRLhEzUcxCE3x5DEllERBiLLTwsDE6vHVEofx5uhkoUFISfg75KbHrcNH358hny5c4pIhSEn4yhqukZjg/v3yFPzhwwNRERCsLPhtIwCAoKgo2VuaZPKAjCz0U/PDwCTq8ckSFtGhGhIPwi9ClL6uDgwEMUgiD8GvTpiRmHNCklGgrCL0Tf3c0VpsaGv/IcBOG3R9/S0upXn4Mg/Pbo21iLEAXhV6NvYWH+q89BEH579E2MDSVRIwi/GH36TaEgCL8WfX09GUAUhF+NPv2yXhCEX4uhPpW2SASCg4MRHBKG8PAwIEIfEXrhqioaenowMTaCsbHxb7dvQYgNPS9vnwg96DZZ4+nlzXs0MTKDfpQuKP3mMSgoFHp64bC1sf5t9i0I30LPy8cnQk+HWVNXN3cY6BvDzMyMrl5E6EdQOFGtDNcDH0vfAAEBAQgLD4ZdqpTJft9C0uLth0/YffAkLl2/g4CAICoeg4jwCC6QFhVTU2OUL1UULRvVQlp7uwQfU8/Hx4eLR+kCHx8f+Pr5w9YmFSIQyss0+6aKHPqqJh4iDPivp5cbLC3MYWVllWz3LSQ9/hz/D6ytLNGsfnVYWJjhwtXb2Hv4NGZPGBptWy9vX2zfcxQmJsYYP6x3go+p07GLj86fkDZtWu5fqX74H46I8Eid0DBATz+cfgLJF7SlpSWcnZ3jdEEn1X0LSY8nz19hwbSReP32AywCzJA1U3rNFBuzFq35oWPqNGXq4+3H4TsiPAzhCEN4pEirR009CjAREap1COdtvb18k/W+haRHeEQEjI2NYGlpzvV7v4ex0Y8/FKPz0XxONuqpTkqf+1h6Xy5mPegZUJNPj6MNXdbh4fq/xb6FpMmZC9eRxi4lcmTLlOjH0qkQqQAVp/sjVBeqnp4+9KiDq/e1ZioNCUCfrnq68Gl5RLLet5B0aVC7MkxNjPHB2SXRj6X759uob0Ul9w3U7V66YL9UCKd+lupKVs1HRCCM66om830LSY6IiAg8f+kEKwsLbqYmKSFaWVsgNCwExkYmnPmP0NeHAV+76uihhzB9PeiFUzpYDyEhQYjrz7CS6r6FpIm+vj4a16nKrylrmujH0+XO0jrYw9fXRzVDqX4egQEiwikR8qXZR5EnQhVpaFt7e/tkvW8h6aGnRzfbkDhvHxJCD3roKSci2tjYICAoGAGBfrAwtwboIjaggfCv/S9u5oXp8TbGJiZxfkolqe5bSHrkzpEFm/87hGYNa8LS3AzvPjjzIP+7D5+ibevl44ud+48j5w8mdHQ6oK/G3cOT29gmxmYwMDCEnkEEP68ZHkYVxcMQGOTPd5CUKWx/m30LSQentx+w88AJXL5+F/4Bgd/c1szUBOVLFUHrJnWQPm0aZQmRCAwMRFBwCF/YdCET+nRhf3l42tTU9LfbtyD8dCEKghB3ZGRaEBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFECc3aDCw4GgwAgEh5AnhGqeSvVLsX5BAJsVkT8KGU2T2a2xkR5MTFXzOhNiSEgE/P0jEBwsshOEmGA/TTYuAhAG1kpwiB7MzfVgZPR978Tv6pUin4hQEOIPaYa0Qxr6YSFyc1REKAgJgrRDGvphIVKfUBCEhBMXDX2/aUptXkEQEkxcNBSnPqIgCAlHJ31EcRMWhB8jLhr6vhB/8CQE4XcnQpcD+nE+aATw9EkIrl4JwsMHId8Ny8bGQOEixihdxgRZsur8dAQhSaDzK//o4QDs2umPbNkNUb6iCQwNvj2YGRQUgXv3gnHieCD69LNCseLGOj0f/wB/1GlYH3/PmIVSJUryMj8/P0ybPQPdO3dF1ixZNdsGhwTDxcUFj58+waNHj/Dg0UO0btkK1atU0+k5CUKiC/HUyUCUKWeCrt0t4/yeZi3MMWOqF06fDIyXED08PTB91kytZTmyZ0fPbj2+LogA/Pz9EBwcrFkUFByM106v0blHN/w7fyGOHDuKA4cPwsfHh9cbGhoif978KJg/P2ysrON8PoKgGCF6eIQjVy6jeL8vZ24j3LrxVSxxwcDAAFZWVlA/8Xrr9i14enkiS+YscPdw52VqAZ67cA4mJiYoWbwEUqZIgZVLlmPAkEHYu38fWjZrgSKFCsMuVSps2bENbm5uvF4QfhaJ0ynT+ylvgbWVNapVqcriMjY2Rp+B/eBg74C9B/bB6c0brYzV6bNnYWtjy9sSZqZmWDR3Ab/v6bOncLC35+WhoaHw8/fHg4cPNMfJmSMni1gQEosknR2h/t/IsaNRtnQZzJg8DS8cHVlo4/8a+3Ubf39UrFGFl1UoVx5Pnj5Bv8EDeZ2ZmSkO7NrH817eXlr77tSjq+b15rUbkDtX7p/4yYTfjSQtRHMzc0weNxH/Gzkcg4cN5eZooYKFcObcWRw/dQJTxk+K9p706dNj6KDBePjoIfYdPMDLdm3doWnezl0wH2/evsHc2f9oRV5BSEyS/A+Dq1SqjP69++Di5UtIbWeHYkWLInu2bDh99gx279sTbXsrSyvUr1MPxYoU+7rMygovX72C48uX8PbxRmBgIL+mKSwsjPuigpCYJOmIqKZalWr4d9kSzoa6urohY4aM6NzhDyxZvgyVK1T67vt9fX3Rs19v7qnqfems9h7Ql/uXY0aMRtPGTRL/Qwi/NTqPiGamenBzjf+T4vQeM7P4p2xILH/P+wd2dnb8evzkify3Q9v2nAn1jNL3i4rjS0c8f/GcX69etgI3Ll7VTJTcEYQkGRELFzXGuTNBMLfQQ758xrCx0YOllb7mt1ke7uFaj/wE04D+3RDcvh2COvVM4328WXP+xqUrl/HPjNk8Xrh95w6EhITA3Nwcs6fP5GRNbNDQRrc+PdG8cdMEfVZBUKwQW7Q0x3o/X2zfSgLwR5o0Bpg6wxZOr0Mx9x9v+PlFf/JOXw/8EEDtOmbxOhYNU2z/bweGDfkf9xWJmtVq8JAERUWqIeLpRRExeqR99PgR9/8K5MuPFs2aY+3G9Vi1djVSpkip2YaELQhJUog2tvoYMNgaPt7hOHsmCGdOB+L1K5UI06Y14Kdo9El5X6A8iENagwQ1S+vUrA1LS0utR9BIhMTCxYuwcetmhIeH8/FoLDAyaR3ScvN1UL8BmidquOaI/O5L+AXo+fj4RHzrZxouLgn/ZfD1q0FYu8YPhgZA7jxG6N7LEsbGCRm6jz/On5zx7Plz6OvrI3++fEhhmyLWbWkQ/8LliyhdshQP9KuhTGyO7DlgnybNTzlnIfmSOrXBrxMiNUMXzPNGoULGqFvfLM6l5QQhufHDQnR1CZPfJArCD0BtQLvvCPG7MYoSHoIgJJy4aOi7QpTmpCD8GHHR0PeFKE93CcIPERcNfVeIVMNfEISEExcNfVeIZKTxs4YcBCG5QdohDemkj0hGGiJGQYgfpBnSTlz6iHF6sobcbKys9MSWTRB+pS0bQTs0M9eDWYKKWgiC8C1kcEIQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREH6nAsNe3j54/fYjXr95j1dv3+Pte2eEhYaiRaPaqFC66M86DUH4PYQYFh6Ol6/fsuic3n7AK6f3eP32Azy9vJEqpS2yZEyHLJnSo171ivjk4oY5S9ejVNECMDaOv5VbYGAQ7yOu2NpYw8Y6Zt/GVZt2w9vXD0N6dYj3eQiCooR458ETzFiwGqFh4cic3oEFV7pEQbRtXheZM6SDlaV5tPccOHYOzxydUCBvjngf78bdR5izZH2ct2/fvD6aN6wBFzcP9Bw6UWtdWFg430TOXbqhtbxqhVIY2KNdvM9NEH6ZEHfsO46q5Uui5x8ttOp0BAQG8YXu5x8Q7T05s2fGS6d3yJo5PcxMTbj8YVyhJm2CmrUREQgKDsG6hZMREhaGeUs3om/X1rC2soi2qcmXOqmCkGSESCJKa59aI8Jb9x9jzr/r4e7l/WULWh4BROhxmkiPqsfpReD67QdYtm4HDA0MULdmRfTu1DLex168ehvOXbkZbXnGdA6YPWFojO8JD4/AwWPn+Eawbus+5MmRBantUmL99v2abTq1boSqFUrG+3wE4ZcJMXOGtNw3VLNp50FUqVASLRvXUonzSxl8/g0jaZD1qvelPD44gTNi4jw0ql0F6RxSx+mYf06Ygy5tGnG0rV2lHOpUr4C+w6dgwvA++Ozqjl0HTsLD0xu9h03B5qUzYGDwNeK6unvg1IVraN+iPtzcPXHszGU0bVAdGdPbo2PLhhg7fRHSpP5agl8QksTwRaYMaeH09r1m3tPTB8UL54ONlSWsLS1w9tJNbNl1mEVIzUArS5rMNa/z5c6OFCms4O75bQenyHh4eCEkJJRfu3l4cXQLj4hgUTt/cuXlVEbfx5d8LFQ/Yw4OCYWBvj77HgYHh+Dp81eczVX/zNnKwgL+AYGc2MmfO7suvyJBSPyImDVTeji9+xoRSRBqHj97iaVrt3MEDA0N4z5ZTIT/wE/+n7104sxneFg4zl+5zX6JMeHl7cviJ08MczNTVCpXAp8+u+LDsbOabfYePo261Ssk/GQE4VdFRGqaBgZ9HVLgZugXMaawteY+IEUddXOP1n12cdfeCTVTE3j8WlXKYtKIvjAyMsTgXh3QsVXDGLfz8vHhoQzCx9cfO/cfx4lzV7S2SWOXEg+evEjgmQjCL4yINBaYziENXr/5APvUqbjfp07cOKSxw6KZo3nooGjBPNz0mzZvJW7de4wSRfLjr8HdYWJCGcqEl+I4euoS7jx4ys1NGtaILSK6e3gjhY0Vv6bmZ/f2zbivWLJIPri4e/LyLu2aoF2vEXjz3hmZ0jsk+JwE4ZcM6NN44as371G6eEHOShKULNm6+zD3F0sVKwg3dy+Mm/kvP2FD3LjzEGNmLMLE4X25H5eQ1mmjOlU4OUPUrlpOs9zcPLrn4t2HT5EtSwZ+bWJshHy5s2H/sTO4//gFHOzteLmpiTFyZsuEh09eiBCFpCfEQvlyYtfBE7BLZcu5EXq6ZsHyTfjk6o4Dx8+hdePaOHn+GkdGPVIcJVP1gEdPHDFy0jxOpMTXb+PEuasaAcXEzTuPNK+pf0pReOroAXB184SvfwAWrdqCuw+f8Vhnm6Z1EBIaimlzV+LJi9fo3qH5D30fgvBLhFi3enm8efcRh06c58i2YuN/X9aohi+27jnCQqNBjAg96qJGQC+C5/DC6R1vE5+QWLFsMU6+0PBDbFC/Vc1758+wsjBHruyZcfrjZ6SzT42UtjaY/tdALFy1FZ8+u8HI0BBlShRC66a1kT1Lxh/5OgQhTnzXlu1HGDFpHu4/fq4SXYQe9PT1EBGuGj/kBiiP738Ji/SPNBgBrFk4ifuYuiI4JAT3Hz3nprG6qUzJo5hwdfeEt48vsmVWNV0FIckL8dGzl/z42PtPLlyRmCX3pT3KwtQKfRFsw92wdiV0aNEgUc5HEH5LIQqCEDfkh8GCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKQnI1KqQy++pf/ZE5jaGigVUmNyuATVEiKCgILwu9MoihgwqwluH3/MfS4SpvKe6JyueL4X99OWLBiE06cvaqxX4uICEf+PDkw7a+BCTpWYFAwex2uWTAJz16+wfsPn3g5eWqYmZrCzeNrdbeC+XLBLqUtG9ZQ+cRyJQtjydrtSJ0qBVo0rInHz19h9qI1WDp7bIKMUwVBUUKkgsF7N8xnkxfC08sHfYZN+bLuEVbOm8Al7dUibdppMMLCwjTbxwcSMlVeo+B7/MxlNpOh6t1UN7VM8UJcm5SKBOfImokt40iIH5xdMG/ZBhair58/l1ckduw9BhdXD3QaMEazf/Jf7Ne1jY6+GUH4iUIk85nIoqJmqdqQhv5GbqZSZKTISVXB46tD8tggt2Hi2u0HLCpy+M2dIwtH3swZ08HMzJSLHI8c2JWtw2Pj+NnLfAMZNbg7zly8jno1KiJlChuNSAUhMUnSyZrnL99g254j/Pq//cfx8ZMrjpy6iNWbd/MyKv1PfVByLDY3N/3mvg6fvIhenVqiRJF8LN6ZC1dzEza2+qeCoPiISGagJAp1P8vD00tjEEq+hFRNW13BMTSUkjrh8bLsVqO27SYzm/HD+2Dtlr08nz5tGpy+cI0jZq5smdmMxtTERPO+TBkcMGv8ULZwo0reKW2tUatqOY7UFFU7tW4Ie7uUbNWWN2dWXXwlgvDzhVi/RiWMnDxPK2ta74vXIHkOzlq4BmGRsqY1q5TVcvKND1RJnPh31VZYWpgjS8Z03DQlIX746ILdh05yCf+ZC1azm3CRArlhYmzM2w0YNR2vnFRRMzLUfK5foyLaNa/3g9+EIPwGBYYpY9p9yAS4e3ixSSo1JalcPkU2SgY1qVuNbdrevP+ImpXLolD+XOzhqKb/yGls2122RGGcvXQDeXNl4/et2rSb/TIkSSMk6Yg4f/kmXLp+l5uc6ohIQujWvinWbduHIycvIiw8jNdRoqZU0fw8tBFfTpy9jAJ5cuDc5Zvo0aEZdh08iQJ5c8DG2oqzsTUql8GjZ448jEGROHKSKCqrN+/BwJ7tNdlcQUjyQiT33bULp7D3IOHu6Y0Rk+ayEE+dv4bJo/rDIU0qzeB+p/5/YXCvjvFunn5ycWeXYBJigbw5ce7KLRYdZTtXrN+JsiUL4/SF63wM6icaGkb3SiQoitJwx95Dp7hvKAjJQojkM5gqhY3WMrVpKfUNU6aw5v6cGtXwRXi8hdiyUc1oT+U8efGKM6fOn90wfd5Kbo4+fvYSvr7+OH72CprUrarZtnD+3EiVwhbL1u1kU9K3Hz7Bw8sb2TKn52YvjT9S0okiqyAkJkl6+MLaylJr/tqt+3j2wgmtGtdC84Y18OT5K7RvXp/XkcDu3H+i2ZbsvYsUzIPFa7Zxwmdwrw5sFxcYGMRjkdSUvX3/CT9tIwhJc/hCX58vdPXwRVBQMPS/ZCbpb1BQiGZbajaqhi/i5xIcE2OG9uSMqbePHxas2Ix+3dqyIWnKFLaYtWgNShYpwNF67IxFePD4BT/aVq5UEbRrXpebtPReGgqxpT5mRAQngUYM7PLD5yUIvyRrShfzpWt3NE/TkDBpiGJgj3b8bOeh4+e1hi9KFS2A8cN6J+hYJKwrN+/x42qRhyEcX7/VuP36BwTi4ycXzqxS4oiexrG1sYoxMfPhkwtCglU3ChrMjxp1BSExSNLDF4KQXEjSfURBSC6IEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgxofDbEBoayhNVDFT7cyYUKrmi8v005CnJCJGs0/YdOQ1bG2vUr1mRy94Lws8iLCwMwcHBPyxANWox00S1khJiKfhTa9YEh4Rg14GT7D2YLUsGNqShwlHd2jfTmMj8KAtXbuFqbbWrluP5Ddv3w8bGCo1qV8HGHQe4AFSjOlU0279978w1TKNCtVYL5cupmZ8yZzl6dGwO+9SqYshRIZ9F8viYP3WEuEYpnMDAQI6GiQFFRFNT0x/bBxKRi9fuYNXGXdA30MewAZ3ZOJS+jL1HzmDe8k3Yf/QsenduydXVfgQvbx+2XqPCwnsPn+YyiHTMwycufH198gJH4ga1KuPRs5c4euoiV3qjAsRObz9yoWIqtxgQEIAtu49g3pTh7JtB+1WzaNVWPHrqqHVsD09vDB4zCxbm2lXEyQGZKsUJyomISt53ogjR6d1HLFu3A89fOqFN07poXKeqxneC7h7NG9RAjUqlsWHHAQz+azZqVinDVmhWlhbxOo6bhxcePH4OVzcPOL56g4J5c2JQz/bYsf84rC0tOEJu33sM1lYWqFOtPOxSpeD30fKsmdJh4uylmDyyP+Yt28g1TsmQ5vKNu2RDHOPxPru6o2C+nChfsgjP+/j549L1O6hRqQyXjFSjp6/HrsVC0iAgMAinL9+DjZU5ypfIr7XO2cUDl289Rv5cmZAra4ZEOwedC5Gqaw+fOBdVK5TEyIHdWAQxQUYx/bu1Rf2albgYMFl7r5o/SeOXERc+OrtwFCRDUl//ABgZGcHL2xcR4RHw8wtg3wvC3z8Qbz84I88Xr8Pdh07h9dsP/B+wcedBjoxU9zRiJ5DeIc03j+mQxg4WFqrod/nmPTx59grN6lfX2oa8GKNavQm/lohYbq7PXr3D5r2n4eMXgJxZ0msJ8eyVezhw+hrCw8JhZWkWqxB10bXTuRDJoz6dfWo8ePKCvSPICCY2QkJCcfPOI7z74IxC+XPDOIqPxfcg5yey2m7XcwRKFM7PzdwBo2awu1SGdPa8TZ6cWfDgiSOu3XrAjlQE2bd9dnGDjZUlfHz9+DyCDEL4dfgXB6vYoKrlY2f8y++h/dA+aD4yObJmwqQRfeP1WYRfw837L1C5dCF8dvWEh7ev9roHL9C1ZS3sPnop0c9D90JMlQKLZo7mDOmcpRuQ/cgZ9O7UElkypdPajpqAKzfsgp6+Pv7s1xmlixVM0PGu337AFcUPHDuLogVz87IDx87BIJIFG5X/L1owj2a+Q4v6bJZKzsJ9OrfSapo+c3yNwgW+bhsZ6t9Sk3Pz0hmY/M8yBAWHYPLIfjhz8TqKF8nPzWEhadGqfiU2P9p+4Fy0dYO6NOF1SVKIAQGB3ORr1qAGqlUqzXbaA0bP4H5Zx5YNOHmybP0OvHj5RtV/rFcVRoaGnIFM55A63p3krbuOIG0aOzYZXbJ2BywtzDhDmiGdg2a7B0+ew9PLRzN/4eotXLx2G39P/DPaPnNmy4wbdx5h3dZ9/DnIByOyfRs1qfccPo0bdx9h3J+9uYlLWdtBPTuwJTiRKqWtiDKJYPANB7KEulgrQojPX77BuFmLud/UslEtdlmifuCStdvYB5GGLqqWL4XhA7ogpa0NJ0DIoffm3UfYtHR6vMYXD5+6CAf7VPweslVr1aQ2rty4y16HlAm9ee8RqlUsxdsWL5xP8758ubNjxMBu/B6icrkS7CR19dZ9jszUvwsJDcWwfp20Mp+e3r5IYWOFN+8+chN88eqtvJwi46pNuzQWceRU3LB2ZZ19p0LyR+dCpOGA8X/2xvL1O3Hi7BV0adcEVcuXxD8T/+Q+I43pZcqQlo1DN+08iJ37j6NwgdxYOH1kggb5WzWuzUMWxPVbD+D82ZVf+wcGsjDUqWVqclJ0K1OiEM+///CJxzbV0JAGJX3evP0IQwMD7vu5uHrwgC09QUF/aZiEHkho07QOT2padP0fR8ccWVWmN4Lwy4VIGaQiBfJg0YxR3FdbsmYbDh4/h15/tGRXX4L86ldv3g0TE1P8NaQnShTJx65O8aV+jYocvdRCtEtliwhEcBLl2OnL7Bx89eZ9jlA0pGD1JYNLiZaPXwQbuUlNYou6XJ0Ro4SPmakJD8mMnrpA+72BQZgwewk3sdX82a8T8ufOHu/PJPwi9MiZ7JurE/fwun6yhi789dv3o9cfLTg6evn4Yv22fTh66jIqlS3Gdtv0ZEvbZnXQsHYVbofTYDtFx5XzJvLFHl/oCRgaQ2xQqxI3V7f8d4if4hnWrzP+N+4fZEzvgE5tGiFzhrSavl7Uj7x03XaksLFB6ya1tZbT+CcN1i9bvxO+fv7o3r4Z3n/8rLXNmOkL0btzK2RIq8rUElkzp2PPRUEZ+PpqZ0R1jaWlpbIiYvHCefH4xStO6VN/q1uHphjQvR3q1aiInftPIE/OzBj7Z09uJtIQx/J1O3lgvucfLRIkwqiCvP/4BQuyY8uGLPK5U4bxgwMDRk5Ht/ZN0bhuVXQZOE7riZnI7Dl8Smu+SIHc/JQMJZdaNKzBWdOog/XUdM2WOYM0TRWMunuRWPv+URLtWVMy/Fy58T/cuvMEzRvVQOvGtTUOwpSgWb1pNy7fuI9GdSqhbbN6MDcz/aEneeg50dAQ1fCCaQyCdvqSYIn6KFpcoQcF6BzVCZnIXLp+l59RpXMQlEmgwp81TfSHvsmHfuna7RyBaJyOEiC7DhznAfwefzT/7pMsgqALKGkXFBSk86hI0dDExET5v74g6MPvO3oWO/YehY2NNbq1bYLiRb4OJwjCzxJjSEiITn+PSI9V/qgICbHuFgQFIKUyBEEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBeF3ESIVh1IZRYZoKm5T3RpBEH6iY/DUOcu58je5BlPlNnKB6jJgLPasnx9jMab4QB4aVOYwKtUqlNaUTO87fCpGDuqGTOlVJfHPXrqJ12/fc2n9ejUqsC0AFUIm8xgqBVmlXAlNhXBBSNJCpBKG6sK/gUHB+GfJei7WSyX3qaAUFedo03M4FwjOlS0zpo0ZmKDj3Lz7mF2IIzsU07KKZYrDwEBVOfy982euVaLmk4sr118lAVONUipI/MH5M98Ubt9/zF6LJEiChErVxAUhSQrR8dVb1KxSFjUrl/nmdlTmfsma7Qk+Tv9ubbTm3T290KHP6G++J1f2LFi/bT+bjpIYyd7Nx9efLeKISSP7sdEMlVAkh2FBSJJCDA0N48hH3vNUeJd8Jcg4NDLUbCQhUJSkifqP6rqn8eHxs5fc3FXjHxD4ze1p/Zwl69m0lExHCXIT/vvfdewEVaF0UY6GD584ssh/pN6qIPzSZM3QsbPZ3YkICAzE6CkLcP7KTa2JXILv3H/yZZsgtOr+J7x9/OJ9rCOnL+H8lVvcxKSJPO1rVSmrZaUdGRJW6yZ18MnFDVkzpWdzGjLGIWZPGIo8ObLi+u2HnFyKr02cICgqIs4YN5jL36vQY2uzoX3+0NqGIpDa2oNK7a9dOBlWCfAUdHr7AS0a1kSlssXj/J6yJQuxUxUZjLp7emPLrsPsULVmyx6cvnidjUzJcXj2onVIa2/HTVVBSGJuUMC2PUdYIKXi6AJMCRbqJ/bt2jpeZeupSUtehdTPpP5cZCjrGVt5ffJlbNGoJg+lvHj1Bh8/uaBQvlwcvYsXygvH1285oUReGeQqLAhJTohkbZUre2bOSsYVakaSc1R8/RF9/PxRqmgBfHR24UnNhau32XPxWz4Xfn7+7KVI0Zo8MaifSdZwZKpqa2PJJjlkQ55QrwxB+OVNU0sLi/iND+rpcSSkoYz4QPbYND4YlQbt+rPZ6Lc4dvaKxtRU7Y9IEXbFxv80y3JkyYgJw/vE65wEQTFCPHX+GidD+ACGBggODkbnAWO1tiGPwib1qvHrsNAwHD11kT0Oo1qexRcajgiPiICVZcxNXBLbiXNXODsa2f/g1r3HLMbypYtqlpG3wZUb9zQuw4KQpIQ4pHcHeM1SPcpGLrrr/52msdBWQ9GPhiuoP2ZiYozJo/rr5Ng37jyEqYlxrIkfEuKjpy+jLac+Jt0wyEQ1Mv7+ASJEIWk/4qYenvgWn6JYZScEH18/DBw1g8cu6bnWji0bxLotRblBPdtr5m/ee4xbdx/xjaJimWLo8I33CkJikWhuUBeu3MLJ89f49cMnL+Bgn5ofM6OxwqyZ0uHW/ScoWTQ/9PX02WmXvBN/hJdO77ipmdY+dbQEC41p5s2VLcbB+XcfP+Hew2f8nhJF8ktyRvgl/BRbNhq8r1u9PA8X0FM29OzmpL+XYsqoAZoHswXhd0b8EQVBAUg4EgQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFITkXrOGasm4e3ix81NMUAGp1KlSiL+E8NuTaEL878AJrNm8B4aGhlx0OCao7GFEeAQG9myPGpVKJ9apCMLvK8Qd+45hxMCuXBntW5CH4n/7j/+QEJ3efWQzmdiwMDNDuVJFvrmPhSu3cFErsWETkpUQqVobOfB+jxzZMsF779EfOtaN2w+xY/8xZMmYLsbmcUhIqJYQySuDzFMj8/7jJ655+vj5K63lKW2t2V5OEJK0dTdV3v5z/D9sNBMZKls4f+oInR0nX67sGPdnr2jLr966j1Ubd2ktoybz67cfot04Xrx6ywWKI0NGqx1bNdTZeQrCLxEieVos/Vu73P6vJiabtalzVyB7loxo07TOLzkn4fcm0YUYFByMfUfOIDwsXPvARoZoVr86fhVUVDgkNFQz7+Hlg/fOnzUGq4SNtRUXPxaEJC9EA30Dtj4jy7PIGBvF36b7Wzx65oiRk+dFWx6bC/Gm/w5x/zEyjq/e8qQmT84sGNjja3l+QUiyQiQ3qBqVymjm42u9FlfI47BqhVIxluK/fe9xtOUzxw3mv2SomtYhNQuQzHCyZc7AyylxEzliCkLST9ZMmMO+F2RIOmX0AKSxS6nz46SxS4XaVcvFmKyJKkQynJk2byX6dmmNAaNmYMH0kTh/5TaevHiFOZP+5G3mLt0IQ0N9iYhCMkrWzB4DJfH85Rv2Q6Q+oJrmDWug84AxPB6ZwtYGNauUwV9TF6JN07qJcuMQBPzuz5pevn4X+XNn52azmlQpbNCtfTOYm5nx8Mbdh8+QO0cWHD554Zeeq/B7kOgR8Wdx58ETdBs0PsasbeRnWSlpdPzcFfTs2JznSYzUdE2ZwgbVKpZCUGAQnr54jWKF8iJt9fLYc+gUOrVu9FM/i/D7kahCjIj1ce/IG0XoJIGTJVN6dIjBY/HJ81c4c/G6Zp5s4Pp2aYXSxVQuwNUrlcbqzXuwItKgf4Z09ihVrAA/dFCpTPEfPjdB+GW2bJ36j0Hd6hVQqVxx6CFmodFx9x89w4+VzZsyPMHH+uzqjuDgEBZQVLx9fOH82RW5smeJ9f30CFx4hGp4hc6VLMUFIVkI8dK1O1i6bgdc3T1jP7ieHhzSpMKgHu1RKH8unZ+DICQVxKhUEBTAb5k1FQSlIUIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFISkVE7R08s7cc9EEJIhtjbWcdpOikcJggKQpqkgKAARoiAoABGiICgAEaIgKAARoiAoABGiICgAEaIgKAARoiAoABGiICgAEaIgKAARoiAoABGiICgAEaIgKAARoiAoABGiIPzuQqRfQd595IiwsHBcv/sU751df+XpCMkAP98f+20t/TbX3cMLHl7e+Jk/043zL/TjwpEz1+Dq7vXNbTo0q6l5/fDpayxatweDujbHyq0H0aFpTaR3sIv2ntfvPuHvZdu+uV9TE2P8Pab3D5y9kNRxcQlHv95uWLkmFayt4xdjKBjsO3oGO/Yeg6e3Dy9LlcIGbZvVQ53q5aGvp4ckI8TgkFAEBofw6/BwVZTLmyMTrK0seJmBgfaXc/LiTeTKlgGf3TwQHh6B3UcvYP+JS1rbTB/RA6GhoQgKDkHfPxojODgEZqYmmvVPX76FibERsmVK981zO3fjCTI4pEK2DKl5PiQ0DLcfOyFNSmtkSf9V/C7u3nj08gNCQ8OQLUMaZP2y/Z6TN1GlZF7YWpv/8PckxI+wMGDLJl+cOxcEb+8IRISHc2OOopehITB4qDU83MNw6WIw5i1MGW8R0n6mzVuJ+4+fo1zJwqhcrgRfc2cv3cTqzbvx5PlLDO3zB5KMEBvVLKd5TcIhIdavVga5s2eMtu3N+8/w4OlrdGtdF3uPX0K+nJnh7OKOrBnToki+7Jrt9PW/3olS2FhxZGxSuzxqVCgOP/9ArN15FHmyZ9Q6dlTcPH3x6r0rKhbPzfMfXTxx4vJDvnHky55eI0S/gCDsOXULxfNlgamJEU5ceYj6lQojXZoUyJXFAZfvPkfdioV19n0JcWPjel+cPhmIth0skCGDATg46enx33RpDXD1ShCWLvFFp86WSJfOIN77P3H2Cm7ff4wF00YiQzp7zfKSRQvg+cs3+N/4v1GmRGEWaZIQYlzx8PLB+v+O8esrtx7x/KCuzbB88wFYWpjBIU1KXpc2TSroRWoSpHdIherli2Lb/jN48/4zR126c7VuWPWbx3vx5hOyprfT7OvVexeULZITzq6eWtsFBAWjbJEcKJAjA887vv3MIiYhUnQ8d+MpR1Ijw/j/ZwsJ5+zpQHTsbInqNUyjrTt62B/LSIRdLJE5c8IuZ2qS1qtRUUuEanJmy4TqFUtj35EzSVOI3ypI9ezlO9haW8I/IIijUM0KxeGQWiW+s1fu8kR0bVUHZYvn17yPhNS0TkVkSJsGa3cc4YjWplFV2Hxp+sbGJzcv5MzsoJkvVyQn/40qRDtbK56eOTnD1d0H3r4ByJYxDa+jCGlhZgJXDx+kTW2boO9ESBgeXhHImDH6ze/YkQAsXeyLTl0tUa26Gfp0d8Wm7aquRHxwevsRHVs2iHV9wXw5ceXGPSQmiSZEdfSJ4NyoNgXzZEPmDPYY+/caNKtTAbmyfW26NqxRFrUrl+TXMUUeioIfPrlyH464dPMhyhbLB3Oz6HdLNQGBIbA0/9qv/B7unr5w8fCBqbERi50ESFiYmyAgMDjO+xF0Q0R4OAwMtZMlx44GYvFiH3TuYoEmTc3x5HEIQsMSluY0MTGGr39ArOv9/AK+eX0lieELPUTPNpmbmXB/j0/AQF8rifPU8S0OnbrK093Hjlrvc3HzxIzFW3Hw1FXUqlwSw3u3xmdXD/yzfAf3F2M9Bz2K0N8/16AvyaYyhXOgcbViSGlrgXvP3mrW8z4SOXsmxIT2f+CVS0FYsohEaIkmzVStIUr2hUck7P+mSIHcOHnuaqwtu5Pnr6JIwTz4rQb0Pbx98PqdM0+u7t7RmrSUWv5fj5ZoXrcicmbNwEMfXj5+8PT2jXWfZqbG8PMP+u6xX775jP2nb3M/kP4DKJIaRrpJ+AUEwtzU+Ac/oRBf9KLcRK9cCcLAIZYcCTXbUPImgeN+HVrUx4MnL7BjnypvEZl1W/fhmaMT6tWogCTRND1/7R4uXn+gmQ//cgfbvOckC0ENiad5vUqx7qd88QKoX71MjOtojLJEodx49NyJJzWli+bFtTtPUK5EftjbpYj2Pgc7G3xy90be7NpDHFHvnzmzOOCtsxvW7D7H/7F2KaxQNG8WXkdNUprsUlh+97sQdIy+HnjE4gs0XBEVioh6CQwrmTOmw599O2Hu0g04fOICChfIjbCwMNx9+Ayubh68zb+rtmLKqP4wNzeDooVIyZZCkYYdiCL5c0Tbzj5VdKF8D2qf03ik0/tP39wupuMROTLZY++pWwgvkVtrYLZ8sVxa21H0q1W+IELDwjkiRu6jvnj7GVnSp4ahgWRMfzY21sD7d2HImcso1m3evwuHjW3Cuw0VyxRDruyZcfbiDTx/9Yavue4dmqJAnpyYv3wTrt1+gDEz/lWJMRH6i7+s5D4d88MnN9iltOEBecLF3QtmJsY8hKFrLt15ztnOrOnjn1UjDpy5jUol8sDaMnHuiELsrF7pi4vnA9GhkwUyZjKCHiUA+YYagfAw4O3bMKxf64MaNc3R4Y9vZ9ATQkhIKKbOXcFiLJQvF2aMHaTzY4j3haB4QkLAQrtwPghenhHcDOV+RUQE9PX1YWMLVK1mhvYdLZFYDRYS4z+L18HIyAhD+3TUGt/WBSJEQVAAisuaCsLviAhREBSACFEQFIAIURAUgAhREBSACFEQFECcn6yhIY6QkBD+1QP9AoIfYYuI6bcVgpB00FP/pXFBPT0Y6OvD0NAAhoaGPEapKCGS+IKCgzQ/PRKE5EKE+u+XwEJBJiQ0FEaGYfzzKIOf9EjjdyVPJygiFH43QkJDERgU9M0fuP/UiKhujgrC70ZoaBiCQ0JgYhz/n76RboKCgvgv/ZKDmro0mZiY8GNy8RaiiFD4nQmj6z+eOgwMDIS/vz83c9VQbSWaSJhmZmYwNTWNX9M08s4E4XcjPJ7XPwktICAg1vdRdKT1tF38hCgPhAu/MeER8RNicHAwi+1b0HraLjLfz8+KEIXfmYj4bU7Nz4Rs9/2saZT5NSuD0al9ADat1w6tgpAciYjn9t+LhrFtF+8Ry8ePVaH6/r3YD7h2/VZ8dnHFwSMncOHSte/u89+la3DzdsLqRnp4esHDw5MnXz9/1fyXyctLu/iUICQ2cR3uiLpdvGvWfHJW7eDjx5gPeOvOffwzfykKFcqPxUvXolGDWihRTLtCsp6+niYlTJ3WFas3Il8eVdHf02cvYtTYqdH2O2rYQDRuWAcHDh3H8ZNneVmdWtUwfPQkzTb58ubCo8fPNPPmZma4euFwfD+iIPx0dF5geNOW/1CsaCGkT+uAN2/fYdGS1TxFhtavW7kA7z844/GTZ6pxFiMjvHjxCvnz5cb0yX9ptiVh7t1/BJkzqcrgP3/xEu7uHvDy9sGHj868bM+OtWjaqgtmTh0LI3IlIfOavxcia+bonhuCsgkKDsGZK3eRMW1q9kOJDFXRO3ruBrJmtEfhvNqFytTceeSIu49ecuXAKmUKI42drSYCXbr5CM9evUPWDA4oXzK/5lpJkhHxW1y7cZuj1by/J2PhklWwT5OaX7t7eLCLk4N9GoybNIvFRsz8eyHOXbjCz/kN/nMsZ5KOH9qOqpXLa0R44OAxDB3YC0UKF9AcJ0eObPjw4aNm/smzF8iVIxsePn6K02cuwszMlCttWVrqvpCQkHi8fuuMzXtPcZHn0kXyRBPigVNXcOvBC75xq4V44/4zZHCw4yqCj1+8wb7jl9GoZlk4vfuEJRv3Y+zADmxkdPbqPVy78xRVyxXG5ZuPuRZu41qxGxf9bHT2VKubmwdGjJ7MSv/48RNHse5d26NA/jy4cvUmtu7Yg0wZ08PXzw+1qlfm9yyYMxW1alThafniv1k4JF41k6bNQfNmDdCpY+tvHvvylRsoXao4nj59wQ/qHjuharoKSYsHz5y4pm2JgtplLolXb53x6JkTykfyQiEu3XgERyfVTdnHLwD1qpZiN7EGNcrA1y+AC1YT567eR5Pa5VCyUG60aVgFF288ZE9EpaCziEgR0PhLvy9P7hwYO2oo8ubJyc1PNf4BARjcv6cmupFor12/hb69usDJ6S1Hylu37+Hte9UXSwOfgYFB2LP/CPf3atVQCTgqr16/QZVK5eDj44t0aaM7+ghJgwbVS/NfimaRocHx/w6f50jn4emDoEhjcAO7NNG8LlVY1dIi7j1+CRtrC6SwtuTmrrevPzKlUxkKUXPV2NgQbh7emqZrsomIlJCZNW0svyZBtmrRiJuhx0+c0Wzz7LkjxkyYwYIhHjx8Ajd3D1SqWAaXr95Awfx5se/AUcxfuJwnf/8AnDh1jl+v2xi7Y3DD+rUkCiZjzl9/AEtzMxSNpYB0VN59dMGuIxfQumEVbiEFBgVzGVRjo69xx9jICAFB37dhSHJCbFCvJjJ9SagQHz5+wgvHVyhfrpRmWdnSJWBqasLiImiIg/qHa9Zt5WGOggXyYuK44Th9bBdPKVPYYtiQvvx609rFsR67TKninMShfqiQvIiIAI6fv8nGRYdOX8PTl+/g9P4z7j95xeuv3n7CharVuHl6Y9W2I2hcsxxyZknPy6wtLfiBaw8vX80vK3z8/JE6pQ2UQqL98nHLtl3ImCEdcubIpllGT51XLF9GM7ZYvWpFLF00C/sOHoWvrx/SpP5qof0tqMkauXlCTRfqwHt6eWH1ui2J8GmEX4WeHlC9fDHOolIVeAP60a6BAYy+RLdbD56zMAlf/0Cs2HwIVcsVQfGCuTQPhdE+cmROxwkbWkb9RUruJLbV2i8Xoo+vL7bv3IcO7VpGW1euTAlO3oR9eSiWkjNBQcGwsDBH7/7DcP/B4+/u/+DhE7h56+sDAG079uYxxEnjRuDyuYM4dXSnjj+R8CupWrYwi4um7JnSsnM02bUTfTo2RNliefk1Gdy6enhz5nTYtOU8kc0fQT6cz1+/x9h/1uLyrcfcbFUSiWJUamlhgVHDB6J2TZWlNglN/4tVT8XypbkPSSUKXr5yQvfeQ+HgkAYbVy/CgsWrkCFDOri6uXOUCwgMirFcQbPG9WBkbIwUtqqmxfrVC5E1S2YYGxvxRFCSR9dl0YWfQ6OaZWNdR9btsVG/WmmeYiKFjSVG9G7NwxbUVFXapRFvIdo76PHTNWnTxv5JSABNGtXFzt0HMHvOYv5tVsd2LXhdypQpULd2NX69fNUG7jOuWjqHl08Y8ydnUqvWasZJHBpwzZZNZYumpmf3jty8sLQw54F9gsSrFuD5C1cwZcY8fHT+hDatvmbUBIH4ns37r+K73hf0BEvUh77PnA5DrdqGaP+H9i+N6XE1GqAvWbwIrK2tODv69JkjLCzNkSdXjmgRytvbhyNXmjTafcPPn115qMMuVcpvDsrT8a5ev42yZUpw0R+C9vfqtROsrCyRIb22H6IgJAQba5W7dVxwdXWN87Z2dnZxFyKJRX4IJfyu6FHW9ScI8fvJGqU1pgXhZ/KTLv/vCjGyw64g/G7oJ9QPPL7H+e4GP7HIqiAojZ91/X/3KFT1WBB+Vwx+0vX/3eELehqGHgmSsorC74ahoQE/k5oQfHx84OHhAW9vb65vam5uDgsLC9ja2sLa2jr6sb63QxpyMDE2oWF5EaPw22DExYCNE/RQCGVOP378qFWpjcbSaSKBOjg4IFWqVPEf0Kc7g4GBmZjQCMkOPR2b0JDQPn/+HK1cYuTiw87OztzSjDx8Eecna+hE6dG0BFQfF4TfBk9PT/5RwrcgMXp5eWktk5SoIOiQ74kwtu1EiIKgQyjaJWQ7EaIg/AKvjKjbiRAFQYeIEAUhCSNCFAQFFBgWIQqCAhAhCoICECEKQnIUIrV9I5cyJ8s1dw/PGLelEoiOr5x0fQqCkOTQuRCPHj+D2g2/elUsXraWvQtj4sy5S6jXuD1X6Sax5i5UIdYpsv2aICQ3dF5OccPmHWjRtGGctqUCw7OnjUX/waOwZf0S3L12Epu2/hdtOypSXKlCGV2fqqBAAoOCcezcDWTO8NV6zcXdCyfO39TarkX9SrHaqj167oS7jxw1JffV43YnLtzC63fOXOG7ZqUSXMY/WQqRvCwuXLzGldvWb9rBy6iCd9s/esPQ8OvvuqZNGsWmMUSjBrWR1sEehQrmg7ePL2bMXoiJY4dptr164zYePnoqQvwNePH6PVZtPYSAoGBULFlQI8QPzq54/vodKpQoqNlW/fOkyzcfIlN6e6R3sENoWBi27T+DG3efcNXvFvUqaYRIy99++MxFisnKbdnG/fhfz1ZIdkIMDQ3F0BET0KNbe/Tv3VWzvFzVhlj2799apqFU1ZsgP0NPT5W9dni4alwlOCQEW7bv1mzr6uaBsqWL6+o0BQVz55EjWtSrjBdO77WWe/v6IXumdKgWQ3Hh05fvcqVvEqK3jx9Po/q3x1+zVmltlzKFNWpUKIbUqWxhl8IGC9Z+vcaSlRCpDD798PHPwX25aLAaPejB2soStl+qckdmx3/7ceXaTTx5+gIXTu2Fh4cXJo0bHm07KiZMkVWMR5M3LepV4r/RhOjjz/6IQyct5khYo0Jx1K2qMjca3b+dZruUttbo07ERV4iPSu1KJfDxsxtOX7rNzsE1KxRPnkIkNyjyQ4wswu9Blb2JgsVVPgSr1m1hr8PsWTNzoeJcObOxy/ChoyeRL29u3r/w+6Gnp4f0ae3wZ69WcHbxwNwVO5Aza3rk+OL2FFfIyPTNh88IDAriZmyyFOL5i1cxfvLsaMvJIbhj1wEa9x71F7tv57oYC7eSFVvmTBlY0GnSpObXieF1LiQdKpYuyLVjTIyNkCWDPXJnzwin959YiOev3UOWDA7I+MWENDZc3b2QM2sG5MqagQ1K/5q9CpXLFFZMCX6dXeHkbTh98l/RlnfpORhDB/ZCunQOWkKkQjoxYWVpgdSp7biUAJU6p9f6BlJJ7nfmwInL8PMPRLe29bkP+OrtR01/8crtx1y25VtCpOzD7KXb0LxeJZQqkoe9EWm820hBFQp1JsRUKVOw5Vq0AxgYoGiRAsgexUxGDZnNUJU4Ty+Vx8b9Ly7Cbm7uuHbjNpudBvjH7VfPQvJA70v9GDV1qpTCwjW78b9JixEcEoryJQogd/ZMvG5Yr9Yxv59ffP3zR4taWLP9CLbsO4XwsHC0a1JdUf6I3/W++FHyF62Mff+ti1GI5KtRv2kHpEhhC0fH12jepD7q1K4GGxsrTYVlevqGhJojWxY2lhF+Xzy9fWFmasJN1ITi6xcACwuzRKukf/To0ThvW7t2bc3rX9r5WrR0DXJkz4o1y+fB8eVrzPx7ETp1G8BuwDT+ExFOVeJUN4kypYph+6YVv/J0hV+MrfWP34gtLZQziP9TI+KDR0+RL0/OGEvTkfUamZiqDUcjj0mGhISyCGn4g6ASd9RvFAQlo9iIWCBf7ljXmZuZ8RQVqilJkyD8LsjPoARBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQGIEAVBAYgQBUEBiBAFQQEkWqm0K7cewd3Th6s06+trl3MNCg5BcHBIrO8lnwxTE+PEOjVB+D2EePDkFRw+c42Lub588wG9OjTUMpLZd/wSu8LGRq5sGWIspS4IyRWdFhgmcw9yZr394DkGdm3GFslk/mFlaY5OLWqzmSQRGhqmscUic5GRM1Zg/OA/YJdSVWiYihEbR3KPEoTkXmBYX5dN0TGzV+PN+0/o2Kwm1m4/gjsPHTGsdxsW4qT567Hr8HktoxCavH39ed7WxlKzLDErjwuCEtFZ2AkMCkaVMoXRsEY5tt8JCgnB3qMX4eLuiQGdm7JQn79WOcFO/3czG0ZGZsjExVrzCycNkH6i8Nug06bpxRsP4Oj0Qct5h5Iy5F+eKoU16lcro1keFh7Or1dtPYTPbp7s+jSybzv2uKCoaG1prpNzEoTfqmlKkGWWtZWFZkrnYIfMGexx9fZjLYFSEoecWkmQz169Q6fmtdir7ub9Z7xcRCj8bug0I1KsQE6e1ISHR2D3kfMc4do1rq61rZePHxau3Y1CebIhT87MaFK7PFZtPYzUqWxQNP/XfQjC70CipSafvXyHrftOwd3LB93b1tNkRImb955h896T3Fzt1qYeG6+R+JrW8cGyTQdQrVxRNK9bCQYG8ryB8HuQaEI8eOoK0tilwODuLbSamgGBQdi6/zQqlCyIhjXLsrW3murliyFj2jRYvvkAyhTNi0zp7RPr9ATh9zAqpWZp1Cdq1JAVd+QB/viuFwSloohkTWRiEyHxPZGJCIXfDemECYICECEKggIQIQqCAhAhCoICECEKggIQIQqCAhAhCoICECEKggIQIQqCAhAhCoICECEKggIQIQqCAhAhCoICECEKggJIskIMCgrGv8vWwNfXL07bP3ryDMHBwbGu9/LyxrkLV+DnpyrvSNy8dRcnTp2L97n5BwTg8tWbOHXmwne3/eziCj//r8cMDQ2NcfrWb0YfP3nO30VgYFCczi88PBxTZ8yDm5t7HD+RkKR+GHz85Fl06z30u9utWT4P1atW5NdLlq+Dh4fnN7e3TWGDvj07ay3btOU/rF6/FScObeeaON+jeZtufDGvXTEfb99/wJWrN/HpsyucnT/h3oPHePP2PXLnyo6Rfw5A5Ypl+T2NW3ZGeFgYSpUsivz58sDG2grLV2+Mtu91KxbA2NgIbTv1wZs37/HR+RNy5ciGmtUr4+79hzh/8arW9oUL5sO+/9bz64H/G4M7dx9g6aJZMNA3QK0Grfk4kfHx9cPShbNQu2aVaMe+/+AxOnTtj0wZ0sHcwpy/W3Mzs2jb0U2Ibl7E02cv0LJ9T1w7fximpiZa25mbmyu6REloaBg8vX21ltH/P5VdIZ6/esc/Ss+dPSPcPLyj3cBsrS25UqCnly8evXBCueL5FfHDYJ3+Apeqd+fNkwub1izi+afPX6Jn3z9x9vguzTatOvTS+nLCI8J5+hb6etoXRlhYOAvitdNb5MivEk1ULC0tcPfaSc38hjWL0KPP/9Cr/3AM6t8dT56+gIN9anj7+CJL5ow4tHeT1gW878BRvHv3AX8O6YMF/66ChYUFOrZtgd7d/+CbzcI5U2FmZorOPQbxhUvVyUsWK4LJ44ajUYtOWPbvbMxdsIyFUaNeK/xvUG+UL1cK9Zq0R6vmjTTHmTtrIqbOnM83in9mTkBaB3sc2bdZ67P07PdnjJ/x+o076NprMMaOHopmjeuhR98/0bFLf77ZWFlZam1Lx1izfqvWsuLlakXbJ90Q6tXWLvSlJB6/eIPV2w7BLqWtZtnHz24Y1a8dXr39CP+AIK7wkC1TWvw1exWXXlHzycWdK9DfefgCJYvk4Vq7uhZiQtGpEPWgxxelmbnqgqYLle5W6vmYfrnfr1eXeB2DRDx89CR+ffH0Pujrf615o8bpzTt06z1EaxmJbNXSuSzePLlzoEyp4rx84eJVePHytZYIqXk6cuxU5M+bG3fuPcSHD87w9PCCl7c3NzkL5MuNKpXK4dHjZ7C1sYaRkRG/782793j6zJE/881b9+Dl7cPr/hzcB5Onz0G2rFlQqEBedGjXQnOsq9dv468Rg1C3VjUWj6ubGzr3HKx17s+fv4zWjJ4151/s+G8/Jk8YoRH2skWz0G/wKFSt3RxjRg1Bk4Z1NO+ZOHYYJoxRCbrvoJFIk9pOMx+ZuLQufjUZ0qZBs7oVYWFmgiu3H+OzmwdHyeev3mtsHehWTyU6G9cqh/y5s3L9XAtzU75+btx/xkJUEjqvSfHg4RPkLaxqdqqJOv8jTJ4+F2fOXcKUiSPx/MUrrXWZMqZH9mxZ4O/vr1WUatioSdwXo4uMmnitO/bCjZt3eR0VNqb/nAOHjvO8vp4eHt89jxZNGuDTZxd8/PgJrVs1xp37D2Gw1QBnz1/Gtg3L0H/IaDx77oh+vbtqjtOudVOcOn1B0/xr2rge901Pn70IF1d3uLp5oGL50hxtK1UowyIdO3EmXzAUOd3cPWFjbY1hQ/pqfa6pM+dpXh86ehKjx01nIdEN5dr12zypsbK0hL19avw1bjo2b9uF+X9PwfUbt7kZr4ZuIKntUuLu/UcxfsfrVsyHjY2qqadEfPz8sWrrQZQtlv+bZVUiwsOxec9JNKhRlmvoKhmdC7FQgXw4sHuDJonQqn0P3L95RrO+Vv3W0e66Fy9f5wRCTJAwqEmnhi7A9asXYtGS1bh77xHs7FLycopaTRrVwZiRQ3hfhpH+g6pVrQBvbx8WJPWV/p07ja3hiHUbtnGUHP8lOlATk96bOnUqBIUEw8TfGPap7biZWrZ0CWTOlAH3Hz5BmjR26N65nda5rVq7mSubBwQE4t7Dx/jw8RMmTv0bRQoVwPTJo2FtbcURc/HytdxPpdbAvv/WoVe/YdxXnDVtLPLny41lK1X9RzV2qVLCPk1qfh0WGoYeXdqjW+d2WLlmU4zfWa0aVVC4UH5Mn70AFuZmKFQwHzepiXsPHuHBw8f4a+TgaE1+gv5vqFmvZDKkTQ1zUxPsP3kZYwd2xJGz12Lcjv4fm9erhBVbDqJV/Sq490S7ZZFshRjBDYL4QaL5a/z0b25z5tjXPmbvHqoLiujZrQM6d1TZt02btQDh4WGaPiR1yNVQs48gIRJ2dqk4s0mRkJIVFJlsbVURwMzUVPO+s+cu8z4pcnh6qTr+G7fshF2qVHj+4iVevX6D3fsOcz/SwT4N6tWpgYePnnAErFKxHHJkz8JNRD8/P5w4dR7bdu7F7Gnj0KJpA2TMkI6PYWFujtXL5nI0pP3lyJ4V40arEl7TZs7nRFGNapX4MxEN69fSNJ/bt20e63dGTe0F/0zh13QDoH4wcfX6LeTLk4uTSVFJmTIFUqb42vdSMqWL5sWZK3e5Mvy3oALWxoaGSGGr3WdO1kL0cPfE/YePkadwBZ6n7FVgYKBmnqBoETlZQxEostB0AUU900iCionyVRvCzc1DM7//0DH+e2DXBo4gdI6tWzZmEeXOmYObwzt37+fPVK9Odaxc44xMGdLztmrxNm1UF8dOqKL/gcPHsX7VQmzfuQ/rNm5HQEAA/P0D0KFLfzg4pMGe7Ws0x3b38MTAoX+hQ9vmuHDpGjZv2400qVNxRL1+8y7u3nuITVt3cfTMkF4l4A5d++HWrfts+BMVOvcpE0bij/Yto62jG4Xzp89o16lPpO3BzfDuXdprbgKKJiIC/x0+hywZHL7ps0kcPH0VDmlS4ciZ62wJ8VsIkZpbjRvUxog/B/D8C8dX6DtwJI4d3KbZpkOXfjrtj6r7do4vXyFrlkz8OjAoCGYxpPAJMr9xfOXEiaVjB7YhV86vkaFslQaa1z4+vtwfozG8E2bnOSK2atYQVStX4IQLJVboeMWKFERIiKqZS8kTShRZWJhzX7V1h544un8r+vTshD37j2Dnrv3YuObfaOdEQzHUMqCbh5eXF27cvKOJYNyfrFgGKxb/rRGhmpVL/+EhkqhQMiY2tm9aEW0ZDSGtWL2RhZgUeOL4BvZ2KTGke3P8s3wHZ2ZMjI1gZqrtHhYUHIyL1+9j/OBOWLXtED65enwxOLJI3kIkYVA2Mn06B56nfhllSdXzuqxZShlNamZRc08NZSWJz59dYWMdc1OEIg8ldQg6N4rIMeHm7oHmTRvA0fE1MmVKj9t3HuDBoyc4cvw0r6ckDk10/H69u6BEscIYN3kWdm1djWZtunLChR4GqNekgybTSVnX2g3b8nyv7h15yIEG4SnajRo2UPW58uXBnFkT+XX/waPx5+DefB6nzlzkvqxaoAnlwqWrOHfhKo9JUhN10rQ5OHr8NA95pEurXVl9195DePLkOUaPGKR5wGHthm2YNW0cZ8Qpkk+c+g+GDuzFfeefRe5sGdGyQRWOcCP7tcXQiYuRI0t6ng6d+jpma2JsjL8GtGfTo4Fdm+PvZdtgYGCA0f3baZkiJSshUgaRmlXUJIoJ+k8L8A+Ai5ubJpGyZftuHlSPC+nTOqBl84aa+f59uvIUE4ePnULWrJm1ltGAPeHq5s5jd4ePnmIBUCJEja/P16d0bt99gPZtmnEGNluWzNx/a9a4PmrVUEUgSkJ1aNsCjRrU1vTZ/ho+CHnz5NQkmej9lHwhzl+4ws1bGvMj1DeDTVv/47417YfOm5rVl67c4OYoQeOcBAmgU4eWWkKkmwDdjKLy8NFTzfBMVKytrLi53bv/cP4/IShKUxM7KhSZabhGLcTnjq9w+uwlePv4sBDphkffY/Mm9X+aEPX19fj6oYF5MjIa+/dqHrx/+eYjVmw+gPCICHRuWYdb7CbGqu2IqQs2wj8gkF2sR89cyWPe5LGS7IR48/Y9NKxXU+s/hJ42SZ8+Lb/u2msIX1x0oZYsXoSXOX9ywdsvAvkedGF/j5bteuDtuw98ge3/8uRK5HOh8bbJ40fwRUTQOF/kiKh+sID2QQIsWqQgi4OynO8/OKN/pKGKqFBzNPL4oOqYxihVQvWfTf09Erd6Xs3uvYfRrVM7mJgY4+q1W7hy7Sb3oylBU7BAXkyZMQ/z/13JT/jMna2KlGpMjE1ifIomcsY4KiQ4muiGSSImgbfv3JfFNHv6OK1tp00arZXNbtOyCVq3aKzJetPwyeM753/qkzj5c2XhiaBEzYKJqm4QMX1kD61tpwzrpnk9ZqCqZUJMG9EdyfoRN2pmRX1k6mfy4NFTvmBJ7OpB9tggUeTPm4vFoubO3YfImTMrZzKpH5k9a2Z+DtTd3RNGRoacGY38/rQOabSWRY4kdLFH3jc910ljiXTxRob6oGrxUL9UncVV4+nphZCQUKRIYaMlMOoGUOY1pvE+ap1QpjSmc4sJukl4enlxU1X4NY+4JZoJjSD8jhxVmgmNIAhxR4QoCApAhCgICkCEKAgKQIQoCApAhCgICkCEKAgKQIQoCApAhCgICkCEKAgKQIQoCApAhCgICkCEKAgKQIQoCApAhCgICkCEKAgKQIQoCAogWQhx/8FjPP0uULHh2Kao1RY8PL24Ih2VAbl46RoXVqYapgSZ0qgLSAnJqJwi2Zg9evT0u9sN/18/9Oj6tZjPj8DVs+cs5tdkO9ai2dfapLFB/hVqizIqfEQOVlFLCcYHqgvKzlBfqo4nJiQmsn+LDTLHocLGaqjAMVm3FSqYlyvZUYU4qsJG9nMTJv+NxpGMapICoQq3ZVOEEKl4FFmLUeU2Kow7sO/XKlpq/powg79MXUCl7amu5tb1S/nLb9upN3th0MX4LYYMG8clDMmwhQpD0YXZpFFdzJ01KU4VyahIcp8enTS+F48eP2Vvwp9B2TIl8PzBZa1l12/exqx//mU/j6gGNo0b1sbFy9fg5x/A1eGoNurUiaPw9LkjjIwNMX/R14LDdCNRF2lWKo/Flu37ZM6Ynv39qGwi1fCkKtiRSZHClsvUq30mEgpV1l68bC0WL1+HeX9P0tTknDV1LHoPGM6mpuSREbmKWlQoIlBpQKqitvfAURZn9SoV4hQhqHQkNfd+NlRJnD47VSenKE4lHGf8vRB79x/FwH7dkDJFCi7qPGLMFMycMobfM+jPsXj9+g3/f1B1uGxZMmHMhBlsFJsrZ3b+/yK7Aaoba2Ki3JL0yd2WTad9xOWL/0bJEkW4Pqe1lSWOnzynNV26cp2L1bZt1TTBx6BanLUatGHzl+0bl7HBzJwFy/jOTgYtZJlG5e3JHJSsuL8HOwY1qc/mL+RpqK6PGtlpiUohlq3cgMsk0l9/vwCMnTQLbf/42kQkAfzRbSByFSyPmvVaaRX+JSflpq27IFeBcmjSqguOHFNVCyeGDh/P1bbbdOyN3IUqoHufoVwqMSYomlGR3x27D6Bl+x5sW/727QcM6NsNKWxtWYBUQJkqcqsh5ysy3aFaslTblco1/m9QH+w9cIRrotINixy26Lv7keb5r7Blu373aZxs2S7ffPj72bJRwoAEt2H1vyhS+Nthn4QS12RBartUKF+2JP6Zt4Q9BkcPH6SpoUomooZGqo9CdmSH927GrDmL2CaNfAjj0qT+9MmFrdaI0iWLcd9K7QWh9sAoWqQQNqxeyGX0+/XqjNo1q2r2cfT4GXYLHtSvG/6ZvxSD/jcWV84d5NZB7wEjuCk7edwIHDt5lr0pdm5ZyS0G8kykRNOMKX9hyMCeHOHoxkIOUbExfdJo9Oo/DMtXbcArpzfInDkDG5cunj9DywiWhFqnUTs2xyGbOar3mjd3Thw9cZrt4UiA1Fcmq3Fan1TIILZs34c846mC9uBhY2P0lSC33QVzpvLrI8dO4VkUN9zYoOYnCXHzuiXfrGRNUNXssaOGxuq5SJBRKXnWu7i6sXMTXcDk8kRQwmfB4pVsokORcv+h42jWpD73H2me/lLx3shVzSuUK62xSevV/Q907Nqf/S6OnjjDFbvJuo0/f/48uHT5OkdFddO9Tq2q7G9BdP2jLQYPG8cGquTTEBP0varEOJw9KMlReNjQvihXpgRXCldDPof/zp/ONxaq5t27Rye+idF76OZDTdUd/+3jz5nUiguXFlu2b0Od/V1bV8W47sy5y7h245ZWSff48j0RRiY2gxmCLtgXL1+xGEkQ/8yYgGxf/DLIX4KacvsOHkPHti24qT1t4qhvHittpKSA2nSH+nPko5gze1atbUnMtFzzXoevTcJ06Rz4fd8SIrUk/hw5AZUrluNIRs1SakqTg7Lai0PNuEmzuYo3GeaQRTl9XhI+2a+R0SsluMhIlSqDJxkixJYtVqiPRP2O2CCXowwZ0uLufWV8GWRgQ8ma2CDDm2UrNyCFrQ0KF8zH4olMXKujZ82ciW2/I/Pm7Tvkya0yq4kvNPSycfNONrMh/0PyFKGIS5+n7R+98fCx9vARNXF79x+GTh1aoWa1StyvpahMKX8a0qDPEZfmu5J4kgxt2XSWrKGB4vMXrsY6UQTw8vJBqkjuS0qmYb1abDyzdOV6tGj21YWKoL4VCSIumVOyDSePezIrdXFxYxGRVTllaBMC3RT2/reO31+6Uj0ewiFnYorC/21ZhW6dVLZvasgg9dGT53j50gkLF69C7lzZ2Q6O2L33EA/7UHKLXKjUkPMVWcKpB/5p2IPmKVusZs78pdi7P/Ybb2LbsvVoV19jy0Y3E7Jka9OomtbQmMqWrYPGli2FjZXGlk1XQ2iKi4jUZ6Ks6bfoN2gUJxZ+NWo3o29BQwN1a1fDwcPH2Xw1MtQHnLtgGVq07Y7TR/+Ltj/1PP0le7Tpk0dj/qKVGDtxJtKmtcfUCSM1Y5BRTyXye2Pi/UdnbioTNapWZBMasmGjSZ1ZjQw1s6dMGIG/xqsSOTRkcerMBc2Y7tKFs7B0xVpOKC1ZMJP71+SGdeL0ObZGt0+TmsdZafijYoXSKF60EL/36ImzKFbE/ac/EKCfTG3ZEt2Ehv7TadCdbKvprrt/1waNN6CuGDdxFmdNdW07TQkXapqqk0tRob7c91ynIkPOTra2Ngk+HzI+PX7q3De3Ic/Ct+/e48ShHZyRrlq7OexT26Fdm2bcFKcnke7df4STp8/zwH6DejX5vMhSnG48ZLpKUKIrch+brpHIN4eo6wWFu0GR+F6+esNjWJTIiUs0ii/UlKL9/qibrppHT55h9LjpePrsBfbtXIecOb7aeysdsnZ7/PS5xofx/fuPGo/KyNDYaORuAg116OnrsSWdkAyFmBRx/vSZnXJLFi8czbdeEBJDiDofvkgOUH+XBsEF4WchjXxBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQAIlWPMrH1x/Hzt9EwxplYfzFqUkNGWoGB4fE+l4jI0OYmsTubSgIyQ2dCfHOoxfYceAsvzY2NkS1csVw+tJt5M2Riasuq5YbIXvmdNh3/NI3zUNyZcuAYb0S3wZbEJKdEAMCgtibvFr5oizIm/eeclnzBWt2acqep7S1wvDebdC0dgWOlISffyBGzliB8YP/gF1KVRVsqSAt/G7otGlKpiBZMzhws/PhcydUKVMYz1+/x4QhnaJtq6747e3rz39tbSw1y6TgsfC7oVMhfvzkxlbJRME8WbkZeunmQ8xaupWXVSlTBKWK5MH0fzfjzYfPWu8dMnGx1vzCSQOknyj8NuhUiObmpsiZNQPeObtiYJdmuHLrESzMTVGhpMoZN529yh56SPcWCPvi5rtq6yF8dvNkY86Rfdtx85Yio4hQ+J3QaWeMbJRLFs6tfQB9fRYjTZQtJcivjrb19QvAs1fv0Kl5LZibmeLm/We83NpSjFCE3wudRkSKbPtOXNZaRh52uw+r/Pgc0qTk5qp6+cK1u9njPE/OzGhSuzxWbT2M1KlsUDR/wtx0BSGpolMhGhroc4Y0svOavV2KaMmam/eeYfPek0iVwhrd2tTj4Q0SX9M6Pli26QAbSDavWwkGBpI9FX4PdCbEgnmzcbRLY5cCHZrW+HoAAwOt7QICg7B1/2nuNzasWVZrffXyxZAxbRos33wAZYrmRab09ro6PUFQNInqj0j+7LTvqJEtJDQURoax3wO+t14QlIoi/RHJ7xya52q+8j2RiQiF3w3phAmCAhAhCoICECEKggIQIQqCAhAhCoICECEKggIQIQqCAhAhCoICECEKggIQIQqCAhAhCoICECEKggIQIQqCAhAhCoICECEKQnITYtdeQ/Dw8dN4v+/WnfvoM3DED+9HEJIqOv0F7umzF9Hljzbxft/nz644d/7KD+9HSPoEBgWzHUPmDPYonDc7Lzt48oqmELWaCiULIGO6NDHuwz8gCPuOX0SOLOlRotDXqoJUh+LclbsIDglBzYoloCTkp/CCYnjx+j3XuQ0ICkbFkgU1QqQiY1RFnqB6uLuOnEeR/Dl4/vLNh1zbKL2DnWY/Ow+dxdXbjxEaGqYRoqeXL1ZuPYR3zi5Ik8pWcULUeR/x6rVbqF63JXIXqoDOPQbB29uHl1Ptmllz/kWFao1QtEwN/G/EBAQEBH53f/S+GX8vRKUaTVCgWBV07zMUHz5+0vVpCwrgziNHtKhXGWWL5dNaXqZYPvZUoYkKT2dwsGNzI+L05bt49vKtlpjvPXZE1XJFtfZB9XPJ3Khjs5pQIjoX4r6DRzF14kjMnT0Rd+49xILFK3n5/H9XYvO23Zgw5k8sXTgLt+8+wPDRk767v7/nLsGmLf9h1PCBWLdqAfz8AtC+c1+Ehobq+tSFX0yLepVQvFCubxYV23/iEprUrqBZNrp/O43owsPDsWHXcbRqUBXmZqoIqoasHhrVLKfYEp06P6v+fbqiTKniqFe7OmpVr4SHj57x8t17D6FHl/YoVrQQcubIhoH9uuPoibMIC1OV3o+N/YeOYfCAnqhbqxqKFy2EBf9MgePL13j0WLVf4ffhzOU77BiWP1eWGNefvHiLq8ST6JIaOhdiWoevtUjTpUuLkJAQnl6/fouFS1ahUvUmPI0ZPwPGRkZwdo69mUnvc3J6hxzZs2qWpU6dCtZWVnj+4qWuT11QMJTEOXT6mlY0JM5fu4e3Hz5zImb/8cvsv7Lr8Hk8fPYaL99+xK37z5EU+CnJGiMjI6RNa48hA3uidYvG0dbff/gk1velS+eAN2/faZZ5eXnD28cHWbKo+gjC78Hx8zeROV0a5MqaQWv5lduPER4RwRnUetXLUFKBlxsZGCDEwJBNc5MCP+0sa1avhLkLlnOzNHPG9Fi8fC3OX7iKI/u3fPd98xetRL68uWGfxg5TZsxDWoc0KJAv6TU/hLihR54NkXwbaDji+LkbGNqzZbRtIztL16lcUqu4tbuXDwrkzqq9b8RcazfZCTGy74VqXrVg3OihHM3adeoDf/8AZMmcEX/PGK9xB1YVI46+H36ftw8naCjLWiB/HmxYvQgmYtuWbGnVoIrWPCVeFkwaEK991KtWOsblhfNl5+m3KrkfE5Tt9PPzh42NdbzeR/6JgUFBsDAXyzYh+ZXc/+m5XENDw3iLkDAwMBARCskWZQ6qCMJvhghREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIDihHj85Fk2ofkePj6+XIwqpsnX1y/G99C6Hf/t5zL+alat3YJPn12+e7xLV25gz/4j8fw0gvALqrgVK1OTK659j/atm2HS+OExrjtz7hJMTU1QtXL5b+6jcs2mXFCKauBEhkxKqErcs/vRxbxl+x62BGjZvKFm2dIV61CoQF7Yp0kd67HIv6P/4FHo0bXDdz+bIPxyIQYFBWPvznXIkikDrt+8w74X/86boSmpaGVpwfVMPT29NBXdzl+8qq4Jy7z/4MwVwE+d0RZSxfKluOBwZMaMHIKsWTJqLXP+5IKhw8dHOzcq7b92wzaMHTUk3p+LTHBSp7ZDz24qIb585YRsWTPHez9CwmzZiHtPXuLKrUdIaWuNqmWLsENUTNy8/wx3HzmyWU3F0oWQMW1q3ufuIxeibdusbkWYGGtfU8mmrqmlhTk+u7hi7MSZXHlt2KiJePP2PT59dsXjO+dgbPy1Hqm7hyc6dR+IiuVLa8T63PEV9PX04b9us8ZY5MKla7h95ThSpUqpdazDx04hha2N1rLYmqUkQlpXt3a1eH2eazducyTdvW0Nfx5qNnfuPgiH9m1C/rxfvfeExLNle/XmI1ZuOcjCeen0EUs27GPzGaqJG9mW7daD59i67xSa1q4IF3dPzFy8Bf+M7cPb2dul0BzH1cMLZ6/c5f0pBZ0L8eWrNxg49C80qFcTBw4dR5NGdfHk6QusW7mAL+SYoILB6kLDf42fzk3TsaOGaqJmtrwxF4s1NDCAgaH2PqPOE/fuP8K0WfNha2ONd+8/4uDhE5p1fv7+2L3vEG7cusvzaVKnQvOmDfj1g4dP0LXnEPTv3QVFCufneqyjxk5D29ZNRYSJaMv2wul9NHOZqmWLokqZIqhQsiBGz1zJNmt5smdiW7ayxfJq/BG7tKqLfDkzsxcGRVZXdy9eR5ZuasgnsUrZIoqJhokiRGoqblizCB4eXrh1+x6WrVyPVClTsGlM3twqc0ld8NeIQQgMDIpxXaUKZTSvKTHTb/Ao1KlZFVeu3YS3jy/uP3ysWR8SHALHV07w9PLmeapATtDNg6qLN25YG/8b3EfTRKV+KR1bSBxbNiKqED+6uKNk4Tyamy9FQGcXdxYiRUY1xQrkhH9AIBvTPHj2GnmyZ0Q6+1Ra+3rv7Mr+idOGd4eS0LkQKQouX7UBtWtWRfFihbF25QK8fPUaGzb/xxdyg7o1oiVYqNmqLrlPiRbqz6kzmaEh2j6IYybMYEF9j5VrNqFyxbIcWdu0aoIKZUvx+wrky43F82dotitZvg7+HNQHJUsU0cqutu3Um98/efwIXkbvXb9xB1Yu/Qdv33+Am5sHN6mFxCcwMBgmJl+jl6mxEQICgmPcNiQ0DG8+uMDFzROpU9rytWQYqZW0+8h5VC9fDJYWZkjWQqxVowq6dm4LI0NDTJ05H3Ubt0OVSuUwZ+YE9v5YsXoTPkcZLihdsW60/WzetivG/Xfv0p6bjjdv3YWPrx/v+8ChY7j/4DFGDdeOVNQUJfr16oK79x7G+TNQJfIxIwZzs5qazHRT6DdoFFq3bISa1Svj0JETGD56Cs4e3xWt3yronjR2KbiJiS+5G3pdrIDK0JSiX5YMDuwG5eXjB3NTE7RvUp2bpmNmrcKdRy809t2OTh/w/PV7dGtTD8l+HJHMYby8fDB20iweFtiyfgkKF8wHMzPTaCXzqc9I6148vIyXj6/y1L5Nc3Tr3E4z//TeReTPl1sTRanpWLRwARw+egrWVpb8OkP6dHBxdedEinqiDG3WH7BuI7HT+VEftfeA4bC3T43J40fyunp1aiBfvlyYNmvBD35bQlzIk4P6gncQEhLKCZ13zq7IlimtxpaNfBCJnQfPYtuBMyxCcpamoSwjo6+xhjKntSuXhJmptptwsrVlIzHmzZ0Tx06ew4QpfyNDhnQ8tNGnZyet7ajvuH/XBq1l1ESlSS08+nt4ryqDqoaiHw2PkGlp105tNdnVyHbeUZu/CWXS1Dl48eIVDu3drOVA1adHJ3TuMQh9e3VG9mwxO9gKurFlq1mhGJ46vsH/pixhW7U2jarB1sYymi1bo1rlsWzjfgwevwjhEeHcryz4xZbtieMbfPjshgFdmkKJ6FyI1AQkU9J8eXPx9Ef7lrh0+Tpu3r7LQwHv33/UukvFlw8fP6F7n6EcNW/duc8JlfTp0iJH9iwYNqSvZhhEF8yesxhrN25DqRJFseDfldyXJYdjp7fvERgQCGNjIyxcshrzZk/S2TEFRLNlo+7BwC7N4OPnDzMTE60+X2RSp7TBmIEdeNyQkjqRt6PEzpyxqqTbbyFEsuc2MYk59E+c+g8+f3Zl89GEQlnYggXy8mA+WXv/u3Q1jp86x2OVNMxBTVI9fX1O8vTv0zVaFI4P5hZmqF+3Bkdu6gsWKpiXRZ8pY3puDlNk7t73fzwEIk5ViY+VRdy+YxrMT2ro1B/xxs07KJA/L48DxgZFxOCQkFj7bw8ePeW/lN2MCf+AABjoG8RoVEpNUzIzpSEG6h9YWlhotqNnU8kivFyZElrvoWxovjy5YG1thYRAx6P+ryD8iD/iTzcqFYTkzNGkYlQqCEJ0RIiCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKQ3OqaUmHXNx8+x7guhbUlUqey5ddvP7rAwsyETSeJ4JBQ+PkH4LOrJ958+ISi+XPCLqW272FcCQ0LQ0BAzC5RhJ6+HizNlWVAIgg6FeKzl++wYssB5M2h7ab7ztkFBXNnQ9vGKpPQ4+du4NHz1/hfz1ZwevcJq7Yd5qrMNlYW7GVnnzplNCGSwC9ef6C1jErzt25YVWvZ4+dvsGBNzAY2BFUCXzptiMZ9ShCSZaXv0LBwfHbz1FoWNUJ1blkHK7YcxN3HL2Fjac7l0P/Xs+U390sGJB5ePpr5V2+d2QsvqhAL5M6ChZMGaOanLdqEauWKokyxfJplIkIh+ZvQRESwOajWoiibUDO0dcMqsDAzZTcfp3fOmLpwk9Y2g7o102pCZs+cDn3/aMyvAwKDMHLGCpQvUSCGw0do+V94+/qzYUnkZeHhESJGIXkK8fbD57hx9ykK5skWbR35l3v7+uHw6WuoW7UUhk5ewsub1C7PKs2YPg0qlS7E6zOnt0e+XJlhYhS7rTJZMlO/sl7V6EahOw+dw/Hz2kam/67bqzXfv1MTFM73xWxPEJKTEO3tUsLTxw8hIWHInD4NLt54gKL5c3BTVR2F0jmobJSXzxiKVVsPsQjdPL2RPVM6lC6SF5dvPESWDPb8OjZ8/QJw4sJNVCpVUGPNFZlGNcuxBx5x5vIdnL92H34BgRjcrTkcUqtMRa0U5hYrCDobviCvckqwhIaFIig4hJujZFt268Fzjl70Vy0Etf9dSFgYbj98gSwZHeJ8nCNnr7Mdc90YoqHaCYiSPibGRrh+9ylH2golCnAUpeU0kc2XICgJnV+RZKv81PEti6VCyYIsUIpiubJm4CaqmuDgELz78JkFUySOzUSyZj596TaLy9Y6ejRUQ6alyzcfYLPKauWLon71Mnj83Al7j12M1n8VhGQlRPInf/vhMxxSp0LWTGk5GbLr8HmktLXC63fOMDU1ZiERx8/T8IUTTyTQR8/f8PvtUtkiODSM3V3V20bm6NnrLKTYoiFB5zB10Sa8fuuMAZ2bcsKHRDu4WwucvXIXc1fuhI+vv64+tiDoBJ3ZspGQSFjU/7KyNMe6nUeRKZ09OzBTRDpw4grsU6dAx2Y1MXXhRjStU5GbsvuPX+JxRmrOUhRV0611PeTKliHe5zF/9X/sFvtH81p8HpFx9/TBkg17UaZoPlSvUOyHP7MgKN4fkWyWTYyNYWRooBk6oKdeSCTqv4lBSGgojAxjz0HRsQ0MDCCDF4KShKj7ccRv2CyrxZdYIiS+JcLEPrYgJBRJHwqCAhAhCoICECEKggIQIQqCAhAhCoICECEKggIQIQqCAhAhCoICECEKggIQIQqCAhAhCoICECEKggIQIQqCAhAhCkJyFeLGzTvh/Okzjh4/g6vXb313+9XrtuDxk+cJOlZYWBhCQ0N5ohIZUSdBSAro/PeIr16/wbjJs1GhfGksXbkOHdt9u3AwsWDxKhQprKpRevHSNYwePz3aNmNHDUGNapVw4tQ57N1/hJd16tAKzdt2h6mpKQIDAlGmTHFcvnJD856UKVPgztUTOv18gpAkhLhm/VbUq10dqVOnwt17j/Ds2UxMnPqP1jZ1a1XDjCl/wc/PH+/ef4SHuyfSpE4FNzd3FClSAHNmTdRse+XaTcxftBJZMmfk+afPHflX9q6u7vjw8RNXAbh3/RSKlamJNcvnwUBf9cPfCVP+Rp7cOXT98YREJDAomKvtZc5gj8J5tQuKURmWu48cuTD1t6rwUSuIKv05vn6PtGlSoUGNslzZj6DCY84uHppt8+TIyD4ryc/74rkjtm7fg22blmPx0rUoWCAv5sycAE9PL65JY5/GDmMmzESmTOl5+4lT/8bho6e47GLTVl3x6bMLHB9dQfGihXj9tRu3eT9/Tx+HHNmzao6TI1sWGBurvlzi7v2HKFQwH86dv4Ijx0/DytKCvTQMpGxikuHF6/dc6zYgKBgVSxbUCJFuutv2n8GNu0/g6x+IFvUqfVOIVLDs5ZuPqFmpBAuPaif1at+Q1124/gAFcmflkpqxVZH4VejsSvUPCEDvASMQGBQEPz8/LF+1AZPHDUf2bFlw7cYdbNm2C2nT2uOF4ys0rq+q1TFr2ji0aNYQbVs1xeZ1i5EihS2MIlX4Hj95Ngb07YZGDb7W9ogJEmCF8qXw8NET5MqZDUeOndbVxxJ+EnceOaJFvcooG8mjhPD28eNpVP/2cdpPWHg42jSqysWt61YphZdOH7/uy9cPNSoU4xKbNOXIogoIySoi/jNvCezTpIbjy9dIm9YBC+ZOhY2NNTc31fj4+OLvGeORPn1azTLqEw4d1BsvX71B5ozp8ejJM3z+7KrZnoR95twlWFqYo0TxIpr3RS545fjqNSpVKIMPAc6wT23HleOEpEWLepX47wun91rLybqvT8dG7HcSFyKbEt24/ww5sqrERleLj18Amx9R9KXmb/c29ZEqhcoaMNkIkZqTfXt1QfGytWBqbMz9wHad+qBJo7qabd6+fY8hw8bh+sWjMDDQx/v3H/HytRMqViiN6bMWoED+PNiz9zDOnL/M23/65ILtO/fh0JGTyJghLVZ9ESJpMLKpTIumDTjzWqxIQV19HEHhBAWHYPeR85r5vDkza/UrqYbtvccv8deA9pqC1qlT2qJetdLImjEtth84w83WoT2+n0xMUk3TenVqIFXKr5W8/fz9uY9XuWJZnifhFC9WGEbGRrhw6SovoyEOQ0NDbNryH46dOINaNapg9IhBOHZgK0/ZsmXB5PHD+fWqpXM1+44a8cqWKYEHD5+wQIXfA319PRaWeorsHHbn0QvsOXoBg7o201SEp+p9/+vRki0Aqbp8lbJF4PT+E5RComUztu3Yi3x5c3NzVQ2JsU7Nqjh5WnUnI2Hu2LQCq9ZuhourO/LnzR3nu2FISIhmnr5kyrgFBAZg3KTZXNtUSN4YGRpykWj1RLZ96kLX63YeQ79OTZA+bWqNJSAZEY2etRLvnVXdnruPXrApbrIWIglh2aoN6NElege7csVy3OdTky6tPQICApEhfVo0b9uNxyG/x5p1W/hhATVVazdH6ZJFMWbkEDy4dQa3Lh/X4acRfiZ6XwyKYlzOL779/m37T7PXyswlW9FzxD880fVobWmOpnUqsHHtn1OWsEtY+yY1oBQSpcAwpZcH9+/BzVX10y/qL7ds6eIYPKAnv3Zz90Cbjr2RM0c2bFm/BLPm/MuD82oCAgKgpxf9XtGr+x8wMzdFypS2PL9/1wbY2lhr9RuDgoO15oWkQasGVWJcTmOBK2b+77vvH/2N7GrNiiW4SUreJ5QEUhKJIkQav6MhicPHTmH+ohV49+4junVpx+vMzEzRrHE9fj1t5nyYmprwQDyNC1JEU0c46j+GhYYhW9ZMWvvu2bUDZ0xpe3XzNGUKlSCJ6zfuYPbcf3H/4RO0adkkMT6ekMSbtCkVJsJE8b44deYCKpYvzeOBNPzw7MVLWJibI3eu7NEiFA1tkKCsrLQt1lxc3BAQGIjUdqlYuLFB533l2i2OsmoCA4O4eUtDJ9TsFYTf2oRGEH5HjiZQiPIMmCAoABGiICgAEaIgKAARoiAoABGiICgAEaIgKAARoiAoABGiICgAEaIgKAARoiAoABGiICgAEaIgKAARoiAoABGiICgAEaIgKAARoiAoABGiICgAsWUTBAUgtmyCoADElk1QDIFiy6YbxJZNSCgvxJZNN4gtm/Aj3BFbNt0gtmzCj9BCbNl0g9iyCT+TILFlixmxZRN+JvpiyxY3xJZNSEyMxJbt+4gtm5BQ9MSWTXeILZuQUFqJLZvuEFs2QakYiS2b2LIJyZ+jYssmCL8esWUThCSMCFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIAIURAUgAhREBSACFEQFIDYsgmCAhBbNkFQAGLLJiiGQLFl0w1iyyYklBdiy6YbxJZN+BHuiC2bbhBbNuFHaCG2bLpBbNmEn0mQ2LLFjNiyCT8TfbFlixtiyyYkJkZiy/Z9xJZNSCh6YsumO8SWTUgorcSWTXeILZugVIzElk1s2YTkz1GxZROEX4/YsglCEkaEKAgKQIQoCApAhCgICkCEKAgKQIQoCApAhCgICkCEKAgKQIQoCApAhCgICkCEKAgKQIQoCApAhCgICkCEKAgKQIQoCApAhCgICkCEKAjJWYhUBoOqtZEpyJLl67jOKVXxjgnyxqACwUFBwTh0JP7uTeQOtf/gsXi/7+69h9i56wDevH2vqbUaGW9vH83rcxeuxLhNTO+ZNmvBT7OEo9qxVJ5ESNrorHgU1YrZtecguzXdvvsA9+4/Qr68uVC6ZDHMmL2Qbdd69fsTdWpXw9QJI7U8LjZt24XDR06hVfNGmDRtLrx9fNnp6XEk4Xbv0p73FZW5C5dj5679CA+PwMtXThjUv0ecz/nJsxf4b/cB9uTo3X8EpkwciSYN6/C64OBg1Kzfiu0AWrdojBMnz8HcwgwVypX+5j7pZrP3wBGMHj6Q52f+s4grlUfl5OEdXFyZyJ6vDEJDvtZinTN7Im7dvocNm3d+12KOKqFT7dhqVSrEek70WVav26pVlX3B4pW4fPWrhR2hBz3cv3mGC3oJSVSIVEL/xOnzXBrx9es3WLV0DqpXrcjrqPRhqpS2OLJ/Kzp3H4hJ0+Zg8vgRmlKL6zdux4Sxw3Dj1l2MHDYAcxcsw6Rxw5HWIQ1vs3LNZrx9+0FLiGRMOmXGPDac2bllBS9r0bYHPL28uRocnU9kKNJevX5baxkJ1/GlE1cZp+JWq9duZkG0aNaAi1rN/2cKOnUfhLy5c8Lb1xcOaVXn861WwI2bd9mtSl0Yi24u5OuoZs78pfDx9YOBgco+jqDoeXDPRr4h9Oz7J3sKUB2hHl3bo1/vrnjy9AX6DFR9X59dXNF34EgtBy4qlBWTIayJiTE2rV3MN8lps+bzDeX23ftsErRwzlTcunMfDg5pkDpVKty59wBjJs78pSIMFFu2H8fXzx9/DunDrykyuri6aZqi5GH48PEzvtgnTxiBsLBwFiBdjFSI2MDAkCuAl6lUD8v//RuH9myCRSTLrIOHtSMBNRGpojdVhdu2cRkypFdVed6+aTn+6DaA7/STx41AyRJfTWvOXbiKV05vNBYAfM6+fnjw6Ans7VPzRFhaqiy7zl+8yhd5+bIlcfLMBTx8+IQLIVNV8shky5oZVSuX58/ToNkfcHF1hbmZGarUaoZSJYuyVUDWLKqSkFS3ldyw9uxYF62iHVnTmZqYaF1k5PVobGTEFnNqbKyt0bvHH5r5gf8bgw5tWyB7tszR/k/0v3hFqpk+eTQmT1dZF9ja2rA4x//1J/LlycU1ZukG8qv43W3ZdCZE8jlcsnwtv3Z1c8c/85Zq7q7+/gGYNO0fWFqovgBiz461ePXKCbPnLEaBfLm1LszIIlSjrjTXb9AoHDp6Eg3q1oDTm3f434gJWtuRNyK5TbVs3wOtmjdk6zc1JYsVQd+enTXzN2/fYwdiWkb9RerT1qmlchN6++4DXji+5mYfuVNRJCKx0jI1ZAOX9YsQ6aZy+ewBlKpQB4vmTcfFy9e1nLBeO73lvvLpo/9pIn1katZrrfqciECblo359bKVG/hGpRaOOsqpIyyVnaSbSZVK5WCX6qvvCEGFmmP6HtVQf5wcuIoUys/zjo6v+abyq23ZXkRxg4psy/bXrFVxtmXLlN4epsZGWLvjaDRbNitL5QhQ50Js17opT0S5Kg0xZ9YElClVXCMeMi3t2a0Dlq5cj3atmnJzqn6TDihXpoRWUiQ21EIlx6i+vTsjU4b0nECJCaqrStXAqZ8amX0Hj3IEVG1TBm1aNeamrIenFzZv3w1ry6/1VfmzfPk8VMiY+pJjRw3lqK6GiieTYNU4vnKCp5cPX9wbNu1Agfx5cfb8Zb6JUMFkupOTIGmiKJk5UwbNey+d2c83EKp8roa8IamV8eDRU3To0i/a57xw+Rr/pb6sur9JUGHmShXLYMPqRbF+n88dXyFNajt+H0X6p89fcvQngZLYfzYtxJYtcaA77O07D5AmjR0nbcg3kUS4YdNOdGrfioXVr3dn2NmlwuKla+K83+5d2vHFT03fvHlibt9TRLaxtkKHts01y4KCgrivV61qBRw/eRaOL19x4WOKAvcfPOZ+4tH9XxMakaFoScklahKTc9Wk8cM1/dTISSdK6FSqUJovboqIbVs3Y9tyEiIlTKj/SRlVon2bZujUoRV+hPMXrqBR/do4eeY8Lpzax25cFCGpUnrjBqqkU2w8ffocHz46I3eh8pplZ85d5MTX8UPboXSCkpktm86ESEKj5ild1GTBPXbSLO6j9evVhUvir9+8A3v2Hca6VQs1TaaO7VpyWf748ObdB9RrrPpyI8LD2ciU+lZ6MfQbDu3ZyI7FBJ1T44Z1OGFBEYkSGETB/HkwauxU1K5RlSNETJAdePFihbhJSFGcXIk7tGvB+6C+nRp3D088fvIcK9ds4ihKxjhH92/hdVR9vHaDNmwxFxmqhk79y+r1WnLEpGZ8y2YN4OXlg20792HVus3cp45a8Zz6dAcOn8DaFfNZ5JQEmjpxFPdD6TNTwulb0HdBGezInL9wFQuXfL/5pyRbNjUx2bL9r2eraLZstjaqefLA+HvZNigFnQmRMnuU9SxUIC+uXLvJ/SRqIhKUtPn48RNHAGqKUt8pVaqUCTpO9qyZ8fSeatyMxh4peUL9LspQbv9vH9zcPNCnZ6do73P+5IK0DqoS/F5e3kiX1oFf582TC3v2H0Gv7h05ctEwSOSM6/MXL7Fm/TasX7mAm5IzpvzFZquVK5Xj7CdFfDWjhg3g/t+4SbPYszFyZjQ2Pjp/4gSRWqD9h/zFf13c3PDXiEGoXaMKNxuHDP/a1yXoc+fJlZ2/T3Jarte0Ay/fufsgjuzTTihFxcvbB9NnqyKzGmodkI0e3dSSki1bVGKyZdOLZMv214AObMemNFs2nQmxft0aPKkvBiMjQ76wqSk3ffZCWFtZaZpxdRq1w39bVyFTxoR7mNMgPCWEFs6dxiIkChXIh6atu/B+1eeiFt6bt+/4oYJ5i1awpRsZoFITd816VcT68MGZm3XjJs/C7m2qpjLND/9rMmrVqIzy5Urxsgb1anIfKn06B27aUUSNTApbGxbW02eOGDBkNObOnqTVf4vKC7I6d7DXZH7V/TMarsmdMzv3Gz28vKO1Pugm9O+86TxPQxAVypbicccypYrxucVEtryqG2OXP9poNakJfQMDTUIqudiyqVk8dZCWLZuZqTHfJAd2aQalkCh9xMDAQG6mNWvTFU5O7zB7+ljY26dB2469ue9G68kPMa5Q5NHT19NqltG4WvVqFWFra83Gp3QRUdTNmCE9/hw1kful6mGDHbv2c/+QBrJv3rrL6X8aMmnRthtKFi+K7Nmz4K8JM1CqRBFN1KSM6sChf8HS0hITxvypdT41q1fm5u2FS9cw/H/9NcspefTnyIkYOWwgalSryDchdVT0DwiI8bNt2bYb1Sp/7af5+frj3oPH3GqghyCIAP8Aborxd+Hji269h6JOrWo8rrpu43aeqEk7d9ZELF6+DrUatEHnjq25+Uk3BjXXLhzmBwCoL9k+Uv+Zv1M3d3TpNYQTNr+SVmLL9uOMnzwb23bu5deUMX3x4hX+aN9Sk3qnMURKXrRs1vCbY0FqaF/zFq7gjGPhgvk0y0+dvoB37z7Az88fU6bPZZ9EB/s0HFUG9euOoyfO8HjZ6mVzNQLp0qkt9wFpsJ8eAqDxtyEDevKgOZ0Lifjg4ZNYv2oB9++69xmKJg3rcnNTHXGJ5as2YOmK9fD28eH+Jg29EJRtpAjYo1sHdOvclpeRDfmduw/RvnNfBAUHceY4MhShqTk/bdJoblZPmPI39PX0uW9du2YVmJuboUyl+pyYqlZFJVZKAllbW2HapFGclKFxxs4d2/CQB/W9G9Srxd/b5m27uL947fxhdtu6feU4dwcG9uuudQ6Dh43DocMn+PyzZcuMHl1VTdzkitHvYMtGwqDhgNR2KbUu3shQYiHyOhoLo+hCF9+lKze4qae2aaO7v9Pb98iQzkEj5rhA0SckOISHSAgaHqFkh7o5RskPVzc3LVtxggSo3oaiLkWOaJ/R35+bsTRoT83GyNDnyJI5Y7QnPd5/cIa+nh7SpXOINpD/0fkz9ysp8UOCs0+jGlKgzC/dOCjJREQ+V/p8dHxqWlMzNLabGt3A6Ab1Lei7oc9KFnjqhxmEhCO2bIKgAMSWTRCSMCJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAycKWLS5QcSk6h9igOi/v33+MtpxK8tN50blTiX91SQ0qUqxrqGQF1cQRfj+SnC0bVcqOWko/NqjGKhVwUpf9p/23bN6QzzWq69HUGfOwZvk8rTo0dA49+w3DuRO7sX7jDq4PQ2XwHz56xiY4VM0tKj9isUafa+OW/9CzW8dYP5NYrCVPkpwtGxm+qCunxQRFqyHDx2PGlDHIkT26uxFVVevSaxD2bF+r8Z6gqE1Fd1Ok+Fo5mqDy81Url9PUHFUXfrp7/yGXN5wyQ1Ulrn7dmij6pfRhfCzWiBFjprA9AUHFo6hoVIu22pXW1FBFOfp+k4LFmhJt2dRcv/sEL15/4DqnUdf9KpKcLVvZ0sX5yyYvg8iQSKg4LzUjSYh1a1fTqumppkjh/OwX0bnHIBzYtYGPQyIksUSu2kYV5CiKNWpQC3mLVOT9kviomV2oYD4ujRgcFMKWAU0b10uQxRrRrHE9PhZBx8uZIyvatGwS43dMzlNJwWJNqbZsxGc3T2zcfQIBgcHsg5HshPizbNmIK9duoU3HXpr/EFpHfg+njuzU2i42xo3+Hxc/ptL4/8ycwOUO6aZA9ULVTJ4xl0sZ1q5ZlV2gRo6Zyk1TEnj1Oi0xYlh/FC6QD0+ev0D+vLkTZLFGRDZfpXqpFPHV0TUy1Jyl7ygm5yylWawp1ZaN2LjrOGpXLon9xy8hWSZryMbs/Mm9PFG17IVzp2rma9Wogl7d/sDZ47vRtnVT7P9vPRvTkM8DeTfEhchCJbHlz5cbr59e52nX1q//QVHrhsbWjJ4zcwJHbKrFevb8JY6U6veSkc7RY6e51mfUcyCbtaJFC+LlSyeuZk6fIypkseb0/AbKlflaNZv6lk7PbuDgnk0xniMlkqh5SVbfJcrXQckKdXkqXq42ipapqYmacbVYo+Y0CTSp0KJeJRQvlCvacrUtm5XFV5OZ79mykQij2rKpm6RePn6oXenXVjNPFrZsuoIi6OG9mzWVw2tV/1rqnc6Zqm/PWbCM5/sOGonrN+5wk5NK0s+cMgZ/dB/A5f6zZ9VNE/DqtVtcmDlz5oxo3qQ+9wEJKuFPLYzI0Tq5Waz9DFs22p6s2Hq0bRDN1l0JJDlbNjV0t6djEu9iGHb4FtQ/pchBla0peUM+F5R9VENVtcnERi1E8ssgtyhqFtKQDPV1zUxN2UdiycJZP2yxRpB/Bdm+lSpRFH/PW4J6tatzxD5w+DhOHtqRrC3WfoYt27mrd9np68HTVzyFhUfg0KkraFK7AswUkNRKcrZskcvbt+ukSg4RWb4YznyL8IhwdoKi5h/13cjjcOD//kLlimWxdsM2/qt2fYoK2ay5uqrGRoma1SphzYatKFGs8A9brD18/JT9Oc4c28VOVmQTR8MmVDL/f4N6Ryvtn9ws1n6GLRuZk9asqHKwVkMCjEtX5meQZG3ZKCqpm5aRiSlZQ+OGT5+9YJMcExMT9O/dBc2bNsCg/43h9UsWzsS6Ddt5KOHk4Z0xWlffvfsQHl5emvk79x4iJDiUnYYb1q+VYIs1iqATJv+NJg3raIZTKJPab/AobgpTlEyqFmtKsmXLkSU9T2r2HLuIauWLJb+s6c+0ZaN+Gg1xxAQZtNBgdmToQi1WtBBnPMnS+u279zxWR9bbNN5Jhi49u3Vg+7ZFS1bhf4O/Rlo1G7bs1EQacm2iTOucWRMwZsIMjvIU4eNrsUaQOxaZySyeP4Oj7fpNOzghROOp5LFIN62O7ZqjRdOGyJM7R5KyWFOaLVtklk4bAiWRJG3ZiKhNCrKu/m/PQfj5ByBr1kxaY4jUOSeL68jnSRF19rRxGgckGr4YN3qo1pilGjIn7dqpHQ9fkKUbfYYdm5dz5Dt+6hy27tiLzn+0jrfFGhmhHj1+GquXz8O/y9Zg6449/N0cP7hNM/xw4dJVTnDVbdwO/86bhrq1q4vFWjIk2diyUQQmwZJXOhmURm2uRUZta/Y96HxojDNyxpIeJnB39+Bsr/ocKflCQwcJsVgj0VATlgbhacBf/dmj4urqxk/+fMsOXCzWfj1iyyYICkBs2QQhCSNCFAQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFAQFIEIUBAUgQhQEBSBCFAQFkCRt2ai0RkKgshZeXt4xTlQ/JqbSE+Q+RZ/hZyC2bL8vSc6WjYoBt/2jD/6ePo5L+Tdu2RkRsQhlUP8emhKPROWaTbl8IdWRieqXQMWAn92/qLWcbhx7DxzB6OEDeZ7qoR46cjLacU4e3qHZp9iyCb+FLRtdeIvmTkP/waOwZKE5xv/1P40dG9mdDRnQE/nz5eFlObNnjXaeY0YOQdYsGbWWOX9ywdDh46NF9Bs377KrEr2mgld0o4hcZ5Qqx1Gpx8gFncSWLeEEii1b0rFlI2rVqIxNaxcjX75cXGuUWLlmEzcv8+bJybU+6VgxQSX+o9q1RW2W0rk1aPYHXFxdudpblVrNUKpkUaxaOpcrxBGz5vyLF46vsGfHumilHcWWLf68EFu2pGXLRsV4qbR9ZMhvY+6C5Rozl+279rPjFJUwjPaBDQxgEEUM0eYNDHD57AGUqlCHrQMuXr7OUTFyH5X6vaeP/qeJ2pERW7b4c+c3t2Uz1KUtG01EuSoNuQo2FRlW22aTsSdV0yZHqHatmsLGxhr1m3TgKtkxXVxRUQuV+lAnT5/Dq9dvsWf7GoSEhqJjl/7o2qkN5v+7kvuSz168Qp8BI7Bj8wqtuyf5T1BfNiYqVSijNe/4ygmeXj58cW/YtAMF8uflCtx0Q6D6qbRfEiRNFCXV5fLVtmxUXr9Nx95atmzUYnjw6Ck6dOkXqy3btRu32YRG/XmpqUXTg5tnYnWEismWjap8q2umJgVa1FM1+aMKUW3LFhDL/1tMtmxqvmXLlmyF+LNs2aifRFOlGk24T0lNxF7d/0CfHp1YiMSsqWNQvW5LrFi9iV2cqCw+GeN8D2rekhENGZOeOHkOlSqU5oubImLb1s24wjcJkRImlJChjCrRvk0zNtj5EcSWLX6ILZtCbNkIMpTp3f0Pzo5GNuWkaDtr2li8ev2G5ylKkukM2atRcqVKpXI4cOgYn+uo4YO09mlrY62pHP74yXMWJyWCSpcsiqP7t/A62m/tBm00rk9qxJbt56EvtmzKsGUjqDw/NXljolqVCprXWTJn5GnK9LmoV6c698Hu3H2AU2cu4vTZr0MWjerX0iRjKOpS/4/svcmS7Vul7tWILdvPw0hs2X69LRtFHuoLxaVvqYai3/Wbd5A6dSp07dSWl1Hfixyh1EQdX6TsKgmLXJkGDBmNubMnRdsmMmLL9uPoiS1b0rBloyZoqw49ue/Zo9+fPPhNjlPWVpb4c3AfmJqaagSmbgbSwwHd+wxFt87tOCHSvnNfpE+XFjmyZ8GwIX1jvCtShKL+2chhA1GjWkW+oaijIpnYxITYsv04rcSWLWnYsq3buI2HRf7bsootu2f98y9KV6iLoOBg3uc/85dqhjrKlCqG7ZtWYNnK9dyEpcF86u/9u3Q126m9efueI4uVpQX09PU5AdO/T1eOmBQBe3TrgG6dVdFz9IhBbPNNIg4KDorWJKasp9iyCb+NLRsJiZqkUfuYFAFDQkJ57I4/GPR48JyabRTBaEA9plQ+vY+audREpDEoGuuk7eicqF8ZGYq0ZFCqr6eHdOkcokVSsWUTjootmyD8esSWTRCSMCJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQVAAIkRBUAAiREFQACJEQUiuQty4eSfXmTl6/AyuXr/13e3Jko1qiArC74rOhUjFd8dNns11W5auXMc1Xr7HgsWrEBAYyK8vXrrG9mlRpxOnzun6VAVBMei8nOKa9Vu5SjXVD7177xGePZvJldsiU7dWNcyY8hcXm6JKbB7unkiTOpWq7GCRApgza6JmWypWPH/RymiFnITkR6DYsumGZ88dsXX7HmzbtByLl67lkoNzZk5gR2DyHqCqZmMmzESmTKpCrxOn/s1l+qmQbtNWXbnKmeOjK+yBSJAhC+2HTElzxOB1KCQfXvzmtmw6a5pSycLeA0YgMCiIzTPJgnryuOHIni0Lrt24gy3bdrF5J3kKNq6vql41a9o4tGjWEG1bNcXmdYu5XGDkqtVUJ5VclBo1+FrtSkie3Pliy1a2mKp+bUy2bHFBbctWNH8O1K1SCi+dPsZoy2YQqchzshLiP/OWcL1OqvWZNq0DFsydymYwkX0FqU7p3zPGa3k5UJ+wXNmS7O+XOWN69smgitc00fYkbHp94+YdXZ2qoEBa1KuE4oVyRVuutmWzsvhqMvM9WzbyRvyeLZvS0FnTlJqTfXt1QfGytWBqbMz9wHad+qBJo7qabd6+fY8hw8bh+sWjbI31/v1HvHzthIoVSmP6rAUokD8P9uw9jDPnL/P2nz65cFl58q3PmCEtVhUvoqvTFZI4QcnMlk1nZ1SvTg32YYhcgp76eOQ3SFCkLF6sMIyMjbiMPEFDHFQJm3wljp04g1o1qnBpe3JToilbtiyYPH44vybbbEGIasumnmKyZRvUtVmMtmzUj1TbssXVADXJGpVu27GXrcEil5cnMdapWRUnT59ngZIwd2xawQYxLq7uyJ83d2KdjpDMMBJbtu9DdtrkFz9mxOBo6ypXLIcJU2Zr5tOltWfvCXKHat62G9atXKDxKBR+P/TElk13UHp5cP8e3FwlyOBF/eWWLV0cgwf05NdkmEI+8zlzZMOW9UvYhpts1dQEBARAT0957Xkh8Wgltmy6w0Bfn4ckyJZ7/qIVePfuI7p1acfryK+QjDiJaTPns8XamuXz2CGKbNOIqrWbc/8xLDQM2bJKdBSSPzp3gzp15gJbdtN4IA0/PHvxkq2kc+fKHq09TkMbJMCoVmRk1UaPvJG9WEx+84KgVMSWTRAUgNiyCUISRoQoCApAhCgICkCEKAgKQIQoCApAhCgICkCEKAgKQIQoCDokrg+RR91OhCgIOkSEKAgK4Fv1dL61nQhREHSIgYFBgrYTIQqCDrGwsEjQdiJEQdAhVlZWCdpOhCgIOiRNmjSwtNT+WV9M0TB16q8lZAgRoiDokJQpUyJz5sxalSaiijBr1qxIlSqV1nL5PaIgJALu7u5wdnaGm5sb/P39YW1tDRsbG9jb20cTISFCFAQFIE1TQVAAIkRBSEpV3Dy9vBP3TAQhGWJrYx2n7aSPKAgKQJqmgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKgAESIgqAARIiCoABEiIKQlH4YrCtu3X+MJau2IzwiHBF6QNumdVGzcpkE7y8oOBgBAUGwtflaJzLq7yuj+gyEhYXTVt/cL70nruXTBeFHSZQfBg+bMAcurh6AHl3QJAx+yX9tbCzxv76dkCm9AwICg9B/5DSEhobDwFAf00YPgEMau3gda9fBk9hz6BQmDO+DbJkzwMvbF217jdDaZtz/eqFMiUKa+enzV+HhU0dYmpvh/cfPmmM6f3ZF+rRp4Ovnj8L5c2NY/846+kYE4RdExL5dWsPb1/fLnB5HKH09PUQgAhev3sH6bfuQJVN6uLl7IkvGdGhUpyoMDfSRxi5lvI/VrH51+Pn5Y9SUBfh35miEhYXxsXau/ocj2p8T/onxfaWLFUSRArkxf/kmNK1fjW8Sa7bsQfsW9XHr3mMEBgX94LcgCL9YiFkzp491XaF8uXDnwVN4efsgZ9ZMKF44LwwNf+w0OrZqiPx5ciBVChscOnEBuXJkgampCa8jUVKEU0NCLVWsAN6+d4bj67doUKsSjpy6CEMDA35Ny2ysLVEoQ06EhobB0DBupiKC8CMkas0a/4BAbNtzFJ9d3WBsaIS6NSogT86sOtv/6QvXcfzsZX7dpW0TvPvgjIUrt2Bonz9QoXRRXr5kzXYcPH4OBoYG2LZiNo6duYRDx89r7eeTixusLC1gbqZdnblezYpoVLuKzs5XEH6qEHfuOw53L2+4e3hxn6tsiULw8w/EghWbUbp4QU6U6FGTVf2GiAiOPC0b1WJBxBV1VNuw4wD6dm0Dc1MTvP3wCcUL54tWgY72G7npu2z9TgQFBfPri1dvI1eOzEidSrXe0sIMXds11cVXIQhxwjAxomFoWCjCQsMQER7OTT5qetJfvYgIbhqqkzckSD56Ak8hY3oHnvYePsPzZmamWLhiM8LCw2Fg8CXjGQGenz1+iJYQT567gpYNayFVSlsUyJNDs9zFzYOTPyJE4acLMa52w3GlTdO6/NfPPwCb/juETTsPwdjYEIP7dNS66HUNJX5WzpuA3n9OxrJ/xrHw1m7diys37iFX9izRtqfMqYW5mdYyX/+v/UlBSNJCVEMXec+OzaMtv//4Obx9/GBqYoIiBXLF2WX1e7x0esdDGGVLFMbKDbvQoHZl7DpwErMnDIWRUfSEkLevH4JDQrSWBQZKtlRIJk3TN++d4ePjp5qhsUR16zMCuHD1FidHMmdMBzc3Txw5dQGN69LwhQFy58iS4JvC8TOX8fDJC2xYPA3dOjTD0LGzcXnqXTSpV433GxNlihdEyhS2Wstc3Tyw9/DpBJ2DICQUw4jwCEDHGfp5SzfCxc2de4DaSRkgVUobzYA+PRXTd/g0zFywBvQQy8xxQ+I9oB8eHg4Xdw84vfuAkQO74cHjFzhw/By8fXyRKUNaXL11H+kcUqNK+RIwi+JZFxgUjMDAQK1l6gSOIPxM9Fw+u0SYfBlz+xncuPMQS9ft4EduIsLC0LJxbdSpVj7B+6OIPnXuCvzRuhH2HTmD0xeuoVrFUmharzrsUtni5LmrOHDsHD5+csGimaOxatNuPHriyP1XM1OTaI+xkbBpMN/czAyF8ufCqEHddPCpBeHb6H388DHCIh5DBkrG08sHJiZG0SIfQcMc2bNk/CXnJQjfQ8/plVNEilQpvruhIAiJh35gUGCiZU0FQYgb+j4+PnHcVBCExELf08Mz0XYuCELc0Hf3cI/jpoIgJBb6VlZW8PVR/3ZQEIRfgb6NtQ3evX0nCRtB+IXo03Oer9+8Rkiw9jOXgiD8PPQpEqZJnQYvHF9IVBSEX4Q+PZFtYmyCj+8/wtXVVcQoCL8AfXoom8SXOnVq3LxxE76+viJGQfgVTVOKivTws30ae1y5fEXEKAg/GX09iol6qolKWtilssPF8xelmSoIPxF9+o2gvp4+NJHRQB/29va4fes2Hj98jNCQUBGkICQyerdv3o5QFXSK4N/iqf/SFBQchM+fPyNbtmzImDEjrKy/lrUnEqsMoyD8bujduX0nIjzsqwBJlBpBkj9FuKrymqenJ/z8/ZAqZSqkSGkLa2sbmJmbwcTEhGvOULOWI2ukpq5EUkFAnPg/FLayjFeHWrAAAAAASUVORK5CYII=" width="226" height="856" alt="flashCat 当前侧栏实机截图：上方为页面导航，中间为按时间分组的工作区会话列表，底部为设置。">
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-col">
+            <div class="panel-label">
+              <span class="tag">AFTER</span>
+              <span class="name" id="afterName">插件接管 · 任务列表</span>
+              <span class="state hot" id="afterState">可交互</span>
+            </div>
+            <div class="panel-box">
+              <div class="scaler">
+                <div class="sb" id="sbAfter" aria-label="插件接管后的侧栏原型">
+                  <div class="sb-chrome">
+                    <div class="sb-lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+                    <div class="sb-toggle" title="隐藏边栏  ⌃⌘S">
+                      <svg class="ico" aria-hidden="true"><use href="#i-sidebar"/></svg>
+                    </div>
+                  </div>
+
+                  <nav class="nav" aria-label="页面导航">
+                    <div class="nav-row active" aria-current="page"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg></span><span class="label">对话</span></div>
+                    <div class="nav-row"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-gallery"/></svg></span><span class="label">画廊</span></div>
+                    <div class="nav-row"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-overview"/></svg></span><span class="label">概览</span></div>
+                    <div class="nav-row"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-models"/></svg></span><span class="label">模型库</span><span class="badge">11</span></div>
+                    <div class="nav-row"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-engine"/></svg></span><span class="label">引擎</span></div>
+                    <div class="nav-row"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-logs"/></svg></span><span class="label">日志</span></div>
+                  </nav>
+
+                  <div class="sb-rule"></div>
+
+                  <section class="plugin-zone" id="pluginZone" aria-label="插件接管的任务列表">
+                    <header class="task-head" id="taskHead">
+                      <div class="task-title">
+                        <span class="t" id="listTitle">任务列表</span>
+                        <span class="count">(<span id="taskCount">13</span>)</span>
+                        <span class="plugin-pill" id="pluginPill">插件</span>
+                      </div>
+                      <div class="head-actions">
+                        <button class="icon-btn accent" id="newTaskBtn" title="新建任务  ⌘N" aria-label="新建任务">
+                          <svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg>
+                        </button>
+                        <button class="icon-btn" id="searchBtn" title="搜索任务  ⌘F" aria-label="搜索任务">
+                          <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
+                        </button>
+                        <button class="icon-btn" id="filterBtn" title="筛选任务" aria-label="筛选任务" aria-haspopup="menu" aria-expanded="false">
+                          <svg class="ico" aria-hidden="true"><use href="#i-filter"/></svg>
+                        </button>
+                      </div>
+                    </header>
+
+                    <div class="search-row" id="searchRow" hidden>
+                      <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
+                      <input id="searchInput" type="text" placeholder="搜索任务或项目" aria-label="搜索任务或项目">
+                      <button class="clear" id="clearSearch" aria-label="清除搜索" hidden>
+                        <svg class="ico" aria-hidden="true"><use href="#i-x"/></svg>
+                      </button>
+                      <span class="esc">esc</span>
+                    </div>
+
+                    <div class="project-head" id="projectHead">
+                      <span class="chev-all"><svg class="ico" aria-hidden="true"><use href="#i-chev"/></svg></span>
+                      <span class="label">项目</span>
+                      <span class="spacer"></span>
+                      <button class="icon-btn" id="sortBtn" title="按名称 / 手动排序" aria-label="切换项目排序" aria-pressed="false">
+                        <svg class="ico" aria-hidden="true"><use href="#i-sort"/></svg>
+                      </button>
+                      <button class="icon-btn" id="addProjectBtn" title="添加项目文件夹" aria-label="添加项目文件夹">
+                        <svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>
+                      </button>
+                    </div>
+
+                    <div class="projects" id="projects">
+                      <div class="project" data-name="flashNext" data-order="0">
+                        <button class="project-row empty" title="flashNext · 空项目">
+                          <span class="folder"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg></span>
+                          <span class="name">flashNext</span>
+                        </button>
+                      </div>
+
+                      <div class="project expanded" data-name="flashBee" data-order="1">
+                        <button class="project-row" aria-expanded="true" title="flashBee · 5 个任务">
+                          <span class="folder"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg></span>
+                          <span class="name">flashBee</span>
+                          <svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>
+                        </button>
+                        <div class="tasks">
+                          <div class="task-line pinned" data-id="draft" data-pinned="true">
+                            <button class="task-hit" title="Untitled session">
+                              <span class="pin"><svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg></span>
+                              <span class="title">Untitled session</span>
+                              <span class="meta"></span>
+                            </button>
+                            <button class="trash" title="丢弃草稿" aria-label="丢弃 Untitled session 草稿">
+                              <svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg>
+                            </button>
+                          </div>
+                          <div class="task-line" data-id="b1">
+                            <button class="task-hit" title="安装最新版本到 Application">
+                              <span class="title">安装最新版本到 Application</span>
+                              <span class="meta"><span class="time">15分</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                          <div class="task-line" data-id="b2">
+                            <button class="task-hit" title="统一矢量图并添加悬浮提示">
+                              <span class="title">统一矢量图并添加悬浮提示</span>
+                              <span class="meta"><span class="time">3天</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                          <div class="task-line" data-id="b3">
+                            <button class="task-hit" title="核实 flashBee 合并 worktree 到 main">
+                              <span class="title">核实 flashBee 合并 worktree 到 main</span>
+                              <span class="meta"><span class="time">3天</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                          <div class="task-line" data-id="b4" data-extra="true">
+                            <button class="task-hit" title="提交当前的所有改动">
+                              <span class="title">提交当前的所有改动</span>
+                              <span class="meta"><span class="time">4天</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                          <button class="more-row">显示更多</button>
+                        </div>
+                      </div>
+
+                      <div class="project" data-name="ts" data-order="2">
+                        <button class="project-row empty" title="ts · 空项目">
+                          <span class="folder"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg></span>
+                          <span class="name">ts</span>
+                        </button>
+                      </div>
+
+                      <div class="project" data-name="flashDog" data-order="3">
+                        <button class="project-row empty" title="flashDog · 空项目">
+                          <span class="folder"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg></span>
+                          <span class="name">flashDog</span>
+                        </button>
+                      </div>
+
+                      <div class="project expanded" data-name="flashCat" data-order="4">
+                        <button class="project-row" aria-expanded="true" title="flashCat · 5 个任务">
+                          <span class="folder"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg></span>
+                          <span class="name">flashCat</span>
+                          <svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>
+                        </button>
+                        <div class="tasks">
+                          <div class="task-line" data-id="c1">
+                            <button class="task-hit" title="发布 2.0.0 并更新 FlashXLab 官网">
+                              <span class="title">发布 2.0.0 并更新 FlashXLab 官网</span>
+                              <span class="meta"><span class="time">7分</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                          <div class="task-line selected" data-id="c2" aria-current="true">
+                            <button class="task-hit" title="分析大对话切换卡顿问题">
+                              <span class="title">分析大对话切换卡顿问题</span>
+                              <span class="meta"><span class="time">1天</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                          <div class="task-line" data-id="c3">
+                            <button class="task-hit" title="APP图标主题配色优化设计">
+                              <span class="title">APP图标主题配色优化设计</span>
+                              <span class="meta"><span class="time">14小时</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                          <div class="task-line" data-id="c4">
+                            <button class="task-hit" title="取消悬浮的下划线">
+                              <span class="title">取消悬浮的下划线</span>
+                              <span class="meta"><span class="time">15小时</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                          <div class="task-line" data-id="c5" data-extra="true">
+                            <button class="task-hit" title="排查菜单切换元素跳动">
+                              <span class="title">排查菜单切换元素跳动</span>
+                              <span class="meta"><span class="time">15小时</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                          <button class="more-row">显示更多</button>
+                        </div>
+                      </div>
+
+                      <div class="project collapsed" data-name="未归类" data-order="5" data-inbox="true">
+                        <button class="project-row" aria-expanded="false" title="未归类 · 3 个历史任务">
+                          <span class="folder"><svg class="ico" aria-hidden="true"><use href="#i-inbox"/></svg></span>
+                          <span class="name">未归类</span>
+                          <span class="mini-count">3</span>
+                          <svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>
+                        </button>
+                        <div class="tasks">
+                          <div class="task-line" data-id="u1">
+                            <button class="task-hit" title="用三句话解释混合专家">
+                              <span class="title">用三句话解释混合专家</span>
+                              <span class="meta"><span class="time">11-25</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                          <div class="task-line" data-id="u2">
+                            <button class="task-hit" title="写一个 Python 函数">
+                              <span class="title">写一个 Python 函数</span>
+                              <span class="meta"><span class="time">11-25</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                          <div class="task-line" data-id="u3">
+                            <button class="task-hit" title="图中是什么">
+                              <span class="title">图中是什么</span>
+                              <span class="meta"><span class="time">10-37</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="no-results" id="noResults" hidden><b>没有匹配的任务</b>试试换一个关键词，或切回「全部任务」。</div>
+                    </div>
+
+                    <div class="filter-menu" id="filterMenu" role="menu" hidden>
+                      <div class="mh">筛选</div>
+                      <button role="menuitemradio" aria-checked="true" data-filter="all">全部任务<svg class="ico check" aria-hidden="true"><use href="#i-check"/></svg></button>
+                      <button role="menuitemradio" aria-checked="false" data-filter="pinned">只看置顶<svg class="ico check" aria-hidden="true"><use href="#i-check"/></svg></button>
+                      <button role="menuitemradio" aria-checked="false" data-filter="current">仅 flashCat<svg class="ico check" aria-hidden="true"><use href="#i-check"/></svg></button>
+                      <button role="menuitemradio" aria-checked="false" data-filter="inbox">仅未归类<svg class="ico check" aria-hidden="true"><use href="#i-check"/></svg></button>
+                    </div>
+
+                    <div class="task-pop" id="taskPop" role="dialog" aria-label="Agent 任务" hidden>
+                      <div class="ph"><span class="live-dot"></span>AGENT 任务</div>
+                      <div class="pi">
+                        <div class="pt"><b>整理工作区目录结构</b><span>正在修改 4/6 个文件</span><div class="bar"><i style="width:67%"></i></div></div>
+                      </div>
+                      <div class="pi">
+                        <div class="pt"><b>更新 README 的项目说明</b><span>等待确认 · 写入 2 个文件</span><div class="bar"><i style="width:18%"></i></div></div>
+                      </div>
+                      <button class="all" id="openAgentFromPop">查看任务中心</button>
+                    </div>
+
+                    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+                  </section>
+
+                  <section class="fallback" id="fallback" aria-label="插件停用后的 Host 回退列表" hidden>
+                    <div class="task-head fallback-head">
+                      <div class="task-title"><span class="t">工作区</span><span class="count">(13)</span></div>
+                      <div class="head-actions">
+                        <span class="icon-btn accent" title="新建对话  ⌘N"><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg></span>
+                        <span class="icon-btn" title="搜索对话  ⌘F"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>
+                      </div>
+                    </div>
+                    <div class="fallback-list">
+                      <div class="task-line selected"><button class="task-hit"><span class="title">你好啊</span><span class="meta"><span class="time">14:20</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="task-line"><button class="task-hit"><span class="title">牛逼</span><span class="meta"><span class="time">15:13</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="group-label">今天</div>
+                      <div class="task-line"><button class="task-hit"><span class="title">用三句话解释混合专家</span><span class="meta"><span class="time">刚刚</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="task-line"><button class="task-hit"><span class="title">写一个 Python 函数</span><span class="meta"><span class="time">刚刚</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="group-label">昨天</div>
+                      <div class="task-line"><button class="task-hit"><span class="title">hello</span><span class="meta"><span class="time">17:41</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="task-line"><button class="task-hit"><span class="title">图中是什么</span><span class="meta"><span class="time">10:37</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="group-label">最近 7 天</div>
+                      <div class="task-line"><button class="task-hit"><span class="title">你好啊</span><span class="meta"><span class="time">11-25</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="task-line"><button class="task-hit"><span class="title">你好啊</span><span class="meta"><span class="time">11-25</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="task-line"><button class="task-hit"><span class="title">你好啊</span><span class="meta"><span class="time">11-25</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="task-line"><button class="task-hit"><span class="title">我们会成为好朋友吗</span><span class="meta"><span class="time">11-25</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="task-line"><button class="task-hit"><span class="title">我们可以做朋友吗</span><span class="meta"><span class="time">11-24</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="task-line"><button class="task-hit"><span class="title">我们还是好朋友吗</span><span class="meta"><span class="time">11-24</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                      <div class="task-line"><button class="task-hit"><span class="title">你好</span><span class="meta"><span class="time">11-24</span><span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span></button></div>
+                    </div>
+                  </section>
+
+                  <footer class="sb-footer">
+                    <div class="footer-rule"></div>
+                    <button class="task-center" id="taskCenterBtn" aria-haspopup="dialog" aria-expanded="false" title="Agent 任务中心">
+                      <span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg></span>
+                      <span class="label">任务</span>
+                      <span class="badge">2</span>
+                      <span class="live"><span class="live-dot"></span>运行中</span>
+                    </button>
+                    <a class="settings-row" href="#plugins" title="设置">
+                      <span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg></span>
+                      <span class="label">设置</span>
+                      <span class="shortcut">⌘,</span>
+                    </a>
+                  </footer>
+                </div>
+
+                <span class="annotation-mark" aria-hidden="true" style="top:275px">1</span>
+                <span class="annotation-mark" aria-hidden="true" style="top:303px">2</span>
+                <span class="annotation-mark" aria-hidden="true" style="top:359px">3</span>
+                <span class="annotation-mark" aria-hidden="true" style="top:387px">4</span>
+                <span class="annotation-mark" aria-hidden="true" style="top:641px">5</span>
+                <span class="annotation-mark" aria-hidden="true" style="top:723px">6</span>
+                <span class="annotation-mark" aria-hidden="true" style="top:792px">7</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <ol class="legend" aria-label="方案标注">
+          <li><span class="n">01</span><div><h3>任务列表头</h3><p>标题与计数由插件快照提供；<em>新任务、搜索、筛选</em>仍调用 Host 动作。</p></div></li>
+          <li><span class="n">02</span><div><h3>项目组</h3><p>项目就是本地目录。展开 / 折叠、排序、新增都由插件处理，Host 不认目录。</p></div></li>
+          <li><span class="n">03</span><div><h3>任务归属</h3><p>一个会话就是一个任务。行尾保留紧凑时间，悬停让位给「…」菜单。</p></div></li>
+          <li><span class="n">04</span><div><h3>置顶与草稿</h3><p>置顶任务留在项目内；空白草稿带垃圾桶，可直接丢弃，不污染历史。</p></div></li>
+          <li><span class="n">05</span><div><h3>选中态</h3><p>沿用中性底 + 左侧强调竖条，和导航的强调色选中区分层级。</p></div></li>
+          <li><span class="n">06</span><div><h3>显示更多</h3><p>按项目展开剩余任务，不改滚动位置；过滤时自动展开全部命中。</p></div></li>
+          <li><span class="n">07</span><div><h3>任务中心</h3><p>Host 固定入口，展示 Agent 后台运行；插件只能投递任务，不能替换这块。</p></div></li>
+        </ol>
+      </div>
+
+      <div class="stage-foot">
+        <div class="hint"><b>边界：</b>导航、设置、任务中心仍是 Host；插件只接管中间的任务列表。停用插件时，这块会回到时间分组，项目归属仍保存在 Host。</div>
+        <div class="note" id="stageNote">项目名与会话标题为示意数据；左侧截图来自当前应用。夜间开关只影响右侧方案面板。</div>
+      </div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="cell"><div class="k">DENSITY</div><b>28 pt 行高</b><span>项目 28 / 任务 28 / 更多 24；首屏 8 条任务，其余进「显示更多」。</span></div>
+      <div class="cell"><div class="k">TIME</div><b>12 pt 等宽</b><span>今天 15分 / 3天，仍然单行；悬停让位给「…」，宽度不跳。</span></div>
+      <div class="cell"><div class="k">SEARCH</div><b>标题 + 正文 + 项目</b><span>⌘F 原地展开；过滤支持全部 / 置顶 / 当前 / 未归类。</span></div>
+      <div class="cell"><div class="k">NEW TASK</div><b>落在当前项目</b><span>⌘N 默认进最近项目；可在任务菜单里移动到其他项目。</span></div>
+    </div>
+  </section>
+  <!-- ================= 02 BOUNDARY ================= -->
+  <section class="sec" id="boundary">
+    <div class="sec-head">
+      <span class="sec-kicker">02 / BOUNDARY</span>
+      <h2 class="sec-title">结构变了，但边界没变</h2>
+      <span class="sec-note">插件重排呈现，不接管数据<br>停用即回退</span>
+    </div>
+    <p class="sec-intro">
+      插件重排的是「怎么呈现」，不是「数据在哪」。会话、项目归属、置顶与历史都由 Host 持有，
+      插件只拿快照、发意图。这样停用插件不会丢任务，Agent 工具也不会因为换了一个侧栏实现而失去项目作用域。
+    </p>
+
+    <div class="diff-grid">
+      <div class="table-wrap">
+        <table class="diff">
+          <thead>
+            <tr><th>维度</th><th>现在 · v2.0.0</th><th>插件接管后</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>组织方式</td><td class="now">置顶 + 今天 / 昨天 / 7 天 / 30 天 / 更早</td><td class="after"><b>项目 → 置顶任务 → 任务</b>；项目可折叠</td></tr>
+            <tr><td>会话归属</td><td class="now">无项目字段，全部在一条时间线</td><td class="after">每个任务可归属一个项目；历史进 <b>未归类</b></td></tr>
+            <tr><td>新建位置</td><td class="now">全局新对话，落在历史最前</td><td class="after">默认落在<b>当前项目</b>；输入卡可切换</td></tr>
+            <tr><td>查找</td><td class="now">标题 + 正文搜索</td><td class="after">标题 + 正文 + 项目名；筛选置顶 / 当前 / 未归类</td></tr>
+            <tr><td>项目操作</td><td class="now">—</td><td class="after">展开 / 折叠、排序、新增、在 Finder 打开</td></tr>
+            <tr><td>停用插件</td><td class="now">—</td><td class="after">回到时间分组；<b>项目 / 归属 / 置顶保留</b></td></tr>
+            <tr><td>Agent 能力</td><td class="now">仅 <span class="pill neutral">generate_images</span>（画图）</td><td class="after"><b>插件工具 + 项目作用域 + 写盘确认</b></td></tr>
+            <tr><td>导航 / 设置 / 任务</td><td class="now">Host</td><td class="after">Host（<b>不变</b>）</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <aside class="side-card">
+        <div class="eyebrow">FALLBACK</div>
+        <h3>停用插件会发生什么？</h3>
+        <p>插件是视图层，不是数据层。停用、崩溃或超时都不该让任务消失。</p>
+        <ul class="state-list">
+          <li><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg><div><b>立即回退</b><span>任务列表回到时间分组；导航、设置、任务中心不动。</span></div></li>
+          <li><svg class="ico" aria-hidden="true"><use href="#i-inbox"/></svg><div><b>数据保留</b><span>项目、归属、置顶在 Host；重新启用即恢复项目树。</span></div></li>
+          <li><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><div><b>故障隔离</b><span>provider 抛错或超时，Host 用默认时间线兜底，不阻塞会话读写。</span></div></li>
+        </ul>
+        <div class="foot">workspaces.json · chat-history.json<br>provider error → fallback</div>
+      </aside>
+    </div>
+
+    <div class="spec-strip">
+      <div class="cell"><div class="k">SNAPSHOT</div><b>只读快照 + 意图</b><span>SidebarSnapshot 描述项目/任务；点击回传 open / toggle / move / filter。</span></div>
+      <div class="cell"><div class="k">FALLBACK</div><b>默认时间线</b><span>不装插件、停用插件、provider 故障，三种情况都走同一条回退路径。</span></div>
+      <div class="cell"><div class="k">MIGRATION</div><b>未归类兜底</b><span>历史会话先进入未归类；首次启用可批量整理，也可以逐条移动。</span></div>
+      <div class="cell"><div class="k">DENSITY</div><b>首屏 8 条</b><span>项目与任务都用 28pt 行高；剩余任务在项目内“显示更多”。</span></div>
+    </div>
+  </section>
+
+  <!-- ================= 03 PLUGIN API ================= -->
+  <section class="sec" id="api">
+    <div class="sec-head">
+      <span class="sec-kicker">03 / PLUGIN API</span>
+      <h2 class="sec-title">插件接口：可插拔的是结构，不是像素</h2>
+      <span class="sec-note">声明式 UI + 受控工具<br>Host 渲染 / Host 授权</span>
+    </div>
+    <p class="sec-intro">
+      插件提供声明式快照与工具描述，Host 负责渲染、授权与执行。这样第三方插件也能长得像原生界面，
+      又不会绕过权限去改文件。首期只开放<b>结构化侧栏</b>（项目 / 任务 / 分组 / 动作），
+      不开放任意 SwiftUI 或 WebView；需要完全不同的版式时，再评估原生视图插件。
+    </p>
+
+    <div class="arch-flow">
+      <div class="arch-col plugin">
+        <div class="arch-k">PLUGIN BUNDLE</div>
+        <h3>插件包</h3>
+        <div class="arch-item"><b>plugin.json</b><span>id / 版本 / 扩展点 / 权限声明；Host 只读这一个入口。</span></div>
+        <div class="arch-item"><b>SidebarProvider</b><span>返回 SidebarSnapshot，接收 open / toggle / move 等意图。</span></div>
+        <div class="arch-item"><b>AgentToolProvider</b><span>声明工具与 JSON schema；执行 ToolCall，返回 ToolResult。</span></div>
+        <div class="arch-item"><b>ContextProvider</b><span>项目说明、AGENTS.md、目录摘要；随会话注入上下文。</span></div>
+      </div>
+      <div class="arch-arrow"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+      <div class="arch-col host">
+        <div class="arch-k">PLUGIN HOST</div>
+        <h3>Host 进程</h3>
+        <div class="arch-item"><b>PluginRegistry</b><span>发现、manifest 校验、启停、版本与失败隔离。</span></div>
+        <div class="arch-item"><b>PermissionBroker</b><span>项目根授权、写盘确认、始终允许、审计日志。</span></div>
+        <div class="arch-item"><b>WorkspaceService</b><span>路径规范化、文件读写桥、越界拒绝；插件不直接碰 FileManager。</span></div>
+        <div class="arch-item"><b>AgentRuntime</b><span>工具循环、轮次/预算上限、取消、结果回填。</span></div>
+        <div class="arch-band">canonicalPath · audit.jsonl · timeout / cancel</div>
+      </div>
+      <div class="arch-arrow"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+      <div class="arch-col ui">
+        <div class="arch-k">HOST SURFACES</div>
+        <h3>原生界面</h3>
+        <div class="arch-item"><b>SidebarPanel</b><span>渲染 snapshot；停用或故障时回退时间线。</span></div>
+        <div class="arch-item"><b>ChatPage</b><span>工具调用卡、diff、允许 / 拒绝、停止。</span></div>
+        <div class="arch-item"><b>Plugin Center</b><span>设置 → 插件：启用、权限、卸载、活动日志。</span></div>
+        <div class="arch-item"><b>Task Center</b><span>后台 Agent 任务；Host 固定入口，插件只投递。</span></div>
+      </div>
+    </div>
+
+    <div class="principles">
+      <div class="principle">
+        <div class="pi"><svg class="ico" aria-hidden="true"><use href="#i-overview"/></svg></div>
+        <h3>不画像素，画结构</h3>
+        <p>插件输出项目、任务、分组与动作；Host 用原生行、菜单、弹窗渲染。主题、无障碍与动效只有一套。</p>
+      </div>
+      <div class="principle">
+        <div class="pi"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg></div>
+        <h3>不碰文件，走代理</h3>
+        <p>工具不直接拿 FileManager。所有路径经 WorkspaceService 规范化，越界拒绝，写盘留审计。</p>
+      </div>
+      <div class="principle">
+        <div class="pi"><svg class="ico" aria-hidden="true"><use href="#i-inbox"/></svg></div>
+        <h3>可停用，不丢数据</h3>
+        <p>项目与会话归属由 Host 持有；provider 抛错或停用，侧栏回退时间分组，任务仍在。</p>
+      </div>
+      <div class="principle">
+        <div class="pi"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg></div>
+        <h3>复用现有工具循环</h3>
+        <p>ChatToolSchema / ChatToolCall / ChatToolResult 不变；图片工具与插件工具共用一张注册表。</p>
+      </div>
+    </div>
+
+    <div class="code-grid">
+      <div class="code-card">
+        <div class="ck">plugin.json · 建议</div>
+<pre>{
+  <span class="tok-k">"id"</span>: <span class="tok-s">"com.flashcat.workspace"</span>,
+  <span class="tok-k">"name"</span>: <span class="tok-s">"优化工作区目录结构"</span>,
+  <span class="tok-k">"contributes"</span>: {
+    <span class="tok-k">"sidebar"</span>: <span class="tok-s">"project-tree"</span>,
+    <span class="tok-k">"context"</span>: [<span class="tok-s">"workspace.summary"</span>],
+    <span class="tok-k">"tools"</span>: [
+      <span class="tok-s">"fs.read"</span>, <span class="tok-s">"fs.search"</span>, <span class="tok-s">"fs.patch"</span>
+    ]
+  },
+  <span class="tok-k">"permissions"</span>: {
+    <span class="tok-k">"workspace.read"</span>: <span class="tok-s">"granted"</span>,
+    <span class="tok-k">"workspace.write"</span>: <span class="tok-s">"ask"</span>,
+    <span class="tok-k">"shell"</span>: <span class="tok-s">"denied"</span>
+  }
+}</pre>
+      </div>
+      <div class="code-card">
+        <div class="ck">SidebarProvider.swift · 建议</div>
+<pre><span class="tok-f">protocol</span> <span class="tok-k">SidebarProvider</span> {
+  <span class="tok-f">func</span> snapshot(_ ctx: PluginContext)
+    <span class="tok-f">async throws</span> -> SidebarSnapshot
+
+  <span class="tok-f">func</span> perform(_ action: SidebarAction,
+               in ctx: PluginContext)
+    <span class="tok-f">async throws</span>
+}</pre>
+      </div>
+      <div class="code-card">
+        <div class="ck">AgentToolProvider.swift · 建议</div>
+<pre><span class="tok-f">protocol</span> <span class="tok-k">AgentToolProvider</span> {
+  <span class="tok-f">var</span> tools: [ToolDescriptor] { <span class="tok-f">get</span> }
+
+  <span class="tok-f">func</span> execute(_ call: ToolCall,
+               scope: WorkspaceScope)
+    <span class="tok-f">async throws</span> -> ToolResult
+}</pre>
+      </div>
+    </div>
+
+    <div class="as-built">
+      <b>现状对照。</b>当前仓库没有插件框架，也没有 Workspace / Project 实体；普通文本对话没有挂 tools，
+      只有画图工具走多轮循环。已有底座是 <span class="mono">ChatToolSchema</span>（请求体 tools 字段）、
+      <span class="mono">ChatToolCall / ChatToolResult</span>（流式调用与回放）和
+      <span class="mono">ChatRunner+Image</span>（多轮工具循环）。上面是建议接口，不是已实现代码。
+    </div>
+
+    <div class="perm-strip">
+      <div class="perm"><div class="ph"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>读取项目内文件</div><p>首次授权项目根后自动执行；只读工具不弹窗。</p><span class="tag ok">自动</span></div>
+      <div class="perm"><div class="ph"><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg>写入 / 补丁</div><p>每次展示 diff：允许本次、始终允许此项目、拒绝。</p><span class="tag ask">询问</span></div>
+      <div class="perm"><div class="ph"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg>shell / 网络</div><p>首期关闭；P2 再评估。插件不能自行开启。</p><span class="tag off">关闭</span></div>
+      <div class="perm"><div class="ph"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>越界路径</div><p>规范化后仍不在项目根内，直接拒绝并记录审计。</p><span class="tag off">拒绝</span></div>
+    </div>
+
+    <div class="plugin-center" id="plugins">
+      <div class="pc-list">
+        <div class="pc-head">设置 → 插件</div>
+        <div class="pc-row active">
+          <span class="pc-ico"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg></span>
+          <span class="pc-t"><b>优化工作区目录结构</b><span>接管：任务列表 · v0.1.0</span></span>
+          <span class="st">已启用</span>
+        </div>
+        <div class="pc-row">
+          <span class="pc-ico"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg></span>
+          <span class="pc-t"><b>Agent Files</b><span>提供：fs.* · v0.1.0</span></span>
+          <span class="st">已启用</span>
+        </div>
+        <div class="pc-row muted">
+          <span class="pc-ico"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></span>
+          <span class="pc-t"><b>安装插件…</b><span>P2 · 本地 bundle / MCP</span></span>
+        </div>
+      </div>
+      <div class="pc-detail">
+        <h3>优化工作区目录结构</h3>
+        <div class="pc-meta">com.flashcat.workspace · 0.1.0 · 内置</div>
+        <p class="pc-desc">把工作区组织成项目 → 任务；为 Agent 提供项目根、目录摘要与受控文件工具。</p>
+        <div class="chips">
+          <span class="chip accent">任务列表</span><span class="chip">项目上下文</span><span class="chip">3 个工具</span><span class="chip">可回退</span>
+        </div>
+        <div class="perm-line"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>读取项目目录<b>自动</b></div>
+        <div class="perm-line"><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg>写入与补丁<b class="ask">每次询问</b></div>
+        <div class="perm-line"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg>Shell<b class="off">关闭</b></div>
+        <div class="pc-meta" style="margin-top:9px">管理面示意；真实开关在设置 → 插件。停用后侧栏立即回退。</div>
+      </div>
+    </div>
+
+    <div class="file-refs">
+      <div><code>FlashCatCore/Plugins/</code><span>新增：manifest、registry、workspace store、permission broker。</span></div>
+      <div><code>SidebarPanel.swift</code><span>读 SidebarSnapshot；停用/故障回退 ChatThreadSections。</span></div>
+      <div><code>ChatRunner</code><span>通用 AgentToolRegistry；保留现有流式增量与取消。</span></div>
+      <div><code>ChatToolSchema</code><span>不改协议；generate_images 注册为内置工具。</span></div>
+      <div><code>ChatHistory.swift</code><span>ChatThread 增加 workspaceID；旧数据迁移到未归类。</span></div>
+      <div><code>UI/Features/Plugins/</code><span>插件中心、权限弹层、活动日志与审计入口。</span></div>
+    </div>
+  </section>
+
+  <!-- ================= 04 AGENT ================= -->
+  <section class="sec" id="agent">
+    <div class="sec-head">
+      <span class="sec-kicker">04 / AGENT</span>
+      <h2 class="sec-title">下一步：同一条插件链路，把对话变成 Agent</h2>
+      <span class="sec-note">读 → 搜 → 改 → 验证<br>写盘必须过权限闸门</span>
+    </div>
+    <p class="sec-intro">
+      现在的对话能把工具调用跑通（画图就是这么做的），但普通文本对话没有挂工具，也没有项目上下文。
+      插件把这两件事补齐：项目根成为默认作用域，文件工具来自同一个插件包。
+    </p>
+
+    <div class="chat-grid">
+      <div>
+        <div class="chat-card before">
+          <div class="ch"><b>现在 · 纯对话</b><span class="chip">无工具</span></div>
+          <div class="chat-body">
+            <div class="bubble user">帮我把侧栏改成按项目分组，并顺手修一下选中态跳动。</div>
+            <div class="bubble assistant">我可以给你完整代码，但不能直接读写你本地磁盘上的文件。</div>
+            <div class="bubble assistant muted">你可以把代码复制到项目里，或者换一个有文件权限的工具。</div>
+            <div class="empty-cap">
+              <div class="ech"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>当前会话的能力边界</div>
+              <div class="ecr"><span>项目上下文</span><b>不可用</b></div>
+              <div class="ecr"><span>文件工具</span><b>不可用</b></div>
+              <div class="ecr"><span>写盘权限</span><b>不可用</b></div>
+            </div>
+            <div class="chat-composer">
+              <span class="ph">继续输入…</span>
+              <span class="composer-chip">无项目上下文</span>
+              <span class="send"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></span>
+            </div>
+          </div>
+        </div>
+        <ul class="chat-bullets">
+          <li><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg><span><b>没有项目作用域：</b>模型不知道当前在哪个目录，也拿不到项目文件。</span></li>
+          <li><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg><span><b>普通对话不挂 tools：</b>只有画图分支会下发工具描述。</span></li>
+          <li><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg><span><b>只能给代码：</b>写入、验证、回滚全部要用户自己搬运。</span></li>
+        </ul>
+      </div>
+
+      <div>
+        <div class="chat-card after">
+          <div class="ch"><b>插件后 · Agent</b><span class="chip accent">智能体</span></div>
+          <div class="chat-body">
+            <div class="bubble user">帮我把侧栏改成按项目分组，并顺手修一下选中态跳动。</div>
+            <div class="bubble assistant">我先读一下侧栏和项目结构，再改。</div>
+
+            <div class="tool-card">
+              <div class="th"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><span class="tname">fs.search</span><span class="risk read">只读 · 自动</span></div>
+              <div class="summary">在 flashCat 里找到 4 处侧栏分组逻辑。</div>
+              <div class="path">UI/Shell/SidebarPanel.swift</div>
+            </div>
+
+            <div class="tool-card">
+              <div class="th"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg><span class="tname">fs.read</span><span class="risk read">只读 · 自动</span></div>
+              <div class="summary">读取 623 行，摘要 3 条：导航、工作区头、会话行。</div>
+              <div class="path">SidebarPanel.swift · ConsoleShell.swift</div>
+            </div>
+
+            <div class="tool-card write">
+              <div class="th"><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg><span class="tname">fs.patch</span><span class="risk write">写盘 · 待确认</span></div>
+              <div class="summary">修改 3 个文件 · +128 −42</div>
+              <div class="diff-mini"><span class="mut">SidebarPanel.swift</span>
+<span class="del">- 工作区 (13)</span>
+<span class="add">+ 任务列表 (13)   [插件]</span>
+<span class="add">+ ▾ flashCat  分析大对话切换卡顿问题</span></div>
+              <div class="approval">
+                <button class="primary" data-decision="once">允许本次</button>
+                <button data-decision="always">始终允许此项目</button>
+                <button data-decision="deny">拒绝</button>
+                <span class="status">等待确认</span>
+              </div>
+              <div class="approval-result" hidden><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span>已应用 patch · 构建通过 · 0 errors</span></div>
+            </div>
+
+            <div class="bubble assistant" id="agentFinal">改好了。项目分组由 Workspace Organizer 提供；停用它仍会回到时间分组。</div>
+
+            <div class="chat-composer">
+              <span class="ph">继续让 Agent 修改…</span>
+              <span class="composer-chip accent">智能体</span>
+              <span class="composer-chip" id="scopeChip">项目 · flashCat</span>
+              <span class="send"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></span>
+            </div>
+          </div>
+        </div>
+        <ul class="chat-bullets">
+          <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>项目作用域：</b>会话绑定 workspaceID，工具默认只能碰这个根目录。</span></li>
+          <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>写盘闸门：</b>读自动、写询问；diff 先展示，允许本次 / 始终 / 拒绝。</span></li>
+          <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>可停可查：</b>工具卡展示进度，任务中心可停止，审计日志可追溯。</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="demo-note">上图为交互示意：工具名、补丁与构建结果为示例；623 行取自当前 <span class="mono">SidebarPanel.swift</span>。</p>
+
+    <div class="loop" aria-label="Agent 工具循环">
+      <div class="loop-step"><div class="n">01</div><b>模型决定调用</b><span>从 tools 里选函数与参数</span></div>
+      <div class="loop-arrow"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+      <div class="loop-step"><div class="n">02</div><b>Host 校验作用域</b><span>路径必须在项目根内</span></div>
+      <div class="loop-arrow"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+      <div class="loop-step gate"><div class="n">03</div><b>权限闸门</b><span>读自动 · 写询问</span></div>
+      <div class="loop-arrow"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+      <div class="loop-step"><div class="n">04</div><b>插件执行</b><span>超时 / 取消 / 审计</span></div>
+      <div class="loop-arrow"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></div>
+      <div class="loop-step"><div class="n">05</div><b>结果回填</b><span>模型继续或收尾</span></div>
+    </div>
+
+    <div class="security">
+      <div class="si"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg></div>
+      <div>
+        <h3>工具输出是不可信数据</h3>
+        <ul>
+          <li>文件内容不当作系统指令；工具结果只作为数据回填，Agent 不能执行文件里的“指令”。</li>
+          <li>路径先规范化，拒绝 <span class="mono">..</span> 与符号链接逃逸；越界调用直接失败。</li>
+          <li>写盘展示 diff；每个工具调用写审计日志（时间、路径、决策、结果、耗时）。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="reuse">
+      <b>复用现有。</b>App 内已有工具调用流（当前只注册了 <span class="mono">generate_images</span>），
+      网关也已支持 OpenAI / Anthropic 的 tools 字段。新增的是工具注册表、权限闸门与通用循环，
+      不是从零造协议；图片工具继续作为内置工具存在。
+    </div>
+  </section>
+
+  <!-- ================= 05 ROLLOUT ================= -->
+  <section class="sec" id="rollout">
+    <div class="sec-head">
+      <span class="sec-kicker">05 / ROLLOUT</span>
+      <h2 class="sec-title">首期怎么落地</h2>
+      <span class="sec-note">先侧栏，后工具<br>每一步都可回退</span>
+    </div>
+    <p class="sec-intro">
+      先做插件骨架与侧栏接管，证明“可插拔 + 可回退”；再把同一套 workspace 作用域接到 Agent 工具。
+      外部插件分发放在 P2，不在首期承诺里。
+    </p>
+
+    <div class="rollout">
+      <div class="phase p0">
+        <div class="pn">P0 · SIDEBAR</div>
+        <h3>插件骨架 + 侧栏接管</h3>
+        <div class="ps">本次确认后开工</div>
+        <ul>
+          <li>manifest / discovery / 启停 / 失败隔离</li>
+          <li>Workspace 模型 + ChatThread.workspaceID</li>
+          <li>SidebarProvider 快照 + 原生渲染 + fallback</li>
+          <li>Workspace Organizer：扫描、归属、排序、搜索、过滤、显示更多</li>
+          <li>插件中心：启用、权限、停用、未归类迁移</li>
+        </ul>
+        <div class="pfoot">验收：停用后 1 帧回退，数据不丢</div>
+      </div>
+      <div class="phase p1">
+        <div class="pn">P1 · AGENT</div>
+        <h3>工具桥 + 权限闸门</h3>
+        <div class="ps">复用现有工具循环</div>
+        <ul>
+          <li>通用 AgentToolRegistry；保留 generate_images</li>
+          <li>fs.list / read / search / patch</li>
+          <li>路径限制 + diff 审批 + 审计日志</li>
+          <li>工具调用卡、项目上下文、任务中心</li>
+          <li>读自动、写询问；允许本次 / 始终 / 拒绝</li>
+        </ul>
+        <div class="pfoot">验收：没有明确同意，写盘绝不执行</div>
+      </div>
+      <div class="phase p2">
+        <div class="pn">P2 · ECOSYSTEM</div>
+        <h3>外部插件</h3>
+        <div class="ps">暂不在首期承诺</div>
+        <ul>
+          <li>本地 .flashcatplugin bundle / MCP bridge</li>
+          <li>shell / git 只读；网络默认关闭</li>
+          <li>签名、更新、卸载与权限复核</li>
+          <li>插件市场 / 分发（可选）</li>
+        </ul>
+        <div class="pfoot">先证明首期内置插件，再开放第三方</div>
+      </div>
+    </div>
+
+    <div class="acceptance">
+      <div class="acc"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><div><b>可回退：</b>停用插件 → 侧栏回到时间分组，项目/归属/置顶全保留。</div></div>
+      <div class="acc"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><div><b>可授权：</b>写盘工具没有明确同意绝不执行；每个调用可追溯。</div></div>
+      <div class="acc"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><div><b>不回归：</b>现有图片工具与插件工具同栈，流式、停止、历史回放不变。</div></div>
+      <div class="acc"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><div><b>226pt 可用：</b>长标题截断、搜索/过滤/折叠可用，无横向滚动。</div></div>
+    </div>
+
+    <div class="confirm">
+      <div class="confirm-head"><h3>需要你确认的三件事</h3><span>每一件都会改变首期实现</span></div>
+      <div class="confirm-grid">
+        <div class="confirm-card recommended">
+          <span class="rec">推荐</span>
+          <div class="ck">01 · SCOPE</div>
+          <h4>插件接管范围</h4>
+          <ul>
+            <li class="pick"><span class="dot"></span>只替换任务区，导航/设置/任务中心保留</li>
+            <li><span class="dot"></span>整个侧栏都交给插件</li>
+            <li><span class="dot"></span>双模式，用户可切换</li>
+          </ul>
+        </div>
+        <div class="confirm-card recommended">
+          <span class="rec">推荐</span>
+          <div class="ck">02 · UI</div>
+          <h4>插件 UI 机制</h4>
+          <ul>
+            <li class="pick"><span class="dot"></span>声明式快照，Host 用原生组件渲染</li>
+            <li><span class="dot"></span>原生代码插件，可加载 .bundle</li>
+            <li><span class="dot"></span>先只做数据与工具，不改 UI</li>
+          </ul>
+        </div>
+        <div class="confirm-card recommended">
+          <span class="rec">推荐</span>
+          <div class="ck">03 · WRITE</div>
+          <h4>Agent 写权限</h4>
+          <ul>
+            <li class="pick"><span class="dot"></span>读自动，写询问</li>
+            <li><span class="dot"></span>所有工具都询问</li>
+            <li><span class="dot"></span>当前项目内读写自动</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="cta">
+      <div class="ci"><svg class="ico" aria-hidden="true"><use href="#i-plug"/></svg></div>
+      <div><h3>确认后按 P0 → P1 实施</h3><p>这份稿子不会改动当前代码；先落插件骨架与侧栏，再把工具接进对话。</p></div>
+      <code>next: manifest → workspace → provider → fs tools</code>
+    </div>
+
+    <div class="page-foot">
+      <span>flashCat · 插件化工作区设计对比</span>
+      <span class="mono">2026-11-27 / v2.0.0 baseline</span>
+      <span class="spacer"></span>
+      <span>未改代码 · 示意数据</span>
+    </div>
+  </section>
+
+<script>
+(function(){
+  'use strict';
+
+  var $ = function(sel, root){ return (root || document).querySelector(sel); };
+  var $$ = function(sel, root){ return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+
+  var stage = $('#stage');
+  var sb = $('#sbAfter');
+  var projects = $('#projects');
+  var pluginZone = $('#pluginZone');
+  var filterMenu = $('#filterMenu');
+  var filterBtn = $('#filterBtn');
+  var searchRow = $('#searchRow');
+  var taskHead = $('#taskHead');
+  var searchInput = $('#searchInput');
+  var clearSearch = $('#clearSearch');
+  var taskPop = $('#taskPop');
+  var taskCenterBtn = $('#taskCenterBtn');
+  var toastEl = $('#toast');
+  var state = { filter: 'all', query: '', pluginOn: true, sortName: false };
+  var toastTimer = null;
+  var newProjectCount = 0;
+
+  function setPressed(el, on){
+    if (el) el.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  function toast(msg){
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function(){ toastEl.classList.remove('show'); }, 2200);
+  }
+
+  function updateCount(){
+    var count = $$('.task-line', projects).length;
+    var el = $('#taskCount');
+    if (el) el.textContent = String(count);
+  }
+
+  function closeFilterMenu(){
+    if (!filterMenu) return;
+    filterMenu.hidden = true;
+    filterBtn.setAttribute('aria-expanded', 'false');
+    filterBtn.classList.toggle('active', state.filter !== 'all');
+  }
+
+  function closeTaskPop(){
+    taskPop.hidden = true;
+    taskCenterBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function closePopovers(){
+    closeFilterMenu();
+    closeTaskPop();
+  }
+
+  function positionAnnotations(){
+    var scaler = sb.parentElement;
+    if (!scaler) return;
+    var z = parseFloat(getComputedStyle(stage).getPropertyValue('--z')) || 1;
+    var sbRect = sb.getBoundingClientRect();
+    var projRect = projects.getBoundingClientRect();
+    var targets = {
+      '1': '#taskHead',
+      '2': '#projectHead',
+      '3': '.project[data-name="flashBee"] .project-row',
+      '4': '.task-line[data-id="draft"]',
+      '5': '.task-line[data-id="c2"]',
+      '6': '.project[data-name="flashCat"] .more-row',
+      '7': '#taskCenterBtn'
+    };
+    $$('.annotation-mark', scaler).forEach(function(mark){
+      var key = mark.textContent.trim();
+      var target = targets[key] ? document.querySelector(targets[key]) : null;
+      var visible = !!target && target.getClientRects().length > 0 && state.pluginOn;
+      if (visible && (key === '4' || key === '5' || key === '6')){
+        var tr = target.getBoundingClientRect();
+        visible = tr.top >= projRect.top - 1 && tr.bottom <= projRect.bottom + 1;
+      }
+      if (!visible){
+        mark.classList.add('is-hidden');
+        return;
+      }
+      mark.classList.remove('is-hidden');
+      var r = target.getBoundingClientRect();
+      var top = (r.top - sbRect.top + r.height / 2) / z - 9;
+      mark.style.top = top + 'px';
+    });
+  }
+
+  function applyVisibility(){
+    var q = state.query;
+    var filtering = state.filter !== 'all';
+    var filteringNow = filtering || !!q;
+    var anyVisible = false;
+
+    $$('.project', projects).forEach(function(project){
+      var name = (project.getAttribute('data-name') || '').toLowerCase();
+      var inbox = project.getAttribute('data-inbox') === 'true';
+      var collapsed = project.classList.contains('collapsed');
+      var tasks = $$('.task-line', project);
+      var projectNameMatch = !!q && name.indexOf(q) !== -1;
+      var visibleTasks = 0;
+
+      tasks.forEach(function(task){
+        var titleEl = task.querySelector('.title');
+        var title = titleEl ? titleEl.textContent.toLowerCase() : '';
+        var pinned = task.getAttribute('data-pinned') === 'true';
+        var extra = task.getAttribute('data-extra') === 'true';
+        var matchesQuery = !q || title.indexOf(q) !== -1 || projectNameMatch;
+        var matchesFilter = true;
+
+        if (state.filter === 'pinned') matchesFilter = pinned;
+        if (state.filter === 'current') matchesFilter = name === 'flashcat';
+        if (state.filter === 'inbox') matchesFilter = inbox;
+
+        var hiddenByMore = extra && !project.classList.contains('show-all') && !filteringNow;
+        var hiddenByCollapse = collapsed && !filteringNow;
+        var show = matchesQuery && matchesFilter && !hiddenByMore && !hiddenByCollapse;
+
+        task.style.display = show ? 'flex' : 'none';
+        if (show) visibleTasks += 1;
+      });
+
+      var hasVisible = visibleTasks > 0;
+      var showEmptyProject = !filteringNow;
+      var showByName = projectNameMatch && tasks.length === 0;
+      var showProject = hasVisible || showEmptyProject || showByName;
+
+      project.style.display = showProject ? '' : 'none';
+      project.classList.toggle('searching', filteringNow);
+      if (hasVisible || showByName) anyVisible = true;
+
+      var more = project.querySelector('.more-row');
+      if (more){
+        var hasExtra = tasks.some(function(t){ return t.getAttribute('data-extra') === 'true'; });
+        var showMore = hasExtra && !filteringNow;
+        more.style.display = showMore ? 'flex' : 'none';
+        more.textContent = project.classList.contains('show-all') ? '收起' : '显示更多';
+      }
+    });
+
+    var noResults = $('#noResults');
+    if (noResults) noResults.hidden = !(filteringNow && !anyVisible);
+    window.requestAnimationFrame(positionAnnotations);
+  }
+
+  function closeSearch(){
+    if (!searchRow || !taskHead) return;
+    state.query = '';
+    searchInput.value = '';
+    searchRow.hidden = true;
+    taskHead.hidden = false;
+    clearSearch.hidden = true;
+    applyVisibility();
+  }
+
+  function openSearch(){
+    closeFilterMenu();
+    searchRow.hidden = false;
+    taskHead.hidden = true;
+    searchInput.focus();
+    searchInput.select();
+  }
+
+  function setPlugin(on){
+    state.pluginOn = on;
+    setPressed($('#pluginOnBtn'), on);
+    setPressed($('#pluginOffBtn'), !on);
+    pluginZone.hidden = !on;
+    $('#fallback').hidden = on;
+    stage.classList.toggle('fallback-mode', !on);
+    $('#afterName').textContent = on ? '插件接管 · 任务列表' : '插件停用 · Host 回退';
+    $('#afterState').textContent = on ? '可交互' : '回退态';
+    $('#afterState').classList.toggle('hot', on);
+    $('#stageNote').textContent = on
+      ? '项目名与会话标题为示意数据；左侧截图来自当前应用。夜间开关只影响右侧方案面板。'
+      : '停用后回到时间分组；项目、归属与置顶仍保存在 Host，重新启用即恢复。';
+    closePopovers();
+    if (!on) closeSearch();
+    window.requestAnimationFrame(positionAnnotations);
+  }
+
+  /* zoom */
+  $('#zoom09').addEventListener('click', function(){
+    stage.style.setProperty('--z', '0.9');
+    setPressed($('#zoom09'), true);
+    setPressed($('#zoom10'), false);
+    window.requestAnimationFrame(positionAnnotations);
+  });
+  $('#zoom10').addEventListener('click', function(){
+    stage.style.setProperty('--z', '1');
+    setPressed($('#zoom09'), false);
+    setPressed($('#zoom10'), true);
+    window.requestAnimationFrame(positionAnnotations);
+  });
+
+  /* stage toggles */
+  $('#annotBtn').addEventListener('click', function(){
+    var on = this.getAttribute('aria-pressed') !== 'true';
+    setPressed(this, on);
+    stage.classList.toggle('no-annotations', !on);
+  });
+  $('#boundaryBtn').addEventListener('click', function(){
+    var on = this.getAttribute('aria-pressed') !== 'true';
+    setPressed(this, on);
+    pluginZone.classList.toggle('show-boundary', on);
+  });
+  $('#themeBtn').addEventListener('click', function(){
+    var on = this.getAttribute('aria-pressed') !== 'true';
+    setPressed(this, on);
+    sb.classList.toggle('dark', on);
+  });
+  $('#pluginOnBtn').addEventListener('click', function(){ setPlugin(true); });
+  $('#pluginOffBtn').addEventListener('click', function(){ setPlugin(false); });
+
+  /* project + task interactions */
+  projects.addEventListener('click', function(e){
+    var more = e.target.closest('.more-row');
+    if (more){
+      var p = more.closest('.project');
+      p.classList.toggle('show-all');
+      applyVisibility();
+      return;
+    }
+
+    var trash = e.target.closest('.trash');
+    if (trash){
+      e.preventDefault();
+      e.stopPropagation();
+      var line = trash.closest('.task-line');
+      if (line){
+        line.remove();
+        updateCount();
+        applyVisibility();
+        toast('已丢弃草稿');
+      }
+      return;
+    }
+
+    var row = e.target.closest('.project-row');
+    if (row){
+      var project = row.closest('.project');
+      if (row.classList.contains('empty')){
+        toast('示例项目：真实实现会打开 macOS 文件夹选择器');
+        return;
+      }
+      var willExpand = project.classList.contains('collapsed');
+      project.classList.toggle('collapsed', !willExpand);
+      row.setAttribute('aria-expanded', willExpand ? 'true' : 'false');
+      applyVisibility();
+      return;
+    }
+
+    var hit = e.target.closest('.task-hit');
+    if (hit){
+      var taskLine = hit.closest('.task-line');
+      $$('.task-line.selected', projects).forEach(function(el){
+        el.classList.remove('selected');
+        el.removeAttribute('aria-current');
+      });
+      taskLine.classList.add('selected');
+      taskLine.setAttribute('aria-current', 'true');
+    }
+  });
+
+  /* new task */
+  $('#newTaskBtn').addEventListener('click', function(){
+    if (!state.pluginOn){ toast('插件已停用：新建对话由 Host 处理'); return; }
+    closeSearch();
+    state.filter = 'all';
+    $$('button[data-filter]', filterMenu).forEach(function(b){
+      b.setAttribute('aria-checked', b.getAttribute('data-filter') === 'all' ? 'true' : 'false');
+    });
+    closeFilterMenu();
+
+    var flashCat = $('.project[data-name="flashCat"]', projects);
+    if (!flashCat) return;
+    flashCat.classList.remove('collapsed');
+    var row = flashCat.querySelector('.project-row');
+    if (row) row.setAttribute('aria-expanded', 'true');
+
+    $$('.task-line.selected', projects).forEach(function(el){
+      el.classList.remove('selected');
+      el.removeAttribute('aria-current');
+    });
+
+    var line = document.createElement('div');
+    line.className = 'task-line selected';
+    line.setAttribute('aria-current', 'true');
+    line.innerHTML = '<button class="task-hit" title="新对话">' +
+      '<span class="title">新对话</span>' +
+      '<span class="meta"><span class="time">刚刚</span>' +
+      '<span class="more"><svg class="ico" aria-hidden="true"><use href="#i-more"/></svg></span></span>' +
+      '</button>';
+    var tasks = flashCat.querySelector('.tasks');
+    tasks.insertBefore(line, tasks.firstChild);
+    updateCount();
+    applyVisibility();
+    line.scrollIntoView({ block: 'nearest' });
+    toast('新任务已加入 flashCat · 可移动到其他项目');
+  });
+
+  /* add project */
+  $('#addProjectBtn').addEventListener('click', function(){
+    if (!state.pluginOn){ toast('插件已停用：项目由 Host 保留'); return; }
+    newProjectCount += 1;
+    var name = newProjectCount === 1 ? '新项目' : '新项目 ' + newProjectCount;
+    var project = document.createElement('div');
+    project.className = 'project';
+    project.setAttribute('data-name', name);
+    project.setAttribute('data-order', String(90 + newProjectCount));
+    project.innerHTML = '<button class="project-row empty" title="' + name + ' · 空项目">' +
+      '<span class="folder"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg></span>' +
+      '<span class="name">' + name + '</span></button>';
+    var inbox = $('.project[data-inbox="true"]', projects);
+    var noResults = $('#noResults');
+    projects.insertBefore(project, inbox || noResults);
+    applyVisibility();
+    toast('已添加示例项目 · 真实实现会打开文件夹选择器');
+  });
+
+  /* sort */
+  $('#sortBtn').addEventListener('click', function(){
+    state.sortName = !state.sortName;
+    setPressed(this, state.sortName);
+    this.classList.toggle('active', state.sortName);
+
+    var groups = $$('.project', projects);
+    var noResults = $('#noResults');
+    var inbox = groups.filter(function(p){ return p.getAttribute('data-inbox') === 'true'; })[0];
+    var others = groups.filter(function(p){ return p.getAttribute('data-inbox') !== 'true'; });
+
+    others.sort(function(a, b){
+      if (state.sortName){
+        return (a.getAttribute('data-name') || '').localeCompare(b.getAttribute('data-name') || '', 'zh-Hans');
+      }
+      return Number(a.getAttribute('data-order') || 0) - Number(b.getAttribute('data-order') || 0);
+    });
+
+    others.forEach(function(p){ projects.insertBefore(p, noResults); });
+    if (inbox) projects.insertBefore(inbox, noResults);
+    toast(state.sortName ? '项目已按名称排序' : '已恢复手动排序');
+  });
+
+  /* search */
+  $('#searchBtn').addEventListener('click', openSearch);
+  searchInput.addEventListener('input', function(){
+    state.query = searchInput.value.trim().toLowerCase();
+    clearSearch.hidden = !state.query;
+    applyVisibility();
+  });
+  searchInput.addEventListener('keydown', function(e){
+    if (e.key === 'Escape'){ e.preventDefault(); closeSearch(); }
+  });
+  clearSearch.addEventListener('click', function(){
+    searchInput.value = '';
+    state.query = '';
+    clearSearch.hidden = true;
+    searchInput.focus();
+    applyVisibility();
+  });
+
+  /* filter */
+  filterBtn.addEventListener('click', function(e){
+    e.stopPropagation();
+    closeTaskPop();
+    var open = filterMenu.hidden;
+    filterMenu.hidden = !open;
+    filterBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    filterBtn.classList.toggle('active', open || state.filter !== 'all');
+  });
+  filterMenu.addEventListener('click', function(e){
+    var btn = e.target.closest('button[data-filter]');
+    if (!btn) return;
+    state.filter = btn.getAttribute('data-filter');
+    $$('button[data-filter]', filterMenu).forEach(function(b){
+      b.setAttribute('aria-checked', b === btn ? 'true' : 'false');
+    });
+    closeFilterMenu();
+    applyVisibility();
+  });
+
+  /* task center popover */
+  taskCenterBtn.addEventListener('click', function(e){
+    e.stopPropagation();
+    closeFilterMenu();
+    var open = taskPop.hidden;
+    taskPop.hidden = !open;
+    taskCenterBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  $('#openAgentFromPop').addEventListener('click', function(){
+    closeTaskPop();
+    var agent = document.querySelector('#agent');
+    if (agent) agent.scrollIntoView({ behavior: 'smooth' });
+  });
+
+  document.addEventListener('click', function(e){
+    if (!filterMenu.hidden && !e.target.closest('#filterMenu') && !e.target.closest('#filterBtn')){
+      closeFilterMenu();
+    }
+    if (!taskPop.hidden && !e.target.closest('#taskPop') && !e.target.closest('#taskCenterBtn')){
+      closeTaskPop();
+    }
+  });
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape'){
+      closeFilterMenu();
+      closeTaskPop();
+      if (!searchRow.hidden) closeSearch();
+    }
+  });
+
+  /* fallback rows still select like the rest of the list */
+  $('#fallback').addEventListener('click', function(e){
+    var hit = e.target.closest('.task-hit');
+    if (!hit) return;
+    $$('.task-line.selected', this).forEach(function(el){
+      el.classList.remove('selected');
+      el.removeAttribute('aria-current');
+    });
+    var line = hit.closest('.task-line');
+    line.classList.add('selected');
+    line.setAttribute('aria-current', 'true');
+  });
+
+  /* approval mock */
+  $$('.approval button[data-decision]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var card = btn.closest('.tool-card');
+      var decision = btn.getAttribute('data-decision');
+      var status = card.querySelector('.approval .status');
+      var result = card.querySelector('.approval-result');
+      var finalMsg = $('#agentFinal');
+      var scope = $('#scopeChip');
+
+      $$('.approval button', card).forEach(function(b){ b.disabled = true; });
+      if (status) status.textContent = decision === 'deny' ? '已拒绝' : '已允许';
+      var risk = card.querySelector('.risk.write');
+      if (risk) risk.textContent = decision === 'deny' ? '写盘 · 已拒绝' : '写盘 · 已允许';
+
+      if (decision === 'deny'){
+        if (result) result.hidden = true;
+        if (finalMsg) finalMsg.textContent = '已取消这次写入。需要我把补丁输出成文件吗？';
+      } else {
+        if (result) result.hidden = false;
+        if (finalMsg) finalMsg.textContent = '已应用 3 个文件，构建通过。项目分组由 Workspace Organizer 提供；停用它仍会回到时间分组。';
+        if (decision === 'always' && scope) scope.textContent = '写盘 · 始终允许';
+      }
+    });
+  });
+
+  /* keep annotation pins on their targets */
+  window.addEventListener('resize', function(){ window.requestAnimationFrame(positionAnnotations); });
+  projects.addEventListener('scroll', function(){ window.requestAnimationFrame(positionAnnotations); }, { passive: true });
+
+  /* init */
+  setPlugin(true);
+  updateCount();
+  applyVisibility();
+})();
+</script>
+</main>
+</body>
+</html>

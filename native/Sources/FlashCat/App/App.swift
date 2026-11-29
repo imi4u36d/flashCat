@@ -112,12 +112,13 @@ struct FlashCatApp: App {
             .overlay(MainWindow.bridge())
     }
 
-    private var preferredColorScheme: ColorScheme? {
-        switch theme.mode {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
+    /// 不能在这里返回 `nil`：SwiftUI 对 `preferredColorScheme(nil)` 是「跳过」语义，
+    /// 不会清掉之前写下的 `.dark`，于是「夜间 → 跟随系统」会一直停在夜间配色
+    ///（此时 window.appearance 已经是浅色，只有 SwiftUI 的环境还是深色）。
+    /// 跟随系统时直接给解析后的值；系统外观变化由 `ThemeController.systemIsDark`
+    /// 的发布驱动这里重新求值。
+    private var preferredColorScheme: ColorScheme {
+        theme.isDark ? .dark : .light
     }
 }
 

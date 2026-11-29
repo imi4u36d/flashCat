@@ -127,6 +127,10 @@ final class OrchestrationTests: XCTestCase {
             settings: AppSettings(),
             history: stores.history,
             conversation: stores.conversation,
+            toolbox: ToolboxStore(
+                fileURL: URL(fileURLWithPath: temporaryTasksFile())
+                    .deletingLastPathComponent()
+                    .appendingPathComponent("toolbox-\(UUID().uuidString).json")),
             chatClient: FakeChatStream(),
             imageClient: FakeImageGenerator(),
             videoClient: FakeVideoGenerator())

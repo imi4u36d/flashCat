@@ -63,6 +63,8 @@ package enum Paths {
     package static var pidFile: String { FlashCatPaths.pidFile }
     package static var conversationFile: String { FlashCatPaths.conversationFile }
     package static var historyFile: String { FlashCatPaths.historyFile }
+    package static var workspacesFile: String { FlashCatPaths.workspacesFile }
+    package static var toolboxFile: String { FlashCatPaths.toolboxFile }
 
     /// Every engine, Splash included, keeps weights under the app's own data
     /// root. Splash keeps its historical nested `owner/repo` layout.

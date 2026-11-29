@@ -113,3 +113,75 @@ final class ChatHistoryTests: XCTestCase {
             "  标题  ")
     }
 }
+
+// MARK: - Workspace ownership
+
+extension ChatHistoryTests {
+    func testLegacyHistoryWithoutWorkspaceIDDecodesAsGeneral() throws {
+        let data = """
+            [{"id":"old","title":"旧会话","updatedAt":0,"messages":[{"role":"user","content":"你好"}]}]
+            """.data(using: .utf8)!
+        try data.write(to: URL(fileURLWithPath: historyPath))
+
+        let history = ChatHistory(filePath: historyPath)
+        let thread = try XCTUnwrap(history.load().first)
+        XCTAssertEqual(thread.id, "old")
+        XCTAssertNil(thread.workspaceID)
+        XCTAssertEqual(thread.title, "旧会话")
+    }
+
+    func testWorkspaceIDIsPersistedAndInheritedOnLaterSaves() throws {
+        let history = ChatHistory(filePath: historyPath)
+        history.save(
+            messages: [ChatMessage(role: "user", content: "第一句")],
+            threadID: "t1", workspaceID: "/tmp/flashCat")
+        history.waitForWrites()
+
+        var thread = try XCTUnwrap(ChatHistory(filePath: historyPath).load().first)
+        XCTAssertEqual(thread.workspaceID, "/tmp/flashCat")
+
+        history.save(
+            messages: [
+                ChatMessage(role: "user", content: "第一句"),
+                ChatMessage(role: "assistant", content: "回答"),
+            ],
+            threadID: "t1")
+        history.waitForWrites()
+        thread = try XCTUnwrap(ChatHistory(filePath: historyPath).load().first)
+        XCTAssertEqual(thread.workspaceID, "/tmp/flashCat")
+
+        history.setWorkspace(nil, for: "t1")
+        history.waitForWrites()
+        thread = try XCTUnwrap(ChatHistory(filePath: historyPath).load().first)
+        XCTAssertNil(thread.workspaceID)
+    }
+
+    func testToolProtocolDefaultsToNativeAndRoundTripsText() throws {
+        let legacy = """
+            [{"id":"old","title":"旧工具","updatedAt":0,"messages":[{"role":"assistant","content":"完成","toolCalls":[{"id":"c1","name":"fs.read","arguments":"{}"}],"toolResults":[{"callID":"c1","content":"ok"}]}]}]
+            """.data(using: .utf8)!
+        try legacy.write(to: URL(fileURLWithPath: historyPath))
+        let old = try XCTUnwrap(ChatHistory(filePath: historyPath).load().first)
+        XCTAssertEqual(old.messages.first?.toolProtocol, .native)
+
+        let history = ChatHistory(filePath: historyPath)
+        history.save(
+            messages: [
+                ChatMessage(
+                    role: "assistant", content: "我看一下",
+                    toolCalls: [
+                        ChatToolCall(id: "c2", name: "fs.list", arguments: #"{"path":"."}"#)
+                    ],
+                    toolResults: [ChatToolResult(callID: "c2", content: "README.md")],
+                    toolProtocol: .text)
+            ],
+            threadID: "text")
+        history.waitForWrites()
+
+        let thread = try XCTUnwrap(
+            ChatHistory(filePath: historyPath).load().first { $0.id == "text" })
+        let message = try XCTUnwrap(thread.messages.first)
+        XCTAssertEqual(message.toolProtocol, .text)
+        XCTAssertEqual(message.toolCalls.map(\.name), ["fs.list"])
+    }
+}

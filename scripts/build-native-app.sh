@@ -127,6 +127,18 @@ else
     echo "    (no pack-index.json — the app will fall back to local packs only)"
 fi
 
+echo "==> Embed plugins"
+# 每个子目录都是一个独立插件包（plugin.json + 资源）。App 启动时扫描这里，
+# 用户可以再往 ~/Library/Application Support/flashCat/plugins 放/删插件，
+# 不需要重新编译或修改二进制。
+rm -rf "$APP/Contents/Resources/plugins"
+if [ -d "$ROOT/plugins" ]; then
+    cp -R "$ROOT/plugins" "$APP/Contents/Resources/plugins"
+    echo "     $(ls "$APP/Contents/Resources/plugins" | tr '\n' ' ')"
+else
+    echo "     (no plugins/ — the app starts with no plugins loaded)"
+fi
+
 echo "==> App icon"
 # Single master artwork: Sources/FlashCat/Resources/app-icon.png. The same PNG is
 # embedded for the in-app brand mark and rasterised into AppIcon.icns, so the

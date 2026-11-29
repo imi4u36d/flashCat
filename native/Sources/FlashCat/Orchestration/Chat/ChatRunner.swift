@@ -36,6 +36,7 @@ final class ChatRunner {
     let settings: AppSettings
     let history: ChatHistory
     let conversation: ConversationStore
+    let toolbox: ToolboxStore
     let chatClient: any ChatStreaming
     let imageClient: any ImageGenerating
     let videoClient: any VideoGenerating
@@ -48,6 +49,7 @@ final class ChatRunner {
         settings: AppSettings,
         history: ChatHistory,
         conversation: ConversationStore,
+        toolbox: ToolboxStore,
         chatClient: any ChatStreaming,
         imageClient: any ImageGenerating,
         videoClient: any VideoGenerating
@@ -59,11 +61,13 @@ final class ChatRunner {
         self.settings = settings
         self.history = history
         self.conversation = conversation
+        self.toolbox = toolbox
         self.chatClient = chatClient
         self.imageClient = imageClient
         self.videoClient = videoClient
         // 发布值从启动那一刻起就得是真的：侧栏高亮、草稿键与转录区都读它。
         session.currentThreadID = Self.restoredThreadID()
+        session.currentWorkspaceID = Self.restoredWorkspaceID()
     }
 
     // MARK: - store 转发
@@ -139,6 +143,21 @@ final class ChatRunner {
     /// 侧栏「最近对话」用它高亮当前线程；threadID 本身只用于落盘。
     var currentThreadID: String { threadID }
 
+    /// 当前会话属于哪个工作目录。与 threadID 一起落 UserDefaults：重启后
+    /// 新建的会话仍然落在上一个目录里；nil 是普通对话。
+    var currentWorkspaceID: String? {
+        get { session.currentWorkspaceID }
+        set {
+            guard session.currentWorkspaceID != newValue else { return }
+            session.currentWorkspaceID = newValue
+            if let newValue {
+                UserDefaults.standard.set(newValue, forKey: "chat.workspaceID")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "chat.workspaceID")
+            }
+        }
+    }
+
     /// 后台生成完成但还没被点开的会话：视图在行尾画圆点，不再弹通知。
     var unreadThreadIDs: Set<String> { session.unreadThreadIDs }
 
@@ -150,6 +169,11 @@ final class ChatRunner {
         let fresh = newThreadID()
         defaults.set(fresh, forKey: "chat.threadID")
         return fresh
+    }
+
+    private static func restoredWorkspaceID() -> String? {
+        let value = UserDefaults.standard.string(forKey: "chat.workspaceID") ?? ""
+        return value.isEmpty ? nil : value
     }
 
     /// 正在生成的是哪一段对话——可能是读者已经切走、在后台继续跑的那一段。
@@ -169,6 +193,8 @@ final class ChatRunner {
     /// 每次发送领一个号。取消或重开对话时推进，启动等待中的旧任务回来
     /// 发现代数不同就静默退出，不会在已经取消的回复里继续发请求。
     var sendGeneration = 0
+    /// 正在跑的 Agent 文件工具循环。与图像/视频任务互斥，停止时一起取消。
+    var agentTask: Task<Void, Never>?
     /// 正在跑的图像请求。停止按钮先掐断它，再按对话同一套收尾。
     var imageTask: Task<Void, Never>?
     /// 正在跑的视频请求（可能正在生成几十秒，也可能在封装 MP4）。
@@ -330,6 +356,16 @@ final class ChatRunner {
                 userImagePaths: userImagePaths)
             return
         }
+        // 有工作目录且工具箱启用：这一轮交给 Agent。工具由工具箱提供，
+        // 不取决于引擎是否声明 toolUse；普通对话没有工作目录，仍走普通聊天。
+        if currentWorkspaceID != nil, toolbox.isEnabled {
+            sendWithAgentTools(
+                trimmed,
+                transcriptText: transcriptText,
+                attachmentNames: attachmentNames,
+                userImagePaths: userImagePaths)
+            return
+        }
         // 引擎没就绪也允许发送：先把这句话摆进对话，回复气泡里显示启动状态，
         // 等引擎真的能用之后 `prepareChatSession` 再继续跑这次生成。
         let needsStartup = !canChat
@@ -373,7 +409,8 @@ final class ChatRunner {
         // 先把「问题」这条写进最近对话：这样切走之后它在列表里就有自己的
         // 一行（标着「生成中」），后台跑完再原地覆盖成完整的一问一答。
         // 不给占位的话，一段刚开始的对话在跑完之前根本点不回来。
-        history.save(messages: messages, threadID: threadID)
+        history.save(
+            messages: messages, threadID: threadID, workspaceID: currentWorkspaceID)
         threads = history.load()
         generating = true
         generationStatus = "生成中"
@@ -654,6 +691,9 @@ final class ChatRunner {
         videoTask = nil
         imageToolTask?.cancel()
         imageToolTask = nil
+        agentTask?.cancel()
+        agentTask = nil
+        session.cancelPendingToolApproval()
         generating = false
         generationStatus = "已取消"
         settleStreamingMessage()
@@ -707,11 +747,12 @@ final class ChatRunner {
         background = BackgroundGeneration(threadID: threadID, messages: messages)
     }
 
-    func newConversation() {
+    func newConversation(workspaceID: String? = nil) {
         detachGenerationForThreadSwitch()
         messages.removeAll()
         conversation.clear()
         threadID = Self.newThreadID()
+        currentWorkspaceID = workspaceID
     }
 
     /// 编辑一条用户消息并重发：删掉它以及之后的回答，再用新文本跑一轮。
@@ -734,9 +775,11 @@ final class ChatRunner {
             let index = messages.firstIndex(where: { $0.id == messageID })
         else { return }
         let prefix = Array(messages.prefix(through: index))
-        newConversation()
+        let workspaceID = currentWorkspaceID
+        newConversation(workspaceID: workspaceID)
         messages = prefix
-        history.save(messages: messages, threadID: threadID)
+        history.save(
+            messages: messages, threadID: threadID, workspaceID: workspaceID)
         threads = history.load()
     }
 
@@ -747,10 +790,12 @@ final class ChatRunner {
             background = nil
             messages = running.messages
             threadID = thread.id
+            currentWorkspaceID = thread.workspaceID
             host?.showChat()
             return
         }
         guard thread.id != threadID else {
+            currentWorkspaceID = thread.workspaceID
             // 点的就是当前这段：别用历史里的旧快照把正在流的回答盖掉，
             // 也绝对不能先 detach 到 background（否则前台 messages 不再收到流式分片）。
             host?.showChat()
@@ -774,6 +819,7 @@ final class ChatRunner {
                 imagePaths: $0.imagePaths,
                 toolCalls: $0.toolCalls,
                 toolResults: $0.toolResults,
+                toolProtocol: $0.toolProtocol,
                 videoPath: $0.videoPath,
                 videoNote: $0.videoNote,
                 videoSourcePath: $0.videoSourcePath,
@@ -785,11 +831,22 @@ final class ChatRunner {
                 userImagePaths: $0.userImagePaths)
         }
         threadID = thread.id
+        currentWorkspaceID = thread.workspaceID
         // 打开的这段对话就是「当前对话」：不写回 `conversation.json` 的话，
         // 下次启动会拿 list 里旧的正文配上这里新的 `threadID`，下一轮保存
         // 还会把旧正文写到新 id 名下。
         conversation.save(messages)
         host?.showChat()
+    }
+
+    /// 把一条会话移动到工作目录或普通对话。只改元数据；当前会话同时更新
+    /// `currentWorkspaceID`，下一次新建会话仍落在这个目录。
+    func setWorkspace(_ workspaceID: String?, for threadID: String) {
+        history.setWorkspace(workspaceID, for: threadID)
+        threads = history.load()
+        if self.threadID == threadID {
+            currentWorkspaceID = workspaceID
+        }
     }
 
     /// 删除按钮只负责挂起：确认弹窗在壳层，两个列表用的是同一段文案与同一个落点。

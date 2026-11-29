@@ -205,7 +205,7 @@ struct StreamingMarkdownView: View {
         lastTick = Date()
         pumpTask = Task { @MainActor in
             while !Task.isCancelled, streaming, isActive, shown < target.count {
-                try? await Task.sleep(for: .milliseconds(16))
+                try? await Task.sleep(for: .milliseconds(33))
                 guard !Task.isCancelled else { break }
                 let now = Date()
                 let dt = min(0.05, max(1.0 / 120.0, now.timeIntervalSince(lastTick)))
@@ -298,7 +298,7 @@ struct PacedText: View {
         lastTick = Date()
         pumpTask = Task { @MainActor in
             while !Task.isCancelled, streaming, isActive, shown.count < target.count {
-                try? await Task.sleep(for: .milliseconds(16))
+                try? await Task.sleep(for: .milliseconds(33))
                 guard !Task.isCancelled else { break }
                 let now = Date()
                 let dt = min(0.05, max(1.0 / 120.0, now.timeIntervalSince(lastTick)))
@@ -378,6 +378,12 @@ private struct CodeBlockView: View {
                     .foregroundStyle(DS.text3)
 
                 Spacer(minLength: 0)
+
+                Image(systemName: "arrow.left.and.right")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(DS.text4)
+                    .help(L10n.t("横向滚动查看完整行"))
+                    .accessibilityLabel(L10n.t("横向滚动查看完整行"))
 
                 Button(action: copyCode) {
                     Group {
@@ -519,8 +525,22 @@ private struct CodeLinesView: View {
                     .padding(.vertical, verticalPadding)
                     .textSelectable(allowsSelection)
             }
+            .scrollIndicators(.visible)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // 右缘渐隐：长行不是被「吃掉」，而是还能横向滚。
+        .overlay(alignment: .trailing) {
+            LinearGradient(
+                stops: [
+                    .init(color: (style.chat ? DS.surface : DS.bg).opacity(0), location: 0),
+                    .init(color: (style.chat ? DS.surface : DS.bg).opacity(0.92), location: 1),
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: 18)
+            .allowsHitTesting(false)
+        }
     }
 }
 
@@ -587,45 +607,102 @@ private struct QuoteBlockView: View {
     }
 }
 
+/// 表格列宽：先按每列最宽的单元格量一遍，再交给逐行 `HStack` 排版。
+///
+/// 不能把 `Grid` 直接放进横向 `ScrollView`：滚动容器往下传的是无限宽度，
+/// `Grid` 量行高时按「不折行」算，多行单元格画出来就会溢出到下一行（对话里
+/// 表格文字叠成一团）。先算好每列的确定宽度，单元格自己折行，行高才由文字
+/// 的真实高度决定。
+enum MarkdownTableLayout {
+    /// 单元格最大宽度（含内边距），与之前的 `frame(maxWidth: 320)` 对齐。
+    static let maxColumnWidth: CGFloat = 320
+    /// 空列也留一点宽度，免得列间距把相邻两列挤成一段。
+    static let minColumnWidth: CGFloat = 12
+    /// 资料卡单元格的左右内边距。
+    static let cardHorizontalPadding: CGFloat = 12
+
+    /// 返回的宽度是整格宽度（含 `horizontalPadding`），视图直接拿来当
+    /// 单元格的 `frame(width:)`。
+    static func columnWidths(
+        rows: [[AttributedString]],
+        style: MarkdownStyle,
+        horizontalPadding: CGFloat = 0
+    ) -> [CGFloat] {
+        let columnCount = rows.map(\.count).max() ?? 0
+        guard columnCount > 0 else { return [] }
+        let minWidth = minColumnWidth + horizontalPadding
+        let cap = max(minColumnWidth, maxColumnWidth - horizontalPadding)
+        var widths = Array(repeating: minWidth, count: columnCount)
+        for (rowIndex, row) in rows.enumerated() {
+            for (column, cell) in row.enumerated() where column < columnCount {
+                let natural = naturalWidth(
+                    cell, isHeader: rowIndex == 0, style: style)
+                widths[column] = max(widths[column], min(natural, cap) + horizontalPadding)
+            }
+        }
+        return widths
+    }
+
+    /// 单行文字的宽度。取不到字体时按正文宽度估，宽一点只会让列更松。
+    private static func naturalWidth(
+        _ cell: AttributedString,
+        isHeader: Bool,
+        style: MarkdownStyle
+    ) -> CGFloat {
+        let text = String(cell.characters)
+        guard !text.isEmpty else { return 0 }
+        let weight: NSFont.Weight =
+            isHeader ? (style.bodySize >= 15 ? .semibold : .medium) : .regular
+        let font = DS.Font.proseNS(style.bodySize, weight: weight)
+        let width = (text as NSString).size(withAttributes: [.font: font]).width
+        // 粗体行内片段与等宽代码的实测宽度略大于正文估算，留 2pt 余量。
+        return ceil(width) + 2
+    }
+}
+
 private struct MarkdownTableView: View {
     let rows: [[AttributedString]]
     var allowsSelection: Bool = true
     var style: MarkdownStyle = .standard
 
-    private var columnCount: Int {
-        rows.map(\.count).max() ?? 0
-    }
-
+    /// 列宽只跟文字内容和字号有关，一次求值算一遍，别在每个单元格里重复量。
+    @ViewBuilder
     var body: some View {
-        if !rows.isEmpty, columnCount > 0 {
+        let widths = MarkdownTableLayout.columnWidths(
+            rows: rows,
+            style: style,
+            horizontalPadding: style.chat ? 0 : MarkdownTableLayout.cardHorizontalPadding * 2)
+        if !rows.isEmpty, !widths.isEmpty {
             if style.chat {
-                chatTable
+                chatTable(widths)
             } else {
-                cardTable
+                cardTable(widths)
             }
         }
     }
 
+    private func cell(_ row: [AttributedString], _ column: Int) -> AttributedString {
+        column < row.count ? row[column] : AttributedString()
+    }
+
     /// 对话正文：没有卡片底与描边，只有行间一条发丝线（Splash 的表格）。
-    private var chatTable: some View {
+    private func chatTable(_ widths: [CGFloat]) -> some View {
         ScrollView(.horizontal, showsIndicators: true) {
-            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
                     if rowIndex > 0 {
                         Rectangle()
                             .fill(DS.line)
                             .frame(height: 1)
-                            .gridCellUnsizedAxes([.horizontal])
                     }
-                    GridRow {
-                        ForEach(0..<columnCount, id: \.self) { col in
-                            let cell = col < row.count ? row[col] : AttributedString()
-                            Text(cell)
+                    HStack(alignment: .top, spacing: 20) {
+                        ForEach(0..<widths.count, id: \.self) { column in
+                            Text(cell(row, column))
                                 .lineSpacing(style.lineSpacing)
                                 .textSelectable(allowsSelection)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.vertical, rowIndex == 0 ? 0 : 8)
-                                .frame(maxWidth: 320, alignment: .leading)
+                                .frame(width: widths[column], alignment: .leading)
                         }
                     }
                 }
@@ -635,26 +712,24 @@ private struct MarkdownTableView: View {
     }
 
     /// 资料卡：保留原来的实色表头与圆角卡片，读者在模型详情里已经熟悉。
-    private var cardTable: some View {
+    private func cardTable(_ widths: [CGFloat]) -> some View {
         ScrollView(.horizontal, showsIndicators: true) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
                     if rowIndex > 0 {
                         Rectangle()
                             .fill(DS.line)
                             .frame(height: 1)
-                            .gridCellUnsizedAxes([.horizontal])
                     }
-                    GridRow {
-                        ForEach(0..<columnCount, id: \.self) { col in
-                            let cell = col < row.count ? row[col] : AttributedString()
-                            Text(cell)
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(0..<widths.count, id: \.self) { column in
+                            Text(cell(row, column))
                                 .lineSpacing(3)
                                 .textSelectable(allowsSelection)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, 12)
+                                .padding(.horizontal, MarkdownTableLayout.cardHorizontalPadding)
                                 .padding(.vertical, 7)
-                                .frame(maxWidth: 320, alignment: .leading)
+                                .frame(width: widths[column], alignment: .leading)
                         }
                     }
                     .background(

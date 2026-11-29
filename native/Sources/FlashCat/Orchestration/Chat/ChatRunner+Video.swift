@@ -70,7 +70,8 @@ extension ChatRunner {
             videoProgress: "正在准备视频模型")
         messages.append(placeholder)
         streamMessageID = placeholder.id.uuidString
-        history.save(messages: messages, threadID: threadID)
+        history.save(
+            messages: messages, threadID: threadID, workspaceID: currentWorkspaceID)
         threads = history.load()
         generating = true
         generationStatus = "正在准备视频模型"

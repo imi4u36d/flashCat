@@ -202,6 +202,7 @@ final class EngineCoordinator {
             host.history.save(
                 messages: host.messages,
                 threadID: host.currentThreadID,
+                workspaceID: host.currentWorkspaceID,
                 updatedAt: host.messages.last?.createdAt ?? Date())
             host.threads = host.history.load()
         }

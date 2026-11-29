@@ -7,6 +7,15 @@ import FlashCatCore
 import FlashCatKit
 import SwiftUI
 
+// MARK: - Project tree helpers
+
+/// 任务行「移动到项目」菜单的目标。nil 的普通对话项由行内单独提供，
+/// 这样工作目录列表与移动目标可以共用同一个 Workspace 集合。
+struct SidebarMoveTarget: Identifiable {
+    let id: String
+    let name: String
+}
+
 // MARK: - Native Sidebar
 
 /// 原生 macOS 侧栏：上层固定（导航 / 工作区标题 / 搜索），中间是会话列表，
@@ -19,15 +28,18 @@ import SwiftUI
 /// - 新对话与搜索并排收在工作区标题右侧，保持为两颗 22pt 图标按钮。
 struct ConsoleNavigationPanel: View {
     @ObservedObject var state: AppState
-    let chat: ChatStore
+    @ObservedObject var chat: ChatStore
+    @ObservedObject var plugins: WorkspaceCoordinator
 
     @State private var query = ""
     @State private var showsSearch = false
+    @State private var filter: SidebarFilter = .all
     @State private var today = Date()
     @State private var sections: [ChatThreadSections.Section]?
     @State private var threadCount = 0
     @State private var isGenerating = false
     @FocusState private var searchFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shownSections: [ChatThreadSections.Section] {
         if let sections { return sections }
@@ -35,20 +47,44 @@ struct ConsoleNavigationPanel: View {
         return ChatThreadSections.sections(matched, now: today)
     }
 
+    private var pluginSnapshot: SidebarSnapshot? {
+        guard plugins.isEnabled else { return nil }
+        return plugins.snapshot(threads: chat.threads, search: query, filter: filter)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    threadRows
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        threadRows
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 12)
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 12)
+                // 原生 ScrollView 默认给内容留了一圈边距；侧栏的
+                // 18pt 左缘、8pt 行底都由行内 padding 决定，这里必须归零。
+                .contentMargins(.all, 0, for: .scrollContent)
+                .onChange(of: state.currentThreadID) { _, id in
+                    guard !id.isEmpty else { return }
+                    // 等项目展开动画把行放出来，再把它滚进视口。
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        withAnimation(reduceMotion ? nil : DS.Motion.smooth) {
+                            proxy.scrollTo(id, anchor: .center)
+                        }
+                    }
+                }
             }
-            // 原生 ScrollView 默认给内容留了一圈边距；侧栏的
-            // 18pt 左缘、8pt 行底都由行内 padding 决定，这里必须归零。
-            .contentMargins(.all, 0, for: .scrollContent)
             footer
+        }
+        .onAppear {
+            // 启动时当前会话可能已经属于某个工作目录；让项目高亮与它对齐。
+            plugins.activate(state.currentWorkspaceID)
+        }
+        .onChange(of: state.currentWorkspaceID) { _, workspaceID in
+            // 从对话页的历史浮层等入口打开会话时，侧栏也要跟着换项目高亮。
+            plugins.activate(workspaceID)
         }
         .onReceive(chat.$threads) { threads in
             threadCount = threads.count
@@ -71,7 +107,29 @@ struct ConsoleNavigationPanel: View {
 
     @ViewBuilder
     private var threadRows: some View {
-        if threadCount == 0 {
+        if let snapshot = pluginSnapshot {
+            ProjectSidebarTree(
+                snapshot: snapshot,
+                state: state,
+                chat: chat,
+                plugins: plugins,
+                today: today,
+                onNewTask: { workspaceID in
+                    newTask(in: workspaceID)
+                },
+                onOpenWorkspace: {
+                    openWorkingDirectory()
+                },
+                onRemoveWorkspace: { project in
+                    plugins.removeProject(project.id)
+                    state.toast(L10n.t("已从侧栏移除；任务保留在普通对话里，重新打开目录即可恢复。"))
+                },
+                onClearFilters: {
+                    query = ""
+                    filter = .all
+                    refreshSections()
+                })
+        } else if threadCount == 0 {
             emptyState
         } else if shownSections.isEmpty {
             noResults
@@ -91,6 +149,7 @@ struct ConsoleNavigationPanel: View {
                         onDelete: { state.requestThreadDelete(thread) }
                     )
                     .padding(.top, 1)
+                    .id(thread.id)
                 }
             }
         }
@@ -106,8 +165,19 @@ struct ConsoleNavigationPanel: View {
                 .frame(height: 1)
                 .padding(.horizontal, 10)
                 .padding(.top, 12)
-            workspaceBar
-                .padding(.top, 8)
+            Group {
+                if showsSearch {
+                    searchBar
+                } else if plugins.isEnabled {
+                    pluginTaskHeader
+                } else {
+                    workspaceHeader
+                }
+            }
+            .padding(.top, 8)
+            if plugins.isEnabled {
+                projectHeader
+            }
         }
         .padding(.top, 8)
     }
@@ -126,13 +196,85 @@ struct ConsoleNavigationPanel: View {
         .padding(.horizontal, 8)
     }
 
-    @ViewBuilder
-    private var workspaceBar: some View {
-        if showsSearch {
-            searchBar
-        } else {
-            workspaceHeader
+    private var pluginTaskHeader: some View {
+        HStack(spacing: 2) {
+            Text(L10n.t("任务列表"))
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(DS.text3)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            SidebarHeaderButton(
+                systemName: "magnifyingglass",
+                help: "\(L10n.t("搜索对话"))  ⌘F"
+            ) {
+                toggleSearch()
+            }
+            pluginFilterMenu
         }
+        .padding(.leading, 18)
+        .padding(.trailing, 16)
+        .frame(height: 28)
+    }
+
+    private var projectHeader: some View {
+        HStack(spacing: 2) {
+            Text(L10n.t("项目"))
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(DS.text3)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            SidebarHeaderButton(
+                systemName: "arrow.up.arrow.down",
+                help: plugins.sortByName
+                    ? "\(L10n.t("按名称排序")) · \(L10n.t("点按改为最近活动"))"
+                    : "\(L10n.t("按最近活动排序")) · \(L10n.t("点按改为名称"))",
+                tint: plugins.sortByName ? DS.accent : nil
+            ) {
+                plugins.toggleSort()
+            }
+            SidebarHeaderButton(
+                systemName: "plus",
+                help: L10n.t("打开工作目录…")
+            ) {
+                openWorkingDirectory()
+            }
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 16)
+        .frame(height: 24)
+        .padding(.top, 2)
+    }
+
+    private var pluginFilterMenu: some View {
+        Menu {
+            ForEach(SidebarFilter.allCases) { item in
+                Button {
+                    filter = item
+                } label: {
+                    if filter == item {
+                        Label(L10n.t(item.title), systemImage: "checkmark")
+                    } else {
+                        Text(L10n.t(item.title))
+                    }
+                }
+                .disabled(item == .current && plugins.activeWorkspaceID == nil)
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(filter == .all ? DS.text2 : DS.accent)
+                .frame(width: 22, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(filter == .all ? Color.clear : DS.accentSoft)
+                )
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .help(L10n.t("筛选任务"))
+        .accessibilityLabel(Text(L10n.t("筛选任务")))
     }
 
     private var workspaceHeader: some View {
@@ -331,6 +473,32 @@ struct ConsoleNavigationPanel: View {
         state.section = .chat
     }
 
+    /// 插件侧栏的新任务：明确落在某个工作目录，或 APP 的普通对话根。
+    private func newTask(in workspaceID: String?) {
+        plugins.activate(workspaceID)
+        state.newConversation(workspaceID: workspaceID)
+        state.section = .chat
+    }
+
+    /// 选一个文件夹作为工作目录；目录本身就是项目，然后直接新建任务。
+    private func openWorkingDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = L10n.t("打开")
+        panel.message = L10n.t("选择一个工作目录；它本身就是项目，不会扫描子目录。")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let path = url.standardizedFileURL.path
+        guard plugins.addWorkingDirectory(atPath: path) else {
+            state.toast(L10n.t("无法打开这个文件夹"))
+            return
+        }
+        state.newConversation(workspaceID: path)
+        state.section = .chat
+        state.toast(L10n.t("已打开工作目录"))
+    }
+
     private func toggleSearch() {
         if showsSearch {
             hideSearch()
@@ -419,13 +587,18 @@ private struct SidebarNavRow<Accessory: View>: View {
 
 /// 会话行：标题 + 行尾时间槽。悬停时时间淡出、同一位置淡入「…」，
 /// 宽度不变、不跳行；菜单与右键菜单共用同一组动作。
-private struct SidebarThreadRow: View {
+struct SidebarThreadRow: View {
     let thread: ChatThread
     let active: Bool
     let generating: Bool
     /// 后台生成完成、还没点开：时间让位给一颗强调色圆点。
     let unread: Bool
     let timeText: String
+    var extraLeading: CGFloat = 0
+    var rowHeight: CGFloat = 30
+    var showsPin = false
+    var moveTargets: [SidebarMoveTarget] = []
+    var onMove: ((String?) -> Void)? = nil
     let onOpen: () -> Void
     let onPin: () -> Void
     let onRename: () -> Void
@@ -443,6 +616,13 @@ private struct SidebarThreadRow: View {
         ZStack(alignment: .trailing) {
             Button(action: onOpen) {
                 HStack(spacing: 6) {
+                    if showsPin, thread.pinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(DS.accent)
+                            .frame(width: 10)
+                            .accessibilityHidden(true)
+                    }
                     Text(thread.title.isEmpty ? L10n.t("新对话") : thread.title)
                         .font(.system(size: 13, weight: active ? .medium : .regular))
                         .foregroundStyle(DS.text)
@@ -453,9 +633,9 @@ private struct SidebarThreadRow: View {
 
                     meta
                 }
-                .padding(.leading, 10)
+                .padding(.leading, 10 + extraLeading)
                 .padding(.trailing, 8)
-                .frame(height: 30)
+                .frame(height: rowHeight)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -531,6 +711,16 @@ private struct SidebarThreadRow: View {
         }
         Button(L10n.t("重命名对话")) {
             onRename()
+        }
+        if let onMove, !moveTargets.isEmpty {
+            Divider()
+            Menu(L10n.t("移动到项目")) {
+                Button(L10n.t("普通对话")) { onMove(nil) }
+                Divider()
+                ForEach(moveTargets) { target in
+                    Button(target.name) { onMove(target.id) }
+                }
+            }
         }
         Divider()
         Button(L10n.t("删除对话"), role: .destructive) {

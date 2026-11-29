@@ -10,12 +10,31 @@ import SwiftUI
 /// 控制台根视图：原生 `NavigationSplitView` 边栏 + 七个原生页面。
 struct ConsoleView: View {
     @ObservedObject var state: AppState
+    /// 插件自己的状态：启用、工作目录列表、当前项目。壳层持有它，
+    /// 侧栏和设置页分别观察；不塞进 AppState，避免装配根继续膨胀。
+    /// 启用状态与侧栏标题来自 `state.pluginHost` 启动时扫描到的插件包。
+    @StateObject private var plugins: WorkspaceCoordinator
+
+    init(state: AppState) {
+        _state = ObservedObject(wrappedValue: state)
+        _plugins = StateObject(wrappedValue: WorkspaceCoordinator(host: state.pluginHost))
+    }
 
     @State private var showHub = false
     /// 重命名弹窗里的输入。线程本身挂在 `pendingThreadRename` 上，壳层只负责
     /// 把输入框和落点接起来。
     @State private var renameText = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Agent 写盘审批：挂在壳层而不是对话页，切到别的页面也能看到并处理，
+    /// 不会让后台工具循环一直等一个已经不在屏幕上的 sheet。
+    private var toolApprovalShown: Binding<ToolApprovalRequest?> {
+        Binding(
+            get: { state.chatSession.pendingToolApproval },
+            set: { value in
+                if value == nil { state.chatSession.resolveToolApproval(false) }
+            })
+    }
 
     private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
         Binding(
@@ -28,7 +47,7 @@ struct ConsoleView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: sidebarVisibility) {
-            ConsoleNavigationPanel(state: state, chat: state.chat)
+            ConsoleNavigationPanel(state: state, chat: state.chat, plugins: plugins)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 224, max: 280)
         } detail: {
             // 尺寸在布局这一拍就拿到，页面按它决定宽 / 窄版式。以前每页自己
@@ -44,7 +63,7 @@ struct ConsoleView: View {
                     .frame(height: 1)
                     .accessibilityHidden(true)
             }
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(DS.pageFill)
         }
         .overlay {
             if isShowingOnboarding {
@@ -62,6 +81,11 @@ struct ConsoleView: View {
         .sheet(isPresented: downloadsShown) { DownloadCenterSheet(state: state) }
         .sheet(isPresented: $showHub) {
             HubSheet(state: state, hub: state.hub, engine: state.libraryEngine)
+        }
+        .sheet(item: toolApprovalShown) { request in
+            ToolApprovalSheet(request: request) { approved in
+                state.chatSession.resolveToolApproval(approved)
+            }
         }
         .alert("切换模型？", isPresented: modelSwitchShown) {
             Button("取消", role: .cancel) { state.cancelModelSwitchRequest() }
@@ -130,7 +154,7 @@ struct ConsoleView: View {
                 pageSize: pageSize)
         case .engines: EnginesPage(state: state, installs: state.installs, pageSize: pageSize)
         case .logs: LogsPage(state: state, logFeed: state.logFeed, pageSize: pageSize)
-        case .settings: SettingsPage(state: state, pageSize: pageSize)
+        case .settings: SettingsPage(state: state, pageSize: pageSize, plugins: plugins)
         case .lab: LabPage(state: state, pageSize: pageSize)
         }
     }

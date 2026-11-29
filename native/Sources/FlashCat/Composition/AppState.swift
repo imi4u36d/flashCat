@@ -151,6 +151,10 @@ final class AppState: ObservableObject {
     }
     /// 高频对话状态独立成 store；这里保留同名转发，内部逻辑不用改。
     let chat = ChatStore()
+    /// 启动扫描的插件目录。插件只提供声明式清单；删掉整个目录 App 照常运行。
+    let pluginHost: PluginHost
+    /// 工具箱由对话运行时与设置详情页共享；工具种子来自插件清单。
+    let toolbox: ToolboxStore
     /// 每个会话的草稿。刻意不桥回 AppState：草稿逐字发布，桥回去会让整个
     /// 壳层跟着重绘；只有对话页直接订阅它。
     let chatDrafts = ChatDraftStore()
@@ -167,6 +171,8 @@ final class AppState: ObservableObject {
 
     /// 侧栏「最近对话」用它高亮当前线程；threadID 本身只用于落盘。
     var currentThreadID: String { runner.currentThreadID }
+    /// 当前会话所属工作目录；nil = 普通对话。插件侧栏与启动补录都读它。
+    var currentWorkspaceID: String? { runner.currentWorkspaceID }
     /// 后台生成完成、尚未点开的会话。
     var unreadThreadIDs: Set<String> { runner.unreadThreadIDs }
 
@@ -290,6 +296,17 @@ final class AppState: ObservableObject {
     var defaultSelection: (engine: EngineID, model: String)? { service.defaultSelection }
 
     init() {
+        // 插件先于其它装配对象扫描：工具箱的种子、插件中心与侧栏能力都读它。
+        // 扫描失败只会变成设置页里的 issue，不会抛到这里。
+        let pluginHost = PluginHost()
+        self.pluginHost = pluginHost
+        self.toolbox = ToolboxStore(
+            seeds: pluginHost.toolSeeds,
+            seedVersion: pluginHost.toolSeedVersion,
+            isAvailable: pluginHost.hasAgentToolPackages,
+            isEnabledProvider: { [weak pluginHost] in
+                pluginHost?.hasActiveAgentTools ?? false
+            })
         // 历史/对话写盘失败走这一条回调。用静态入口而不是捕获 `self`：`history`
         // 是 `let`，构造它的那一刻转义闭包还不允许碰 `self`；而回调真正触发的
         // 时候（用户翻历史、写线程列表）单例早已就绪。
@@ -316,8 +333,8 @@ final class AppState: ObservableObject {
         runner = ChatRunner(
             chat: chat, session: chatSession, drafts: chatDrafts,
             engineSession: engineSession, settings: settings,
-            history: history, conversation: conversation, chatClient: chatClient,
-            imageClient: imageClient, videoClient: videoClient)
+            history: history, conversation: conversation, toolbox: toolbox,
+            chatClient: chatClient, imageClient: imageClient, videoClient: videoClient)
         // 三条编排都走协议（`ChatHost` / `ModelHost` / `DownloadHost`），
         // 见文件末尾的 host 赋值；下载完成事件仍走独立回调。
         downloads.onEvent = { [weak self] event in self?.modelOps.handle(event) }
@@ -346,6 +363,14 @@ final class AppState: ObservableObject {
         // `EngineInstallCenter`（那会让 view 与 AppState 互相强引用）。
         installs.onInstalled = { [weak self] id in self?.adoptEngine(id) }
         installs.onInstallFailed = { [weak self] id in self?.engineInstallFailed(id) }
+        // 重新扫描插件后把工具种子同步给工具箱：插件升级、安装、卸载都走这里。
+        pluginHost.onReload = { [weak pluginHost, weak toolbox] in
+            guard let pluginHost, let toolbox else { return }
+            toolbox.applyPluginState(
+                seeds: pluginHost.toolSeeds,
+                seedVersion: pluginHost.toolSeedVersion,
+                isAvailable: pluginHost.hasAgentToolPackages)
+        }
     }
 
     // MARK: derived
@@ -738,7 +763,7 @@ final class AppState: ObservableObject {
     static func estimateTokens(_ text: String) -> Int { ChatRunner.estimateTokens(text) }
     func cancelGeneration() { runner.cancelGeneration() }
     func regenerate() { runner.regenerate() }
-    func newConversation() { runner.newConversation() }
+    func newConversation(workspaceID: String? = nil) { runner.newConversation(workspaceID: workspaceID) }
     func editAndResend(messageID: UUID, text: String) {
         runner.editAndResend(messageID: messageID, text: text)
     }

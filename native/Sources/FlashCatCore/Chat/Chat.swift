@@ -4,6 +4,19 @@
 import FlashCatKit
 import Foundation
 
+/// 文本工具协议的固定线格式。Agent 解析模型输出、回放历史时共用这一份，
+/// 避免「执行时一种格式、下次追问回放另一种格式」。
+package enum ToolCallTextFormat {
+    package static func callBlock(_ call: ChatToolCall) -> String {
+        let arguments = call.arguments.isEmpty ? "{}" : call.arguments
+        return "```tool\n{\"name\":\"\(call.name)\",\"arguments\":\(arguments)}\n```"
+    }
+
+    package static func resultMessage(call: ChatToolCall, result: ChatToolResult) -> String {
+        "工具 \(call.name) 的结果（\(result.callID)）：\n\(result.content)"
+    }
+}
+
 /// 模型发起的一次工具调用。流式协议里 `arguments` 是逐段拼接的 JSON 文本，
 /// 拼完才能解析：mlx-serve 一次发完整串，别的兼容层可能拆成几片。
 package struct ChatToolCall: Equatable, Codable {
@@ -62,6 +75,14 @@ package struct ChatTurn {
     }
 }
 
+/// Agent 工具调用走哪条传输。`native` 是 OpenAI 的 `tool_calls`；`text` 是
+/// 给不支持原生工具的引擎用的文本协议，由 Agent 解析后执行。协议随消息落盘，
+/// 重启后回放上下文时不会把文本调用错误地当成原生调用发给引擎。
+package enum ChatToolProtocol: String, Codable, Sendable {
+    case native
+    case text
+}
+
 package struct ChatUsage: Equatable {
     package var promptTokens: Int = 0
     package var completionTokens: Int = 0
@@ -88,6 +109,32 @@ package struct ChatUsage: Equatable {
         self.reasoningTokens = reasoningTokens
         self.finishReason = finishReason
         self.timings = timings
+    }
+}
+
+/// 助手消息的「过程」时间线：一段思考跟着它要求的那批工具调用，按发生顺序
+/// 排列。调用本身仍存在 `ChatMessage.toolCalls`，这里只记顺序与归属，避免
+/// 同一份调用在消息和历史里各存一份。
+package struct ChatActivityStep: Codable, Equatable, Sendable {
+    package enum Kind: String, Codable, Sendable {
+        case reasoning
+        case toolCalls
+    }
+
+    package var kind: Kind
+    package var reasoning: String?
+    package var callIDs: [String]
+
+    package init(reasoning: String) {
+        self.kind = .reasoning
+        self.reasoning = reasoning
+        self.callIDs = []
+    }
+
+    package init(callIDs: [String]) {
+        self.kind = .toolCalls
+        self.reasoning = nil
+        self.callIDs = callIDs
     }
 }
 
@@ -131,8 +178,14 @@ package struct ChatMessage: Identifiable, Equatable {
     /// 这一轮里模型发起过的工具调用与执行结果：回放上下文、落盘都要用。
     package var toolCalls: [ChatToolCall] = []
     package var toolResults: [ChatToolResult] = []
+    /// 这些工具调用来自原生 `tool_calls` 还是 Agent 的文本协议。旧历史没有
+    /// 这个字段，按原生处理（旧版本只有原生工具调用）。
+    package var toolProtocol: ChatToolProtocol = .native
     /// 工具执行阶段（「正在画第 2/3 张 · 去噪 8/20」），只在流式期间有值。
     package var toolStage: String?
+    /// 这一轮的思考与工具调用顺序。新消息由 Agent 循环逐轮写入；旧历史没有
+    /// 这个字段，界面把聚合的 reasoning / toolCalls 当成两步来渲染。
+    package var activity: [ChatActivityStep] = []
 
     /// 视频生成的结果：MP4 落盘路径。和图像一样正文为空，气泡直接播放。
     package var videoPath: String?
@@ -181,7 +234,9 @@ package struct ChatMessage: Identifiable, Equatable {
         imagePaths: [String] = [],
         toolCalls: [ChatToolCall] = [],
         toolResults: [ChatToolResult] = [],
+        toolProtocol: ChatToolProtocol = .native,
         toolStage: String? = nil,
+        activity: [ChatActivityStep] = [],
         videoPath: String? = nil,
         videoNote: String? = nil,
         videoSourcePath: String? = nil,
@@ -214,7 +269,9 @@ package struct ChatMessage: Identifiable, Equatable {
         self.imagePaths = imagePaths
         self.toolCalls = toolCalls
         self.toolResults = toolResults
+        self.toolProtocol = toolProtocol
         self.toolStage = toolStage
+        self.activity = activity
         self.videoPath = videoPath
         self.videoNote = videoNote
         self.videoSourcePath = videoSourcePath
@@ -234,7 +291,7 @@ package struct ChatMessage: Identifiable, Equatable {
 
     package var rateText: String? {
         if let tokensPerSecond, tokensPerSecond > 0 {
-            return String(format: "%.1f tok/s", tokensPerSecond)
+            return String(format: "%.0f tok/s", tokensPerSecond)
         }
         return nil
     }
@@ -361,6 +418,9 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
         var trailing = Data()
         var text = ""
         var raw = ""
+        /// 本次请求的思考流全文。上层按轮把思考和随后那批工具调用记进
+        /// 时间线；回调是异步投递的，不能靠它读「这一轮说了什么」。
+        var reasoningText = ""
         /// 本次流里出现过思考内容。思考被 max_tokens 掐断时正文为空，
         /// 这不应算失败——思考块还得留在对话里给人看。
         var reasoned = false
@@ -480,6 +540,7 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
                     ?? ""
                 if !reasoningPiece.isEmpty {
                     reasoned = true
+                    reasoningText += reasoningPiece
                     pendingReasoning += reasoningPiece
                 }
                 // OpenAI 的 tool_calls 是数组，每片可能只带 index + 参数片段；
@@ -585,6 +646,7 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
     private var current: Request?
     private var storedUsage = ChatUsage()
     private var storedToolCalls: [ChatToolCall] = []
+    private var storedReasoning = ""
 
     /// 本次流结束后引擎报告的 usage。`onUsage` 走的是主线程任务，收尾判断
     /// 可能先于它执行；直接读这份终值，消息下方那个总平均就不会退化成估算。
@@ -600,6 +662,14 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
         lock.lock()
         defer { lock.unlock() }
         return storedToolCalls
+    }
+
+    /// 本次请求的思考流全文。按轮记时间线时用它；`onReasoning` 是异步回调，
+    /// 不能拿消息上累计的文本当「这一轮」的边界。
+    package var lastReasoning: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedReasoning
     }
 
     /// 是否有请求还没收尾。取消之后、didComplete 送达之前仍是 true。
@@ -639,6 +709,7 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
         lock.lock()
         storedUsage = stream.usage
         storedToolCalls = stream.toolCalls.filter { !$0.name.isEmpty }
+        storedReasoning = stream.reasoningText
         if current === stream { current = nil }
         lock.unlock()
     }

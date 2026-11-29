@@ -1,0 +1,223 @@
+{
+  "schemaVersion": 1,
+  "id": "com.flashcat.toolbox",
+  "name": "工具箱",
+  "version": "0.1.0",
+  "summary": "文件与文件夹工具，可在对话中创建和修改。",
+  "icon": "wrench.and.screwdriver",
+  "detail": "toolbox",
+  "capabilities": ["agentTools", "toolManagement"],
+  "permissions": [
+    {
+      "id": "workspace.read",
+      "title": "读取",
+      "detail": "在当前工作目录内读取。",
+      "mode": "automatic"
+    },
+    {
+      "id": "workspace.write",
+      "title": "写入与移动",
+      "detail": "执行前展示路径与计划。",
+      "mode": "ask"
+    },
+    {
+      "id": "workspace.delete",
+      "title": "删除",
+      "detail": "执行前展示影响清单。",
+      "mode": "ask"
+    },
+    {
+      "id": "shell",
+      "title": "Shell",
+      "detail": "关闭。",
+      "mode": "denied"
+    }
+  ],
+  "tools": [
+    {
+      "id": "fs.list",
+      "title": "列出目录",
+      "summary": "列出工作目录内的一层文件与子目录。",
+      "parameters": [
+        { "name": "path", "detail": "相对路径", "defaultValue": "." }
+      ],
+      "steps": [
+        {
+          "operation": "fs.list",
+          "arguments": { "path": "{{path}}" },
+          "output": "entries"
+        }
+      ]
+    },
+    {
+      "id": "fs.read",
+      "title": "读取文件",
+      "summary": "读取工作目录内的 UTF-8 文本文件。",
+      "parameters": [
+        { "name": "path", "detail": "相对路径", "required": true }
+      ],
+      "steps": [
+        {
+          "operation": "fs.read",
+          "arguments": { "path": "{{path}}" },
+          "output": "content"
+        }
+      ]
+    },
+    {
+      "id": "fs.search",
+      "title": "搜索内容",
+      "summary": "递归搜索文本，返回文件、行号与命中行。",
+      "parameters": [
+        { "name": "query", "detail": "搜索词", "required": true },
+        { "name": "path", "detail": "搜索起点", "defaultValue": "." }
+      ],
+      "steps": [
+        {
+          "operation": "fs.search",
+          "arguments": { "query": "{{query}}", "path": "{{path}}" },
+          "output": "hits"
+        }
+      ]
+    },
+    {
+      "id": "fs.write",
+      "title": "写入文件",
+      "summary": "覆盖或新建文本文件。执行前展示 diff。",
+      "parameters": [
+        { "name": "path", "detail": "相对路径", "required": true },
+        { "name": "content", "detail": "完整内容", "required": true }
+      ],
+      "steps": [
+        {
+          "operation": "fs.write",
+          "arguments": { "path": "{{path}}", "content": "{{content}}" },
+          "output": "result"
+        }
+      ]
+    },
+    {
+      "id": "fs.copy",
+      "title": "复制",
+      "summary": "复制文件或目录，不覆盖已有目标。",
+      "parameters": [
+        { "name": "source", "detail": "源路径", "required": true },
+        { "name": "destination", "detail": "目标路径", "required": true }
+      ],
+      "steps": [
+        {
+          "operation": "fs.copy",
+          "arguments": { "source": "{{source}}", "destination": "{{destination}}" },
+          "output": "result"
+        }
+      ]
+    },
+    {
+      "id": "fs.move",
+      "title": "移动",
+      "summary": "移动文件或目录，自动创建目标父目录。",
+      "parameters": [
+        { "name": "source", "detail": "源路径", "required": true },
+        { "name": "destination", "detail": "目标路径", "required": true }
+      ],
+      "steps": [
+        {
+          "operation": "fs.move",
+          "arguments": { "source": "{{source}}", "destination": "{{destination}}" },
+          "output": "result"
+        }
+      ]
+    },
+    {
+      "id": "fs.mkdir",
+      "title": "创建文件夹",
+      "summary": "在工作目录内新建目录。",
+      "parameters": [
+        { "name": "path", "detail": "相对路径", "required": true }
+      ],
+      "steps": [
+        {
+          "operation": "fs.mkdir",
+          "arguments": { "path": "{{path}}" },
+          "output": "result"
+        }
+      ]
+    },
+    {
+      "id": "fs.delete",
+      "title": "删除",
+      "summary": "删除文件或目录。执行前展示清单。",
+      "parameters": [
+        { "name": "path", "detail": "相对路径", "required": true },
+        { "name": "recursive", "detail": "递归删除", "type": "boolean" }
+      ],
+      "steps": [
+        {
+          "operation": "fs.delete",
+          "arguments": { "path": "{{path}}", "recursive": "{{recursive}}" },
+          "output": "result"
+        }
+      ]
+    },
+    {
+      "id": "tool.list",
+      "title": "列出工具",
+      "summary": "列出工具箱里的工具与输入。",
+      "metaAction": "list",
+      "parameters": [],
+      "steps": []
+    },
+    {
+      "id": "tool.get",
+      "title": "读取工具",
+      "summary": "读取一个工具的完整定义。",
+      "metaAction": "get",
+      "parameters": [
+        { "name": "id", "detail": "工具 id", "required": true }
+      ],
+      "steps": []
+    },
+    {
+      "id": "tool.create",
+      "title": "创建工具",
+      "summary": "提交一份工具定义；用户批准后热注册。",
+      "metaAction": "create",
+      "parameters": [
+        { "name": "definition", "detail": "工具定义", "type": "object", "required": true }
+      ],
+      "steps": []
+    },
+    {
+      "id": "tool.update",
+      "title": "修改工具",
+      "summary": "提交一份修订；用户批准后生效。",
+      "metaAction": "update",
+      "parameters": [
+        { "name": "id", "detail": "工具 id", "required": true },
+        { "name": "definition", "detail": "完整新定义", "type": "object", "required": true }
+      ],
+      "steps": []
+    },
+    {
+      "id": "tool.delete",
+      "title": "删除工具",
+      "summary": "移除一个工具；可恢复内置工具。",
+      "metaAction": "delete",
+      "parameters": [
+        { "name": "id", "detail": "工具 id", "required": true }
+      ],
+      "steps": []
+    },
+    {
+      "id": "tool.test",
+      "title": "测试工具",
+      "summary": "校验工具定义与配方，不执行写盘。",
+      "metaAction": "test",
+      "parameters": [
+        { "name": "id", "detail": "工具 id", "required": true },
+        { "name": "arguments", "detail": "试运行输入", "type": "object" }
+      ],
+      "steps": []
+    }
+  ]
+}

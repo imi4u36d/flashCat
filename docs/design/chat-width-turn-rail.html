@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>flashCat · 对话页宽度与轮次轨 — 设计提案</title>
+<style>
+/* ============================================================
+   flashCat · 对话页：弹性列宽 + 左侧轮次轨
+   设计提案。所有尺寸按应用内的 pt 记，演示按比例缩放。
+   ============================================================ */
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{
+  margin:0;color:#101725;
+  background:
+    radial-gradient(900px 460px at 6% -8%,rgba(255,134,47,.075),transparent 64%),
+    radial-gradient(720px 420px at 96% 4%,rgba(15,23,42,.045),transparent 60%),
+    #F4F5F9;
+  font:14px/1.72 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+button,input{font:inherit;color:inherit}
+a{color:#A82C06;text-underline-offset:2px}
+::selection{background:rgba(255,134,47,.22)}
+:root{
+  --ink:#101725;--ink2:#435166;--ink3:#5C6B7F;--ink4:#6B7A8D;
+  --surface:#FFFFFF;--line:rgba(16,23,37,.10);--line2:rgba(16,23,37,.16);
+  --accent:#B0350A;--accent-deep:#8E2A06;--accent-fill:#FF862F;--accent-soft:#FFF1E8;
+  --accent-line:rgba(194,54,8,.24);
+  --mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --shadow:0 18px 44px rgba(16,23,37,.14),0 1px 2px rgba(16,23,37,.10);
+}
+.ico{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+.wrap{max-width:1240px;margin:0 auto;padding:0 32px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ---------- hero ---------- */
+.hero{padding:62px 0 0}
+.kicker{display:flex;align-items:center;gap:10px;font:12px/1.4 var(--mono);letter-spacing:.14em;color:var(--ink3);text-transform:uppercase}
+.kicker .dot{width:5px;height:5px;border-radius:50%;background:var(--accent-fill)}
+h1{margin:22px 0 18px;max-width:960px;font-size:clamp(34px,4.5vw,50px);line-height:1.15;font-weight:700;letter-spacing:-.032em;text-wrap:balance}
+h1 em{font-style:normal;color:var(--accent)}
+.lead{max-width:840px;margin:0;font-size:15.5px;line-height:1.9;color:#3B485C;text-wrap:pretty}
+.lead + .lead{margin-top:8px}
+.lead b{font-weight:600;color:var(--ink)}
+.lead .mono{font:12.5px var(--mono);color:var(--ink2);background:rgba(16,23,37,.055);padding:1px 5px;border-radius:4px}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);margin:38px 0 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.fact{padding:16px 24px 18px 0;border-right:1px solid var(--line)}
+.fact:last-child{border-right:0;padding-right:0}
+.fact .k{font:12px/1.2 var(--mono);letter-spacing:.1em;color:var(--ink3);text-transform:uppercase}
+.fact b{display:block;margin-top:8px;font-size:20px;font-weight:600;letter-spacing:-.018em;line-height:1.25;font-variant-numeric:tabular-nums}
+.fact span{display:block;margin-top:2px;font-size:12.5px;line-height:1.55;color:var(--ink3)}
+.gate{display:flex;align-items:flex-start;gap:10px;margin:20px 0 0;padding:10px 14px;border:1px solid var(--accent-line);background:rgba(255,255,255,.66);border-radius:9px;font-size:12px;line-height:1.65;color:var(--ink2)}
+.gate .ico{width:13px;height:13px;margin-top:2px;color:var(--accent)}
+.gate b{color:var(--ink);font-weight:600}
+.toc{display:flex;align-items:center;gap:4px 18px;flex-wrap:wrap;margin:18px 0 0;font-size:12px;color:var(--ink3)}
+.toc .t{font:12px var(--mono);letter-spacing:.1em;color:var(--ink4);margin-right:2px}
+.toc a{display:inline-flex;align-items:center;min-height:24px;color:var(--ink2);text-decoration:none;border-bottom:1px solid transparent;padding:0 2px}
+.toc a:hover,.toc a:focus-visible{color:var(--accent);border-bottom-color:var(--accent-line);outline:none}
+
+/* ---------- sections ---------- */
+.sec{padding:58px 0 0;scroll-margin-top:20px}
+.sec + .sec{margin-top:56px;border-top:1px solid var(--line);padding-top:44px}
+.sec-head{display:flex;align-items:baseline;gap:14px;margin:0 0 20px;flex-wrap:wrap}
+.sec-kicker{font:12px/1.35 var(--mono);letter-spacing:.12em;color:var(--accent);white-space:nowrap}
+.sec-title{margin:0;font-size:24px;font-weight:600;letter-spacing:-.02em;line-height:1.3;text-wrap:pretty}
+.sec-note{margin-left:auto;font-size:12px;color:var(--ink3);text-align:right;line-height:1.5}
+.sec-intro{max-width:860px;margin:-2px 0 22px;font-size:14.5px;line-height:1.85;color:var(--ink2);text-wrap:pretty}
+.sec-intro b{color:var(--ink);font-weight:600}
+.sec-intro .mono{font:12px var(--mono);background:rgba(16,23,37,.055);padding:1px 5px;border-radius:4px;color:var(--ink2)}
+
+/* ---------- before strip ---------- */
+.before{background:#E9EBF1;border:1px solid rgba(16,23,37,.08);border-radius:20px;padding:26px 26px 22px}
+.before-top{display:flex;align-items:baseline;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.before-top .cap{font-size:12.5px;color:var(--ink2)}
+.before-top .cap b{color:var(--ink)}
+.before-top .spacer{flex:1}
+.tag{display:inline-flex;align-items:center;gap:5px;font:12px/1.3 var(--mono);letter-spacing:.06em;color:var(--ink3);border:1px solid var(--line2);background:rgba(255,255,255,.62);border-radius:999px;padding:3px 8px;white-space:nowrap}
+.tag.hot{color:var(--accent-deep);border-color:var(--accent-line);background:var(--accent-soft)}
+.page-strip{position:relative;height:168px;background:#F6F8FC;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.page-strip .band{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,rgba(15,23,42,.035) 0 5px,transparent 5px 11px)}
+.page-strip .band.left{left:0;width:17.7%}
+.page-strip .band.right{right:0;width:17.7%}
+.page-strip .col{position:absolute;left:17.7%;width:64.6%;top:12px;bottom:12px;border:1px dashed rgba(194,54,8,.38);border-radius:10px;display:flex;flex-direction:column;gap:6px;padding:12px 16px}
+.mini-q{align-self:flex-end;width:40%;height:24px;border-radius:10px;background:linear-gradient(135deg,rgba(255,134,47,.20),rgba(255,134,47,.10));border:1px solid rgba(255,134,47,.20)}
+.mini-a{width:88%;height:8px;border-radius:4px;background:rgba(15,23,42,.14)}
+.mini-a.s{width:62%}
+.mini-composer{margin-top:auto;height:34px;border-radius:12px;background:#fff;border:1px solid rgba(15,23,42,.10);box-shadow:0 4px 10px rgba(15,23,42,.06)}
+.strip-labels{display:flex;margin:8px 0 0;font:12px/1.5 var(--mono);color:var(--ink3);letter-spacing:.04em}
+.strip-labels > span:nth-child(1){width:17.7%;text-align:right;padding-right:8px}
+.strip-labels > span:nth-child(2){width:64.6%;text-align:center;color:var(--accent)}
+.strip-labels > span:nth-child(3){width:17.7%;padding-left:8px}
+.findings{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin:22px 0 0;padding:0;list-style:none}
+.findings li{font-size:12px;line-height:1.7;color:var(--ink2);border-top:1px solid rgba(16,23,37,.10);padding-top:11px}
+.findings b{display:block;font-size:12.5px;color:var(--ink);font-weight:600;margin-bottom:3px}
+.findings em{font:12px var(--mono);font-style:normal;color:#B0350A;letter-spacing:.06em;display:block;margin-bottom:5px}
+
+/* ---------- demo ---------- */
+.demo{background:#E7E9EF;border:1px solid rgba(16,23,37,.08);border-radius:20px;padding:12px 12px 12px}
+.demo-bar{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-bottom:12px}
+.seg{display:inline-flex;background:rgba(255,255,255,.72);border:1px solid var(--line);border-radius:9px;padding:2px}
+.seg button{border:0;background:transparent;padding:5px 10px;border-radius:7px;font-size:12.5px;line-height:1.4;color:var(--ink2);cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(16,23,37,.14)}
+.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.demo-bar .divider{width:1px;height:20px;background:rgba(16,23,37,.12)}
+.demo-bar label{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink2);white-space:nowrap}
+.demo-bar label b{font:12.5px var(--mono);color:var(--ink);min-width:44px}
+.demo-bar input[type=range]{width:132px;height:28px;accent-color:var(--accent)}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink2);cursor:pointer;white-space:nowrap}
+.chk input{accent-color:var(--accent);margin:0;width:16px;height:16px}
+.demo-bar .spacer{flex:1}
+.demo-frame{position:relative;width:100%;overflow:hidden}
+.demo-small-note{display:none;padding:18px;font-size:12px;color:var(--ink2);background:rgba(255,255,255,.7);border-radius:10px;border:1px solid var(--line)}
+.readout{display:grid;grid-template-columns:repeat(6,1fr);margin-top:13px;border-top:1px solid rgba(16,23,37,.12);padding-top:11px}
+.ro{padding:0 12px;border-right:1px solid rgba(16,23,37,.10);min-width:0}
+.ro:first-child{padding-left:0}
+.ro:last-child{border-right:0;padding-right:0}
+.ro .k{font:12px/1.3 var(--mono);letter-spacing:.06em;color:var(--ink2);white-space:nowrap}
+.ro b{display:block;margin-top:3px;font:15px/1.35 var(--mono);font-weight:500;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ro small{display:block;font-size:12px;line-height:1.4;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.demo-hint{display:flex;align-items:flex-start;gap:8px;margin-top:11px;font-size:12.5px;line-height:1.6;color:var(--ink2)}
+.demo-hint .ico{width:12px;height:12px;margin-top:2px;color:var(--accent)}
+.demo-hint b{color:var(--ink2);font-weight:600}
+
+/* ---------- chat page mock ---------- */
+.chat-page{
+  --m-canvas:#F6F8FC;--m-toolbar:#F8FAFD;--m-surface:#FFFFFF;--m-raised:#FCFDFF;--m-bg:#F4F6FA;
+  --m-text:#0F172A;--m-text2:#475569;--m-text3:#5C6B7F;--m-text4:#5F6F82;
+  --m-line:rgba(15,23,42,.08);--m-line2:rgba(15,23,42,.14);
+  --m-ink:#171717;--m-ink-fg:#FFFFFF;
+  --m-accent:#B0350A;--m-accent-fill:#FF862F;--m-accent-soft:rgba(255,134,47,.13);
+  --m-rail:rgba(15,23,42,.22);--m-rail-active:#171717;--m-rail-hover:#B0350A;
+  --m-shadow:0 18px 44px rgba(16,23,37,.14),0 1px 2px rgba(16,23,37,.10);
+  --m-tip:#FFFFFF;--m-tip-line:rgba(15,23,42,.12);
+  position:absolute;top:0;left:0;transform-origin:top left;
+  width:var(--page-w,1152px);height:560px;background:var(--m-canvas);color:var(--m-text);
+  border:1px solid rgba(15,23,42,.14);border-radius:12px;overflow:hidden;
+  box-shadow:var(--m-shadow);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;
+}
+.chat-page[data-theme="dark"]{
+  --m-canvas:#0E111B;--m-toolbar:#111420;--m-surface:#1A1F30;--m-raised:#22283D;--m-bg:rgba(255,255,255,.05);
+  --m-text:#F8FAFC;--m-text2:#CBD5E1;--m-text3:#94A3B8;--m-text4:#64748B;
+  --m-line:rgba(255,255,255,.09);--m-line2:rgba(255,255,255,.16);
+  --m-ink:#EDEDED;--m-ink-fg:#161616;
+  --m-accent:#FFB067;--m-accent-fill:#FF8A3D;--m-accent-soft:rgba(255,138,61,.16);
+  --m-rail:rgba(255,255,255,.28);--m-rail-active:#F8FAFC;--m-rail-hover:#FFB067;
+  --m-shadow:0 18px 44px rgba(0,0,0,.46),0 1px 2px rgba(0,0,0,.3);
+  --m-tip:#1A1F30;--m-tip-line:rgba(255,255,255,.14);
+  border-color:rgba(255,255,255,.12);
+}
+.m-top{height:44px;display:flex;align-items:center;gap:9px;padding:0 18px;border-bottom:1px solid var(--m-line);background:var(--m-toolbar)}
+.m-title{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:600;letter-spacing:-.01em;max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-title .chev{width:11px;height:11px;color:var(--m-text4)}
+.m-actions{margin-left:auto;display:flex;align-items:center;gap:3px}
+.m-iconbtn{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--m-text2)}
+.m-iconbtn .ico{width:13px;height:13px}
+.m-live{display:inline-flex;align-items:center;gap:5px;padding:2px 7px 2px 6px;border:1px solid var(--m-line);border-radius:999px;font:12px/1.3 var(--mono);color:var(--m-text3);margin-right:4px}
+.m-live i{width:5px;height:5px;border-radius:50%;background:#10B981;display:block}
+
+.chat-col{position:absolute;top:44px;bottom:0;left:var(--col-left,204px);width:var(--col-w,744px);display:flex;flex-direction:column;min-width:0}
+.transcript{flex:1;overflow-y:auto;overflow-x:hidden;padding:22px 32px 34px;scrollbar-width:none;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 14px,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 14px,#000 calc(100% - 22px),transparent 100%)}
+.transcript::-webkit-scrollbar{display:none}
+.turn{display:flex;flex-direction:column;gap:13px;margin-bottom:26px;position:relative}
+.turn:last-child{margin-bottom:0}
+.q{align-self:flex-end;max-width:var(--bubble-w,760px);background:linear-gradient(135deg,var(--m-accent-soft),rgba(255,134,47,.055));border:1px solid rgba(255,134,47,.24);border-radius:18px;padding:8px 15px 9px;font-size:15px;line-height:1.6;box-shadow:0 1px 2px rgba(16,23,37,.04);text-wrap:pretty}
+[data-theme="dark"] .q{border-color:rgba(255,138,61,.28);background:linear-gradient(135deg,rgba(255,138,61,.18),rgba(255,138,61,.09))}
+.a{max-width:var(--prose-w,860px);font-size:15px;line-height:1.78;color:var(--m-text);text-wrap:pretty}
+.a p{margin:0 0 9px}
+.a p:last-child{margin-bottom:0}
+.a code{font:12px var(--mono);background:var(--m-bg);border-radius:4px;padding:1px 4px;color:var(--m-text2)}
+.a strong{font-weight:600}
+.who{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--m-text3);margin-bottom:1px}
+.who b{font-weight:500;color:var(--m-text2)}
+.who .sep{width:2px;height:2px;border-radius:50%;background:var(--m-text4)}
+.model-ico{width:17px;height:17px;border-radius:5px;background:var(--m-ink);color:var(--m-ink-fg);display:grid;place-items:center;flex:none}
+.model-ico svg{width:10px;height:10px;stroke:currentColor;fill:none;stroke-width:1.6}
+.pulse{width:5px;height:5px;border-radius:50%;background:var(--m-accent-fill);display:inline-block;animation:pulse 1.8s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.35;transform:scale(.85)}50%{opacity:1;transform:scale(1)}}
+.process{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;font-size:12.5px;line-height:1.3;color:var(--m-text3);border:1px solid var(--m-line);background:var(--m-surface);border-radius:999px;padding:3px 8px}
+.process .ico{width:10px;height:10px}
+.process b{font-weight:500;color:var(--m-text2)}
+.code{width:var(--code-w,960px);max-width:100%;background:var(--m-bg);border:1px solid var(--m-line);border-radius:10px;overflow:hidden;margin-top:2px}
+.code-head{display:flex;align-items:center;gap:6px;padding:5px 12px;border-bottom:1px solid var(--m-line);font:12px/1.4 var(--mono);color:var(--m-text3);letter-spacing:.02em}
+.code-head .copy{margin-left:auto;display:flex;align-items:center;gap:4px}
+.code-head .ico{width:10px;height:10px}
+.code pre{margin:0;padding:9px 14px 10px;font:12px/1.7 var(--mono);color:var(--m-text2);white-space:pre;overflow:hidden}
+.code .kw{color:#B0350A}
+[data-theme="dark"] .code .kw{color:#FFB067}
+.actions{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--m-text3);margin-top:-3px;white-space:nowrap;overflow:hidden}
+.actions span{display:inline-flex;align-items:center;gap:4px}
+.actions .ico{width:10px;height:10px}
+.actions .tail{margin-left:auto;font-family:var(--mono);font-size:12px;letter-spacing:.01em;color:var(--m-text3)}
+
+.composer{margin:0 32px 18px;background:var(--m-surface);border:1px solid var(--m-line2);border-radius:21px;box-shadow:0 12px 30px rgba(16,23,37,.10),inset 0 1px 0 rgba(255,255,255,.8);padding:13px 16px 10px;flex:none}
+[data-theme="dark"] .composer{box-shadow:0 14px 34px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.06)}
+.composer .ph{font-size:15px;line-height:1.55;color:var(--m-text4);min-height:23px}
+.composer .row{display:flex;align-items:center;gap:8px;margin-top:9px;color:var(--m-text2)}
+.composer .plus{width:24px;height:24px;border-radius:7px;background:var(--m-bg);display:grid;place-items:center;color:var(--m-text2)}
+.composer .plus .ico{width:12px;height:12px}
+.composer .chip{font-size:12.5px;color:var(--m-text3);padding:2px 6px;border-radius:6px;background:var(--m-bg)}
+.composer .model{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--m-text2);max-width:280px;white-space:nowrap;overflow:hidden}
+.composer .model .ico{width:11px;height:11px;color:var(--m-accent)}
+.composer .send{width:26px;height:26px;border-radius:8px;background:var(--m-ink);color:var(--m-ink-fg);display:grid;place-items:center;flex:none}
+.composer .send .ico{width:12px;height:12px}
+
+/* rail */
+.rail{position:absolute;left:var(--rail-left,16px);width:32px;top:44px;bottom:112px;display:flex;align-items:center;z-index:6}
+.rail[data-shown="false"]{display:none}
+.rail-inner{position:relative;display:flex;flex-direction:column;gap:9px;width:32px}
+.rail button{width:32px;height:14px;padding:0;border:0;background:transparent;display:flex;align-items:center;cursor:pointer;border-radius:4px}
+.rail button:focus-visible{outline:2px solid var(--m-rail-hover);outline-offset:2px}
+.rail .bar{display:block;height:5px;border-radius:2.5px;background:var(--m-rail);transition:transform .16s ease,background-color .16s ease;transform-origin:left center;position:relative}
+.rail button[data-active="true"] .bar{background:var(--m-rail-active)}
+.rail button:hover .bar,.rail button:focus-visible .bar{background:var(--m-rail-hover);transform:scaleX(1.16)}
+.rail button[data-streaming="true"] .bar::after{content:"";position:absolute;right:-1px;top:0;width:7px;height:5px;border-radius:0 2.5px 2.5px 0;background:var(--m-accent-fill)}
+.rail-tip{position:absolute;left:44px;width:248px;background:var(--m-tip);border:1px solid var(--m-tip-line);border-radius:10px;box-shadow:0 14px 34px rgba(16,23,37,.18),0 1px 2px rgba(16,23,37,.10);padding:9px 11px 10px;pointer-events:none;opacity:0;transform:translateY(calc(-50% - 3px));transition:opacity .12s ease,transform .12s ease;z-index:8}
+[data-theme="dark"] .rail-tip{box-shadow:0 16px 38px rgba(0,0,0,.5),0 1px 2px rgba(0,0,0,.3)}
+.rail-tip[data-show="true"]{opacity:1;transform:translateY(-50%)}
+.rail-tip .n{display:flex;align-items:center;gap:6px;font:12px/1.3 var(--mono);letter-spacing:.08em;color:var(--m-text3)}
+.rail-tip .n b{font-weight:500;color:var(--m-accent)}
+.rail-tip .qtext{margin-top:4px;font-size:13px;line-height:1.55;color:var(--m-text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rail-tip .meta{display:flex;align-items:center;gap:6px;margin-top:5px;font-size:12px;color:var(--m-text3);font-family:var(--mono)}
+.rail-tip .meta .go{margin-left:auto;color:var(--m-accent);display:inline-flex;align-items:center;gap:3px}
+.rail-tip .meta .ico{width:9px;height:9px}
+
+/* guides */
+.guides{position:absolute;inset:44px 0 0;pointer-events:none;display:none;z-index:7}
+.guides[data-on="true"]{display:block}
+.gl{position:absolute;top:0;bottom:0;border-left:1px dashed rgba(194,54,8,.42)}
+.gl.rail{border-left-color:rgba(15,23,42,.28)}
+.gt{position:absolute;font:11.5px/1.3 var(--mono);letter-spacing:.02em;color:var(--m-accent);background:var(--m-surface);border:1px solid rgba(194,54,8,.22);padding:1px 4px;border-radius:4px;transform:translateX(-50%);white-space:nowrap}
+.gt.ink{color:var(--m-text2);border-color:var(--m-line2)}
+
+/* ---------- anatomy ---------- */
+.anatomy{display:grid;grid-template-columns:300px 1fr;gap:38px;background:#E9EBF1;border:1px solid rgba(16,23,37,.08);border-radius:20px;padding:26px;align-items:stretch}
+.zoom{position:relative;background:#F6F8FC;border:1px solid var(--line);border-radius:14px;min-height:356px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.zoom .col-ghost{position:absolute;left:136px;right:22px;top:22px;bottom:22px;border-left:1px solid rgba(15,23,42,.12);padding-left:16px;display:flex;flex-direction:column;gap:7px;justify-content:center}
+.zoom .gl{position:absolute;top:calc(50% - 82px);height:164px;left:56px;width:64px;border:1px dashed rgba(15,23,42,.16);border-radius:6px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.5)}
+.zoom .gl b{position:absolute;top:-9px;left:50%;transform:translateX(-50%);font:12px var(--mono);font-weight:500;color:var(--ink3);background:#F6F8FC;padding:0 4px;white-space:nowrap}
+.zoom-bars{display:flex;flex-direction:column;gap:26px;width:64px;align-items:flex-start}
+.zoom-bars i{display:block;height:10px;border-radius:5px;background:rgba(15,23,42,.20)}
+.zoom-bars i.on{background:#171717;position:relative}
+.zoom-bars i.on::after{content:"";position:absolute;right:-1px;top:0;width:12px;height:10px;border-radius:0 5px 5px 0;background:var(--accent-fill)}
+.zoom .ghost-line{height:8px;border-radius:4px;background:rgba(15,23,42,.12)}
+.zoom .ghost-line.s{width:64%}
+.zoom .ghost-line.m{width:82%}
+.zoom .ghost-q{align-self:flex-end;width:46%;height:22px;border-radius:9px;background:rgba(255,134,47,.13);border:1px solid rgba(255,134,47,.2);margin-bottom:8px}
+.zoom .glabel{position:absolute;left:10px;bottom:8px;font:12px var(--mono);letter-spacing:.04em;color:var(--ink3)}
+.zoom .gutter{position:absolute;left:56px;bottom:20px;font:12px var(--mono);color:var(--ink3)}.zoom .col-label{position:absolute;left:136px;top:6px;font:12px var(--mono);letter-spacing:.04em;color:var(--ink3)}
+.spec-rows{display:flex;flex-direction:column;justify-content:center;margin:0;padding:0;list-style:none}
+.spec-row{display:grid;grid-template-columns:54px 1fr;gap:14px;align-items:start;padding:10px 0;border-top:1px solid rgba(16,23,37,.10)}
+.spec-row:first-child{border-top:0;padding-top:0}
+.spec-row:last-child{padding-bottom:0}
+.swatch{height:22px;display:flex;align-items:center;justify-content:flex-start;padding-left:4px}
+.swatch i{display:block;height:5px;border-radius:2.5px;background:rgba(15,23,42,.22)}
+.swatch i.on{background:#171717}
+.swatch i.hot{background:#B0350A}
+.swatch i.live{background:#171717;position:relative;width:30px}
+.swatch i.live::after{content:"";position:absolute;right:0;top:0;width:7px;height:5px;border-radius:0 2.5px 2.5px 0;background:var(--accent-fill)}
+.spec-row .txt{font-size:12.5px;line-height:1.65;color:var(--ink2)}
+.spec-row .txt b{display:block;font-size:13px;color:var(--ink);font-weight:600;margin-bottom:1px}
+.spec-row .txt .mono{font:12px var(--mono);color:var(--ink3)}
+.spec-note{margin:14px 0 0;padding-top:12px;border-top:1px solid rgba(16,23,37,.10);font-size:14px;line-height:1.75;color:var(--ink2)}
+.spec-note b{color:var(--ink2);font-weight:600}
+
+/* ---------- variants ---------- */
+.variants{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.variant{background:#E9EBF1;border:1px solid rgba(16,23,37,.08);border-radius:16px;padding:15px 15px 14px;position:relative}
+.variant.rec{border-color:rgba(194,54,8,.3);box-shadow:0 0 0 1px rgba(194,54,8,.06) inset}
+.variant .vhead{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
+.variant .vhead b{font-size:13px;font-weight:600;letter-spacing:-.01em}
+.variant .vhead .badge{margin-left:auto;font:12px/1.3 var(--mono);letter-spacing:.06em;color:var(--accent-deep);border:1px solid var(--accent-line);background:var(--accent-soft);border-radius:999px;padding:2px 6px}
+.vstage{position:relative;height:238px;background:#F6F8FC;border:1px solid var(--line);border-radius:11px;overflow:hidden;display:flex;align-items:center;justify-content:center;gap:20px;padding:16px;flex-direction:row-reverse}
+.vstage .skeleton{width:150px;display:flex;flex-direction:column;gap:8px;align-self:stretch;justify-content:center}
+.vstage .sk-q{align-self:flex-end;width:76%;height:18px;border-radius:8px;background:rgba(255,134,47,.14);border:1px solid rgba(255,134,47,.2)}
+.vstage .sk-l{height:6px;border-radius:3px;background:rgba(15,23,42,.12)}
+.vstage .sk-l.s{width:58%}
+.vstage .sk-l.m{width:86%}
+.vrail{display:flex;flex-direction:column;justify-content:center;gap:13px;height:172px;position:relative}
+.vrail i{display:block;height:5px;border-radius:2.5px;background:rgba(15,23,42,.22);position:relative}
+.vrail i.on{background:#171717}
+.vrail i.hot{background:#B0350A}
+.vrail i.live{background:#171717}
+.vrail i.live::after{content:"";position:absolute;right:-1px;top:0;width:7px;height:5px;border-radius:0 2.5px 2.5px 0;background:var(--accent-fill)}
+.vrail .num{font:12px/1 var(--mono);color:#334155;background:#F6F8FC;padding:0 2px;position:absolute;left:-24px;top:50%;transform:translateY(-50%)}
+.vrail.cn{display:grid;grid-template-rows:repeat(5,1fr);gap:3px;height:190px;width:7px;align-content:center}
+.vrail.cn i{height:auto;width:7px;border-radius:3px;background:rgba(15,23,42,.16)}
+.vrail.cn i.on{background:#171717}
+.variant p{margin:10px 0 0;font-size:12.5px;line-height:1.65;color:var(--ink2)}
+.variant p b{color:var(--ink);font-weight:600}
+.variant .cost{margin-top:5px;font-size:12px;line-height:1.6;color:var(--ink3)}
+.variant .cost b{color:var(--ink2);font-weight:600}
+
+/* ---------- states ---------- */
+.states{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.state{background:#E9EBF1;border:1px solid rgba(16,23,37,.08);border-radius:14px;padding:13px 14px 12px}
+.state .sh{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
+.state .sh b{font-size:12px;font-weight:600}
+.state .sh span{margin-left:auto;font:12px/1.3 var(--mono);color:var(--ink3);letter-spacing:.04em}
+.state .sv{height:104px;background:#F6F8FC;border:1px solid var(--line);border-radius:9px;display:flex;align-items:center;justify-content:center;gap:16px;overflow:hidden;position:relative;flex-direction:row-reverse}
+.state .sv .mini-col{width:112px;display:flex;flex-direction:column;gap:7px}
+.state .sv .mini-col i{height:6px;border-radius:3px;background:rgba(15,23,42,.11)}
+.state .sv .mini-col i.q{align-self:flex-end;width:55%;height:16px;border-radius:7px;background:rgba(255,134,47,.14);border:1px solid rgba(255,134,47,.2)}
+.state .sv .vrail{height:auto;gap:var(--g,10px)}
+.state .sv .vrail i{width:var(--w,24px)}
+.state p{margin:8px 0 0;font-size:12px;line-height:1.6;color:var(--ink3)}
+.state p b{color:var(--ink2);font-weight:600}
+.states-dark{background:#1A1F30;border-color:rgba(255,255,255,.1)}
+.states-dark .sh b{color:#F8FAFC}
+.states-dark .sh span{color:#94A3B8}
+.states-dark .sv{background:#0E111B;border-color:rgba(255,255,255,.1)}
+.states-dark .mini-col i{background:rgba(255,255,255,.12)}
+.states-dark .mini-col i.q{background:rgba(255,138,61,.18);border-color:rgba(255,138,61,.26)}
+.states-dark .vrail i{background:rgba(255,255,255,.28)}
+.states-dark .vrail i.on{background:#F8FAFC}
+.states-dark .vrail i.hot{background:#FFB067}
+.states-dark p{color:#94A3B8}
+.states-dark p b{color:#CBD5E1}
+
+/* ---------- policy chart ---------- */
+.policy{display:grid;grid-template-columns:1.08fr .92fr;gap:34px;align-items:start}
+.rules{width:100%;border-collapse:collapse;font-size:12.5px}
+.rules th{font:12px/1.4 var(--mono);letter-spacing:.06em;text-align:left;color:var(--ink3);font-weight:500;padding:0 0 8px;border-bottom:1px solid var(--line2);white-space:nowrap}
+.rules td{padding:8px 10px 8px 0;border-bottom:1px solid var(--line);vertical-align:top;color:var(--ink2);line-height:1.55}
+.rules td:nth-child(3),.rules th:nth-child(3){text-align:right;padding-right:14px}
+.rules td:last-child,.rules th:last-child{text-align:right;padding-right:0;font-family:var(--mono);font-size:12.5px;color:var(--ink);white-space:nowrap}
+.rules td:nth-child(3),.rules td:last-child{font-variant-numeric:tabular-nums}
+.rules td b{color:var(--ink);font-weight:600}
+.rules td .mono{font:10.5px var(--mono);color:var(--ink3)}
+.chart{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 14px 10px}
+.chart .ch-top{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+.chart .ch-top b{font-size:12.5px;font-weight:600}
+.chart .ch-top span{margin-left:auto;font:12px var(--mono);color:var(--ink3)}
+.chart svg{display:block;width:100%;height:auto}
+.chart .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px;font-size:12px;color:var(--ink3)}
+.chart .legend span{display:inline-flex;align-items:center;gap:5px}
+.chart .legend i{width:13px;height:2.5px;border-radius:2px;display:block}
+.chart .legend i.gray{background:#9AA6B5}
+.chart .legend i.orange{background:#B0350A}
+.chart .legend i.dash{background:repeating-linear-gradient(90deg,#FF862F 0 3px,transparent 3px 5px)}
+.chart .foot{margin:6px 0 0;font-size:12px;line-height:1.55;color:var(--ink3)}
+.chart .foot b{color:var(--ink2);font-weight:600}
+
+/* ---------- implementation ---------- */
+.impl{display:grid;grid-template-columns:1.25fr .75fr;gap:34px;align-items:start}
+.changes{margin:0;padding:0;list-style:none;counter-reset:ch}
+.changes li{position:relative;counter-increment:ch;padding:12px 0 12px 42px;border-top:1px solid var(--line)}
+.changes li:first-child{border-top:0;padding-top:0}
+.changes li::before{content:counter(ch,decimal-leading-zero);position:absolute;left:0;top:13px;font:12px/1.4 var(--mono);letter-spacing:.06em;color:var(--accent)}
+.changes li:first-child::before{top:1px}
+.changes b{display:block;font-size:13px;font-weight:600;color:var(--ink);margin-bottom:1px}
+.changes > li > span{display:block;font-size:14px;line-height:1.7;color:var(--ink2)}
+.changes .mono{font:12px var(--mono);color:var(--ink3);display:inline;white-space:nowrap}
+.accept{background:#E9EBF1;border:1px solid rgba(16,23,37,.08);border-radius:16px;padding:18px 18px 16px}
+.accept h3{margin:0 0 4px;font-size:13px;font-weight:600}
+.accept .sub{margin:0 0 12px;font-size:12px;color:var(--ink3)}
+.accept ul{margin:0;padding:0;list-style:none}
+.accept li{position:relative;padding:7px 0 7px 22px;font-size:12.5px;line-height:1.65;color:var(--ink2);border-top:1px solid rgba(16,23,37,.09)}
+.accept li:first-child{border-top:0}
+.accept li::before{content:"";position:absolute;left:0;top:9px;width:11px;height:11px;border-radius:3px;border:1px solid rgba(16,23,37,.24);background:#fff}
+.accept li b{color:var(--ink);font-weight:600}
+.accept .foot{margin:10px 0 0;padding-top:10px;border-top:1px solid rgba(16,23,37,.1);font-size:12px;line-height:1.6;color:var(--ink3)}
+.note-strip{display:flex;align-items:flex-start;gap:9px;margin-top:20px;padding:11px 14px;background:rgba(255,255,255,.66);border:1px solid var(--line);border-radius:10px;font-size:12.5px;line-height:1.7;color:var(--ink2)}
+.note-strip .ico{width:13px;height:13px;margin-top:2px;color:var(--accent);flex:none}
+.note-strip b{color:var(--ink);font-weight:600}
+
+/* ---------- footer ---------- */
+.foot-page{margin-top:54px;border-top:1px solid var(--line);padding:20px 0 54px;display:flex;gap:16px;align-items:baseline;flex-wrap:wrap;font-size:12px;color:var(--ink3)}
+.foot-page .spacer{flex:1}
+.foot-page b{color:var(--ink2);font-weight:600}
+
+/* ---------- responsive ---------- */
+@media (max-width:980px){
+  .facts{grid-template-columns:repeat(2,1fr)}
+  .fact:nth-child(2){border-right:0}
+  .fact:nth-child(1),.fact:nth-child(2){border-bottom:1px solid var(--line)}
+  .policy{grid-template-columns:1fr}
+  .anatomy{grid-template-columns:1fr;gap:22px}
+  .zoom{min-height:300px}
+  .variants{grid-template-columns:1fr 1fr}
+  .states{grid-template-columns:1fr 1fr}
+  .impl{grid-template-columns:1fr}
+  .findings{grid-template-columns:1fr}
+}
+@media (max-width:720px){
+  .wrap{padding:0 20px}
+  .hero{padding-top:42px}
+  .fact{padding-right:14px}
+  .chart{display:none}
+  .sec-head{gap:6px 14px}
+  .sec-kicker{flex:0 0 100%}
+  .sec-title{font-size:21px;line-height:1.35}
+  .before-top .tag:not(.hot){display:none}
+  .strip-labels .lbl{display:none}
+  .demo-bar,.demo-frame,.demo .readout,.demo-hint{display:none}
+  .demo-small-note{display:block}
+  .variants,.states{grid-template-columns:1fr}
+  .sec-note{display:none}
+  .before{padding:18px}
+  .strip-labels{font-size:12px}
+  .demo{padding:0;background:none;border:0;border-radius:0}
+  .demo-small-note{padding:12px 14px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="kicker"><span class="dot"></span>flashCat · 对话页 · 设计提案 01</div>
+    <h1>让对话铺开，<br>让每一轮都能<em>回头</em>。</h1>
+    <p class="lead">现在对话列固定 <span class="mono">744pt</span>，默认窗口里左右各空 <span class="mono">204pt</span>；对话一长，想回到第三轮问的那句话，只能靠滚动去找。</p>
+    <p class="lead">提案有两半：列随窗口增长到 <span class="mono">1180</span> 停止；列左加一条轮次轨——<b>一轮一根短线，深色是当前轮，点一下跳回。</b></p>
+    <div class="facts">
+      <div class="fact"><div class="k">默认窗口列宽</div><b>744 → 1024</b><span>页面 1152 时；两侧不再各空 204</span></div>
+      <div class="fact"><div class="k">列宽上限</div><b>1180</b><span>与控制台其余页面同一条内容列</span></div>
+      <div class="fact"><div class="k">正文行宽</div><b>860</b><span>约 57 个汉字；代码与输入卡用满列</span></div>
+      <div class="fact"><div class="k">轮次标记</div><b>20–32 × 5</b><span>线宽 20–32，当前轮变墨色</span></div>
+    </div>
+    <div class="gate">
+      <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3"/><path d="M8 7.1v3.7"/><path d="M8 4.9v.2"/></svg>
+      <span><b>设计阶段，未改代码。</b>示例对话与数字均为演示数据；确认方向后，我再按第 06 节落到 SwiftUI。</span>
+    </div>
+    <nav class="toc" aria-label="章节">
+      <span class="t">目录</span>
+      <a href="#now">00 现状</a>
+      <a href="#width">01 宽度</a>
+      <a href="#rail">02 轮次轨</a>
+      <a href="#variants">03 取舍</a>
+      <a href="#states">04 状态</a>
+      <a href="#ship">05 落地</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="sec" id="now">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="sec-kicker">00 / 现状</span>
+        <h2 class="sec-title">一条守在中间的列，一段只能靠滚动的历史</h2>
+        <span class="sec-note">默认窗口 1360 × 856<br>侧栏 208 → 页面 1152</span>
+      </div>
+      <p class="sec-intro">列宽的换算只认一个默认值：<span class="mono">ChatColumn.width(stored: 744, pageWidth:)</span> 把 744 夹在页面里，从来没有读过页面究竟有多宽。窗口变宽，列不跟着长，只是两侧的空白变多。</p>
+      <div class="before">
+        <div class="before-top">
+          <span class="cap"><b>对话页</b> · 页面 1152pt · 按比例</span>
+          <span class="spacer"></span>
+          <span class="tag hot">列宽不读窗口</span>
+          <span class="tag">正文 680</span>
+        </div>
+        <div class="page-strip" role="img" aria-label="页面 1152pt 中居中的 744pt 对话列，左右各 204pt 空白">
+          <div class="band left"></div>
+          <div class="band right"></div>
+          <div class="col">
+            <div class="mini-q"></div>
+            <div class="mini-a"></div>
+            <div class="mini-a s"></div>
+            <div class="mini-a"></div>
+            <div class="mini-a s"></div>
+            <div class="mini-composer"></div>
+          </div>
+        </div>
+        <div class="strip-labels"><span>204<span class="lbl"> 空白</span></span><span>744 对话列 · 正文 680</span><span>204<span class="lbl"> 空白</span></span></div>
+      </div>
+      <ul class="findings">
+        <li><em>01 / 空</em><b>窗口更宽，只是更空。</b>列宽只读默认值；窗口拉到 1920，两侧各空 504pt，对话仍是孤岛。</li>
+        <li><em>02 / 卡</em><b>代码和表格被正文卡住。</b>680pt 是给 45 个汉字调的；表格宁可横向滚动，也不肯把旁边的空白用起来。</li>
+        <li><em>03 / 找</em><b>轮次没有入口。</b>侧栏记的是会话，不是轮次。回到第 7 问，只能凭记忆一路滚。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec" id="width">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="sec-kicker">01 / 宽度</span>
+        <h2 class="sec-title">列跟着窗口长，正文在 860 收住</h2>
+        <span class="sec-note">列宽 clamp(页面 − 128, 744, 1180)<br>正文 min(列 − 64, 860)</span>
+      </div>
+      <p class="sec-intro">把整列拉到 1180、正文也跟着拉满，一行会是 70 多个汉字，读两段就串行。所以只放开<strong>该用宽度的部分</strong>：列随页面增长，正文到 860 停住；代码、表格、图片、工具卡和输入卡继续长到 <span class="mono">1116</span>。列在页面里居中，左右各留 64pt。</p>
+      <div class="policy">
+        <table class="rules">
+          <thead><tr><th>元素</th><th>规则</th><th>默认 1152</th><th>全屏 1712</th></tr></thead>
+          <tbody>
+            <tr><td><b>对话列</b></td><td>页面 − 128，夹在 744–1180</td><td>1024</td><td>1180</td></tr>
+            <tr><td><b>正文</b></td><td>列 − 64，上限 860</td><td>860</td><td>860</td></tr>
+            <tr><td><b>代码 / 表格 / 图片</b></td><td>列 − 64</td><td>960</td><td>1116</td></tr>
+            <tr><td><b>用户气泡</b></td><td>列 − 152，上限 760</td><td>760</td><td>760</td></tr>
+            <tr><td><b>输入卡</b></td><td>列 − 64</td><td>960</td><td>1116</td></tr>
+            <tr><td><b>轮次轨</b></td><td>列左 −48，页面 ≥900 才出现</td><td>显示</td><td>显示</td></tr>
+          </tbody>
+        </table>
+        <div class="chart">
+          <div class="ch-top"><b>宽度怎么长</b><span>pt</span></div>
+          <svg viewBox="0 0 360 150" role="img" aria-label="随页面变宽，列宽从 744 线性长到 1180 后封顶；正文从 680 长到 860 后封顶">
+            <g stroke="rgba(16,23,37,.10)" stroke-width="1">
+              <line x1="40" y1="20" x2="340" y2="20"/>
+              <line x1="40" y1="70" x2="340" y2="70"/>
+              <line x1="40" y1="120" x2="340" y2="120"/>
+            </g>
+            <line x1="166" y1="18" x2="166" y2="124" stroke="rgba(16,23,37,.22)" stroke-width="1" stroke-dasharray="2 3"/>
+            <g font-family="SF Mono,ui-monospace,Menlo,monospace" font-size="9.5" fill="#435166">
+              <text x="36" y="133" text-anchor="end">744</text>
+              <text x="166" y="133" text-anchor="middle">1152</text>
+              <text x="340" y="133" text-anchor="end">1712</text>
+              <text x="36" y="23" text-anchor="end">1200</text>
+              <text x="36" y="73" text-anchor="end">900</text>
+              <text x="170" y="16" fill="#435166">默认页面</text>
+            </g>
+            <polyline points="40,96 340,96" fill="none" stroke="#9AA6B5" stroke-width="1.6"/>
+            <polyline points="40,106.7 135.5,76.7 340,76.7" fill="none" stroke="#FF862F" stroke-width="1.6" stroke-dasharray="3 2.5"/>
+            <polyline points="40,96 214.8,23.3 340,23.3" fill="none" stroke="#B0350A" stroke-width="2.2"/>
+            <circle cx="166" cy="55.2" r="3" fill="#B0350A"/>
+            <circle cx="340" cy="23.3" r="2.6" fill="#B0350A"/>
+            <g font-family="SF Mono,ui-monospace,Menlo,monospace" font-size="9.5">
+              <text x="336" y="16" text-anchor="end" fill="#B0350A">列 1180</text>
+              <text x="336" y="70" text-anchor="end" fill="#B0350A">正文 860</text>
+            </g>
+          </svg>
+          <div class="legend">
+            <span><i class="gray"></i>现状</span>
+            <span><i class="orange"></i>列宽</span>
+            <span><i class="dash"></i>正文</span>
+          </div>
+          <p class="foot">全屏再宽也只到 1180：余量留给页面，不再把正文拉成一行 70 个字。</p>
+        </div>
+      </div>
+
+      <div class="demo" style="margin-top:26px">
+        <div class="demo-bar">
+          <div class="seg" role="group" aria-label="列宽方案">
+            <button id="modeCurrent" aria-pressed="false">现状 · 固定 744</button>
+            <button id="modeProposal" aria-pressed="true">提案 · 跟随窗口</button>
+          </div>
+          <span class="divider"></span>
+          <label for="winRange">窗口 <input id="winRange" type="range" min="1100" max="1920" step="2" value="1360"><b id="winOut">1360</b></label>
+          <div class="seg" id="presets" role="group" aria-label="窗口预设">
+            <button data-w="1360" aria-pressed="true">默认</button>
+            <button data-w="1512" aria-pressed="false">加宽</button>
+            <button data-w="1920" aria-pressed="false">全屏</button>
+          </div>
+          <span class="spacer"></span>
+          <div class="seg" role="group" aria-label="预览外观">
+            <button id="themeLight" aria-pressed="true">日间</button>
+            <button id="themeDark" aria-pressed="false">夜间</button>
+          </div>
+          <label class="chk"><input type="checkbox" id="guidesChk"> 度量线</label>
+        </div>
+
+        <div class="demo-frame" id="demoFrame" aria-label="对话页预览，可滚动并向左跳转">
+          <div class="chat-page" id="chatPage" data-theme="light">
+            <div class="m-top">
+              <div class="m-title">
+                <span>转录区滚动与宽屏重构</span>
+                <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="m-actions">
+                <span class="m-live"><i></i>Qwen3 · 本地</span>
+                <span class="m-iconbtn" title="历史记录"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 8a5.2 5.2 0 1 0 1.4-3.6"/><path d="M2.6 2.8v2.6h2.6"/><path d="M8 5.2V8l2 1.2"/></svg></span>
+                <span class="m-iconbtn" title="新对话"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg></span>
+              </div>
+            </div>
+
+            <nav class="rail" id="turnRail" data-shown="true" aria-label="轮次导航">
+              <div class="rail-inner" id="railInner"></div>
+            </nav>
+
+            <div class="chat-col" id="chatCol">
+              <div class="transcript" id="transcript">
+                <article class="turn" data-q="先把 ChatTranscriptView 的滚动看一遍：流式输出时会整块白屏，是 LazyVStack 的问题吗？">
+                  <div class="q">先把 ChatTranscriptView 的滚动看一遍：流式输出时会整块白屏，是 LazyVStack 的问题吗？</div>
+                  <div class="who">
+                    <span class="model-ico"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.6 7.2 4.8 10.4 6 7.2 7.2 6 10.4 4.8 7.2 1.6 6 4.8 4.8Z"/></svg></span>
+                    <b>Qwen3-Coder-30B</b><span class="sep"></span><span>思考 8.4 秒</span>
+                  </div>
+                  <div class="process">
+                    <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.6v4.2l2.6 1.6"/><circle cx="8" cy="8" r="5.6"/></svg>
+                    过程 · <b>2 次工具</b> · 8.4s
+                  </div>
+                  <div class="a">
+                    <p>不是懒加载本身。白屏都发生在内容高度突然变小之后：思考块收起、工具行合拢，偏移还停在旧高度上，<code>LazyVStack</code> 按这个越界偏移算可见范围，整块视口就落空了。</p>
+                    <p>先塌缩时把偏移钉回底部，再正常跟随。</p>
+                  </div>
+                  <div class="code">
+                    <div class="code-head"><span>swift</span><span class="copy">复制<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.2" y="5.2" width="7.4" height="7.4" rx="1.6"/><path d="M10.6 5.2V4a1.4 1.4 0 0 0-1.4-1.4H4A1.4 1.4 0 0 0 2.6 4v5.2A1.4 1.4 0 0 0 4 10.6h1.2"/></svg></span></div>
+                    <pre><span class="kw">private func</span> restoreBottom(_ proxy: ScrollViewProxy) {
+    <span class="kw">guard</span> atBottom <span class="kw">else</span> { <span class="kw">return</span> }
+    scroll(proxy, force: <span class="kw">true</span>)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+        <span class="kw">guard</span> atBottom <span class="kw">else</span> { <span class="kw">return</span> }
+        scroll(proxy, force: <span class="kw">true</span>)
+    }
+}</pre>
+                  </div>
+                  <div class="actions">
+                    <span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.2" y="5.2" width="7.4" height="7.4" rx="1.6"/><path d="M10.6 5.2V4A1.4 1.4 0 0 0 9.2 2.6H4A1.4 1.4 0 0 0 2.6 4v5.2A1.4 1.4 0 0 0 4 10.6h1.2"/></svg>复制</span>
+                    <span>分支</span>
+                    <span class="tail">2.4k tok · 48 tok/s · 首字 0.6s</span>
+                  </div>
+                </article>
+
+                <article class="turn" data-q="把 restoreBottom 里那几次异步滚动收成一个函数，顺便别在生成时抢用户滚动。">
+                  <div class="q">把 restoreBottom 里那几次异步滚动收成一个函数，顺便别在生成时抢用户滚动。</div>
+                  <div class="who">
+                    <span class="model-ico"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.6 7.2 4.8 10.4 6 7.2 7.2 6 10.4 4.8 7.2 1.6 6 4.8 4.8Z"/></svg></span>
+                    <b>Qwen3-Coder-30B</b><span class="sep"></span><span>思考 3.1 秒</span>
+                  </div>
+                  <div class="process">
+                    <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.6v4.2l2.6 1.6"/><circle cx="8" cy="8" r="5.6"/></svg>
+                    过程 · <b>1 次工具</b> · 3.1s
+                  </div>
+                  <div class="a">
+                    <p>收进 <code>scheduleScroll</code>：同一帧只排一次，下一帧执行前再确认 <code>atBottom</code> 和 <code>userScrolling</code>。</p>
+                    <p>一是合并同一帧的多次请求；二是执行前再确认一次状态；三是内容塌缩时强制回到底部，但只对本来就贴着底部的人。</p>
+                  </div>
+                  <div class="actions">
+                    <span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.2" y="5.2" width="7.4" height="7.4" rx="1.6"/><path d="M10.6 5.2V4A1.4 1.4 0 0 0 9.2 2.6H4A1.4 1.4 0 0 0 2.6 4v5.2A1.4 1.4 0 0 0 4 10.6h1.2"/></svg>复制</span>
+                    <span>分支</span>
+                    <span class="tail">860 tok · 51 tok/s · 首字 0.5s</span>
+                  </div>
+                </article>
+
+                <article class="turn" data-q="跑 swift test，看看严格并发还有没有告警。">
+                  <div class="q">跑 swift test，看看严格并发还有没有告警。</div>
+                  <div class="who">
+                    <span class="model-ico"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.6 7.2 4.8 10.4 6 7.2 7.2 6 10.4 4.8 7.2 1.6 6 4.8 4.8Z"/></svg></span>
+                    <b>Qwen3-Coder-30B</b><span class="sep"></span><span>思考 2.7 秒</span>
+                  </div>
+                  <div class="process">
+                    <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.6v4.2l2.6 1.6"/><circle cx="8" cy="8" r="5.6"/></svg>
+                    过程 · <b>1 次工具</b> · 2.7s
+                  </div>
+                  <div class="a">
+                    <p>通过。0 失败，2.0 遗留的 5 条严格并发告警也收掉了。</p>
+                  </div>
+                  <div class="code">
+                    <div class="code-head"><span>zsh · swift test</span></div>
+                    <pre>Test Suite 'All tests' passed
+Executed 148 tests, with 0 failures (0 unexpected)</pre>
+                  </div>
+                  <div class="actions">
+                    <span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.2" y="5.2" width="7.4" height="7.4" rx="1.6"/><path d="M10.6 5.2V4A1.4 1.4 0 0 0 9.2 2.6H4A1.4 1.4 0 0 0 2.6 4v5.2A1.4 1.4 0 0 0 4 10.6h1.2"/></svg>复制</span>
+                    <span>分支</span>
+                    <span class="tail">340 tok · 46 tok/s · 首字 0.4s</span>
+                  </div>
+                </article>
+
+                <article class="turn" data-q="对话页铺开：列宽跟着窗口长，左侧加一条轮次索引，点一下回到那一问。">
+                  <div class="q">对话页铺开：列宽跟着窗口长，左侧加一条轮次索引，点一下回到那一问。</div>
+                  <div class="who">
+                    <span class="model-ico"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.6 7.2 4.8 10.4 6 7.2 7.2 6 10.4 4.8 7.2 1.6 6 4.8 4.8Z"/></svg></span>
+                    <b>Qwen3-Coder-30B</b><span class="pulse"></span><span>正在生成</span>
+                  </div>
+                  <div class="a">
+                    <p>方向可以。列宽按页面夹一次：下限 744，上限 1180；正文收在 860，代码和输入卡用满列。</p>
+                    <p>轨只画用户提问，一轮一根，当前轮深色。</p>
+                  </div>
+                  <div class="actions">
+                    <span class="tail">1.2k tok · 42 tok/s</span>
+                  </div>
+                </article>
+              </div>
+
+              <div class="composer">
+                <div class="ph">继续追问，或粘贴一段代码…</div>
+                <div class="row">
+                  <span class="plus"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.4v9.2M3.4 8h9.2"/></svg></span>
+                  <span class="chip">画</span>
+                  <span class="model">
+                    <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 9.4 6.6 14 8 9.4 9.4 8 14 6.6 9.4 2 8l4.6-1.4Z"/></svg>
+                    Qwen3-Coder-30B
+                  </span>
+                  <span class="send"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.4V3.6M4.4 7.2 8 3.6l3.6 3.6"/></svg></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="guides" id="guides" data-on="false" aria-hidden="true">
+              <span class="gl" data-line="rail"></span>
+              <span class="gl" data-line="colLeft"></span>
+              <span class="gl" data-line="colRight"></span>
+              <span class="gl" data-line="proseRight"></span>
+              <span class="gt ink" data-tag="rail">轨</span>
+              <span class="gt" data-tag="colLeft">列左</span>
+              <span class="gt" data-tag="colRight">列右</span>
+              <span class="gt" data-tag="proseRight">正文 860</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo-small-note">这个预览需要至少 720pt 的窗口宽度；列宽规则与读数见上方表格。</div>
+
+        <div class="readout" aria-live="polite">
+          <div class="ro"><div class="k">页面</div><b id="roPage">1152</b><small>窗口 − 侧栏 208</small></div>
+          <div class="ro"><div class="k">列宽</div><b id="roCol">1024</b><small id="roColNote">+280 vs 现状</small></div>
+          <div class="ro"><div class="k">正文</div><b id="roProse">860</b><small id="roProseNote">≈ 57 个汉字</small></div>
+          <div class="ro"><div class="k">代码 / 输入卡</div><b id="roCode">960</b><small>列 − 64</small></div>
+          <div class="ro"><div class="k">用户气泡</div><b id="roBubble">760</b><small>上限 760</small></div>
+          <div class="ro"><div class="k">轮次轨</div><b id="roRail">4 轮</b><small id="roRailNote">列左 −48</small></div>
+        </div>
+        <div class="demo-hint">
+          <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.4v6.2"/><path d="m5.2 6.2 2.8 2.8 2.8-2.8"/><path d="M3 12.6h10"/></svg>
+          <span><b>试试：</b>点左侧任意一根短线跳到那一轮；滚到别处，深色标记会跟着阅读位置移动。拖窗口滑块，列宽、正文和代码宽会一起变；勾「度量线」看列边界。</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="rail">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="sec-kicker">02 / 轮次轨</span>
+        <h2 class="sec-title">一轮一根线，深色就是现在这一轮</h2>
+        <span class="sec-note">≥2 轮才出现 · 页面 &lt;900 收起<br>轨 32 + 间隔 16 = 列左 48pt 沟槽</span>
+      </div>
+      <p class="sec-intro">轨不占正文宽度：它站在列左侧 48pt 的沟槽里，页面窄于 900pt 时整条收起。线的长度由这一轮用户提问的字数决定，<b>5 个字长 1pt，封在 32</b>，所以长短看得出来，又不会一根顶到边。它只读用户提问，助手的长回答不计入。</p>
+      <div class="anatomy">
+        <div class="zoom" role="img" aria-label="轮次轨放大两倍：四根短线，第三根是当前轮并带强调色末端；右侧是正文列">
+          <span class="col-label">正文列</span>
+          <div class="gl">
+            <b>轨 32 · 2×</b>
+            <div class="zoom-bars">
+              <i style="width:58px"></i>
+              <i style="width:44px"></i>
+              <i class="on" style="width:62px"></i>
+              <i style="width:50px"></i>
+            </div>
+          </div>
+          <div class="col-ghost">
+            <div class="ghost-q"></div>
+            <div class="ghost-line m"></div>
+            <div class="ghost-line"></div>
+            <div class="ghost-line s"></div>
+            <div class="ghost-line" style="margin-top:10px"></div>
+            <div class="ghost-line s"></div>
+          </div>
+          <span class="glabel">历史轮 · 22% 墨</span>
+          <span class="gutter">沟槽 48</span>
+        </div>
+        <ul class="spec-rows">
+          <li class="spec-row">
+            <div class="swatch"><i style="width:28px"></i></div>
+            <div class="txt"><b>标记</b><span class="mono">20–32 × 5pt，圆角 2.5</span>。宽度 = 20 + 字数 / 5，封顶 32；左端对齐同一轴线。</div>
+          </li>
+          <li class="spec-row">
+            <div class="swatch"><i class="on" style="width:28px"></i></div>
+            <div class="txt"><b>当前轮</b><span class="mono">#171717 / 夜间 #F8FAFC</span>。阅读线以上最后一轮；在顶部选第一轮，在底部选最后一轮。</div>
+          </li>
+          <li class="spec-row">
+            <div class="swatch"><i class="hot" style="width:30px"></i></div>
+            <div class="txt"><b>悬停 / 聚焦</b>放大 1.16× 并转强调色；右侧浮签给出轮次、问题前两行与字数，末尾写「跳转」。</div>
+          </li>
+          <li class="spec-row">
+            <div class="swatch"><i class="live"></i></div>
+            <div class="txt"><b>流式</b>当前标记末端 6pt 强调色。回答越长，这根线越长——它替你看进度，不闪、不动。</div>
+          </li>
+        </ul>
+      </div>
+      <p class="spec-note"><b>点击。</b>滚到该轮提问，落点距视口顶 24pt；跳转后 700ms 内不再跟随滚动改选中，避免平滑滚动经过中间轮次时选中一路乱跳。<b>键盘。</b>轨获得焦点后 ↑↓ 换轮，Return 跳转，每个标记的辅助功能名是「跳到第 3 轮：…」。<b>浮签怎么试：</b>把鼠标放到上面演示稿左侧的短线上。</p>
+    </div>
+  </section>
+
+  <section class="sec" id="variants">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="sec-kicker">03 / 取舍</span>
+        <h2 class="sec-title">三种轨，安静的那种更适合对话</h2>
+        <span class="sec-note">推荐 A：与你给的截图同构</span>
+      </div>
+      <p class="sec-intro">三种都解决「跳回第几问」，差别在平时占多少注意力。对话页已经有模型名、过程块、操作行和输入卡，轨不该再抢一层。</p>
+      <div class="variants">
+        <div class="variant rec" data-variant="A 细轨">
+          <div class="vhead"><b>A · 细轨</b><span class="badge">推荐</span></div>
+          <div class="vstage">
+            <div class="skeleton">
+              <div class="sk-q"></div><div class="sk-l"></div><div class="sk-l s"></div><div class="sk-l m"></div>
+              <div class="sk-q" style="margin-top:6px"></div><div class="sk-l"></div><div class="sk-l s"></div>
+            </div>
+            <div class="vrail">
+              <i style="width:30px"></i><i style="width:23px"></i><i class="on" style="width:28px"></i><i style="width:19px"></i><i style="width:26px"></i>
+            </div>
+          </div>
+          <p>只有长短与深浅。平时几乎不占视线，扫一眼就知道对话有几段、现在在哪。</p>
+          <div class="cost"><b>代价：</b>第一次看到不一定知道能点；悬停浮签与指针形状来补。</div>
+        </div>
+        <div class="variant" data-variant="B 编号轨">
+          <div class="vhead"><b>B · 编号轨</b></div>
+          <div class="vstage">
+            <div class="skeleton">
+              <div class="sk-q"></div><div class="sk-l"></div><div class="sk-l s"></div><div class="sk-l m"></div>
+              <div class="sk-q" style="margin-top:6px"></div><div class="sk-l"></div><div class="sk-l s"></div>
+            </div>
+            <div class="vrail">
+              <i style="width:26px"><span class="num">01</span></i>
+              <i style="width:22px"><span class="num">02</span></i>
+              <i class="on" style="width:28px"><span class="num">03</span></i>
+              <i style="width:20px"><span class="num">04</span></i>
+              <i style="width:24px"><span class="num">05</span></i>
+            </div>
+          </div>
+          <p>数字先说明「这里是一个列表」。第几问、还能跳，第一次看到就懂。</p>
+          <div class="cost"><b>代价：</b>行首多一列数字，长对话会读成目录；数字比短线更抢眼。</div>
+        </div>
+        <div class="variant" data-variant="C 比例轨">
+          <div class="vhead"><b>C · 比例轨</b></div>
+          <div class="vstage">
+            <div class="skeleton">
+              <div class="sk-q"></div><div class="sk-l"></div><div class="sk-l s"></div><div class="sk-l m"></div>
+              <div class="sk-q" style="margin-top:6px"></div><div class="sk-l"></div><div class="sk-l s"></div>
+            </div>
+            <div class="vrail cn" style="grid-template-rows:1.5fr .7fr 2.1fr .9fr 1.2fr">
+              <i></i><i class="on"></i><i></i><i></i><i></i>
+            </div>
+          </div>
+          <p>段高 = 这一轮的长度，像一条会话滚动条。回答越长，段越长；密度一眼可见。</p>
+          <div class="cost"><b>代价：</b>读起来是仪表而不是对话；短段会细到点不中，也不像你给的截图。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="states">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="sec-kicker">04 / 状态</span>
+        <h2 class="sec-title">空、密、窄、夜间，都不该出岔子</h2>
+        <span class="sec-note">轨是附属物：没有它就少一层导航<br>有了它也不能挡内容</span>
+      </div>
+      <div class="states">
+        <div class="state">
+          <div class="sh"><b>0–1 轮</b><span>不出现</span></div>
+          <div class="sv">
+            <div class="mini-col"><i class="q"></i><i></i><i style="width:72%"></i></div>
+          </div>
+          <p>少于两轮没有索引的必要；空会话连列都还没坐稳。</p>
+        </div>
+        <div class="state">
+          <div class="sh"><b>4 轮</b><span>常规</span></div>
+          <div class="sv">
+            <div class="mini-col"><i class="q"></i><i></i><i style="width:64%"></i><i class="q"></i><i></i></div>
+            <div class="vrail" style="--g:9px">
+              <i style="width:28px"></i><i style="width:22px"></i><i class="on" style="width:26px"></i><i style="width:20px"></i>
+            </div>
+          </div>
+          <p>垂直居中；标记间距 14pt，轨高约 83pt。</p>
+        </div>
+        <div class="state">
+          <div class="sh"><b>24 轮</b><span>压缩</span></div>
+          <div class="sv">
+            <div class="mini-col"><i class="q"></i><i></i><i style="width:70%"></i><i class="q"></i><i></i></div>
+            <div class="vrail" style="--g:4px">
+              <i style="width:18px"></i><i style="width:24px"></i><i style="width:16px"></i><i style="width:22px"></i>
+              <i style="width:19px"></i><i style="width:25px"></i><i style="width:17px"></i><i class="on" style="width:24px"></i>
+              <i style="width:18px"></i><i style="width:21px"></i><i style="width:16px"></i><i style="width:23px"></i>
+            </div>
+          </div>
+          <p>先收间距到 7，再收到 4；高度封顶 560，当前轮始终留在可见窗口。</p>
+        </div>
+        <div class="state">
+          <div class="sh"><b>窄窗 892</b><span>收起</span></div>
+          <div class="sv">
+            <div class="mini-col" style="width:176px"><i class="q"></i><i></i><i style="width:76%"></i><i class="q"></i><i></i></div>
+          </div>
+          <p>页面 &lt;900 时整条收起，列回到 744；不为了索引把正文挤窄。</p>
+        </div>
+        <div class="state">
+          <div class="sh"><b>流式</b><span>当前轮</span></div>
+          <div class="sv">
+            <div class="mini-col"><i class="q"></i><i></i><i style="width:60%"></i></div>
+            <div class="vrail" style="--g:9px">
+              <i style="width:24px"></i><i style="width:20px"></i><i style="width:28px"></i><i class="on live" style="width:30px"></i>
+            </div>
+          </div>
+          <p>当前线随回答变长，末端 6pt <b>强调色</b>；不呼吸、不闪烁。</p>
+        </div>
+        <div class="state states-dark">
+          <div class="sh"><b>深色</b><span>#0E111B</span></div>
+          <div class="sv">
+            <div class="mini-col"><i class="q"></i><i></i><i style="width:66%"></i><i class="q"></i><i></i></div>
+            <div class="vrail" style="--g:9px">
+              <i style="width:26px"></i><i style="width:21px"></i><i class="on" style="width:28px"></i><i class="hot" style="width:22px"></i>
+            </div>
+          </div>
+          <p>历史 28% 白，当前 #F8FAFC，悬停 / 聚焦 #FFB067。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="ship">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="sec-kicker">05 / 落地</span>
+        <h2 class="sec-title">五处改动，一个新增视图</h2>
+        <span class="sec-note">确认后才动代码<br>列宽与轨可以拆开上线</span>
+      </div>
+      <div class="impl">
+        <ol class="changes">
+          <li><b>ChatColumn</b><span>新增 <span class="mono">fluidWidth(pageWidth:)</span> 与 <span class="mono">proseWidth(column:)</span>：列 <span class="mono">clamp(页面−128, 744, 1180)</span>，正文 <span class="mono">min(列−64, 860)</span>，气泡封顶 760。原来的 <span class="mono">width(stored:pageWidth:)</span> 保留不删；这版先不接拖宽。</span></li>
+          <li><b>ChatPage</b><span><span class="mono">columnWidth</span> 改用 <span class="mono">fluidWidth</span>；轨作为转录列的兄弟视图放在页面左侧，只传轮次、当前轮和跳转闭包。页面 &lt;900 或只有 0–1 轮时直接不挂。</span></li>
+          <li><b>ChatTranscriptView</b><span>给每个用户消息挂锚点；导出 <span class="mono">scrollTo(turn:)</span>，滚动时回报当前轮。目标轮若被字节窗口裁掉，先补「加载更早」，等一行落位再滚。</span></li>
+          <li><b>新增 ChatTurnRail.swift</b><span>纯视图，<span class="mono">Equatable</span>：轮次宽度、当前轮、流式轮、跳转闭包四个输入。浮签、↑↓ 键盘与辅助功能名都在这里；不读 store，不自己算滚动。</span></li>
+          <li><b>UI-SPEC · 对话节</b><span>把列宽表、正文上限、轨的几何与出现条件写进规格，后续页面不再各自发明一套宽度。</span></li>
+          <li><b>测试</b><span><span class="mono">ChatColumn</span> 在 872 / 900 / 1152 / 1712 四个页面宽度的取值；轨在 0 / 1 / 2 轮与窄窗的可见性；跳转后当前轮的选中与落点。</span></li>
+        </ol>
+        <div class="accept">
+          <h3>验收</h3>
+          <p class="sub">默认窗口 1360，以下逐条走一遍</p>
+          <ul>
+            <li>列 <b>1024</b>，正文 <b>860</b>，代码 / 输入卡 <b>960</b>，两侧各 64。</li>
+            <li>窗口拉满 1920：列封顶 <b>1180</b>，正文仍是 <b>860</b>，代码到 <b>1116</b>。</li>
+            <li>轨只在 <b>≥2 轮</b>、页面 <b>≥900</b> 时出现；空会话与窄窗没有。</li>
+            <li>点第 3 根：第 3 问落在视口顶 <b>24pt</b>，该标记转墨色，其余回 22% 墨。</li>
+            <li>手滚时当前轮跟随；流式回答变长只改线长，不来回改选中。</li>
+            <li>减少动态下瞬移；键盘 ↑↓ 换轮、Return 跳转。</li>
+            <li>不改侧栏、不改转录排版节奏、不新增依赖。</li>
+          </ul>
+          <p class="foot">列宽与轨彼此独立：只做前两项就能先解决「宽屏更空」，轨可以随后再加。</p>
+        </div>
+      </div>
+      <div class="note-strip">
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2a4.1 4.1 0 0 0-2.4 7.4c.5.4.7.9.7 1.4v.3h3.4v-.3c0-.5.2-1 .7-1.4A4.1 4.1 0 0 0 8 2.2Z"/><path d="M6.4 13.4h3.2"/></svg>
+        <span><b>没动的：</b>侧栏、会话分组、消息行的层级、过程块与操作行、输入卡结构、滚动跟随策略。轨只是加在列外的一条附属视图，不改任何一条消息的排版。</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot-page">
+  <div class="wrap" style="display:flex;gap:16px;align-items:baseline;flex-wrap:wrap;width:100%">
+    <span><b>flashCat</b> · 对话页宽度与轮次轨 · 设计提案</span>
+    <span>2026-11-27</span>
+    <span class="spacer"></span>
+    <span>示例对话与数字为演示数据，未改任何 Swift 代码。</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var chatPage = $('chatPage');
+  var transcript = $('transcript');
+  var rail = $('turnRail');
+  var railInner = $('railInner');
+  var demoFrame = $('demoFrame');
+  var winRange = $('winRange');
+  var winOut = $('winOut');
+  var guides = $('guides');
+  var SIDEBAR = 208;
+  var PAGE_H = 560;
+  var mode = 'proposal';
+  var active = 0;
+  var lockUntil = 0;
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var turns = Array.prototype.slice.call(transcript.querySelectorAll('.turn'));
+  var questions = turns.map(function(t){ return t.getAttribute('data-q') || ''; });
+
+  function barWidth(q){ return 20 + Math.min(12, Math.round(q.length / 5)); }
+
+  questions.forEach(function(q, i){
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('data-index', String(i));
+    b.setAttribute('data-active', i === questions.length - 1 ? 'true' : 'false');
+    b.setAttribute('data-streaming', i === questions.length - 1 ? 'true' : 'false');
+    b.setAttribute('aria-label', '跳到第 ' + (i + 1) + ' 轮：' + q);
+    var bar = document.createElement('span');
+    bar.className = 'bar';
+    bar.style.width = barWidth(q) + 'px';
+    b.appendChild(bar);
+    railInner.appendChild(b);
+  });
+  var buttons = Array.prototype.slice.call(railInner.querySelectorAll('button'));
+
+  var tip = null;
+  var tipRound = null;
+  var tipState = null;
+  var tipQ = null;
+  var tipChars = null;
+
+  function ensureTip(){
+    if (tip) { return; }
+    tip = document.createElement('div');
+    tip.className = 'rail-tip';
+    tip.innerHTML = '<div class="n"><b></b><span></span></div><div class="qtext"></div>' +
+      '<div class="meta"><span class="chars"></span><span class="go">跳转' +
+      '<svg viewBox="0 0 12 12" aria-hidden="true" width="9" height="9"><path d="M2.4 6h7.2M6.6 2.8 9.8 6 6.6 9.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+      '</span></div>';
+    railInner.appendChild(tip);
+    tipRound = tip.querySelector('.n b');
+    tipState = tip.querySelector('.n span');
+    tipQ = tip.querySelector('.qtext');
+    tipChars = tip.querySelector('.chars');
+  }
+
+  function showTip(btn){
+    ensureTip();
+    var i = Number(btn.getAttribute('data-index'));
+    tipRound.textContent = '第 ' + String(i + 1).padStart(2, '0') + ' 轮';
+    tipState.textContent = i === active ? '当前' : '';
+    tipQ.textContent = questions[i];
+    tipChars.textContent = questions[i].length + ' 字';
+    tip.style.top = (btn.offsetTop + btn.offsetHeight / 2) + 'px';
+    tip.setAttribute('data-show', 'true');
+  }
+  function hideTip(){ if (tip) { tip.setAttribute('data-show', 'false'); } }
+
+  function setActive(i){
+    active = i;
+    buttons.forEach(function(b, idx){
+      b.setAttribute('data-active', idx === i ? 'true' : 'false');
+      if (idx === i) { b.setAttribute('aria-current', 'true'); }
+      else { b.removeAttribute('aria-current'); }
+    });
+  }
+
+  function jumpTo(i){
+    var turn = turns[i];
+    if (!turn) { return; }
+    setActive(i);
+    lockUntil = Date.now() + 800;
+    var top = Math.max(0, turn.offsetTop - 24);
+    if (reduceMotion) { transcript.scrollTop = top; }
+    else { transcript.scrollTo({ top: top, behavior: 'smooth' }); }
+    try { buttons[i].focus({ preventScroll: true }); } catch (e) { buttons[i].focus(); }
+  }
+
+  buttons.forEach(function(btn){
+    btn.addEventListener('mouseenter', function(){ showTip(btn); });
+    btn.addEventListener('focus', function(){ showTip(btn); });
+    btn.addEventListener('mouseleave', hideTip);
+    btn.addEventListener('blur', hideTip);
+    btn.addEventListener('click', function(){ jumpTo(Number(btn.getAttribute('data-index'))); });
+  });
+
+  rail.addEventListener('keydown', function(e){
+    var el = document.activeElement;
+    if (!el || !el.getAttribute || el.getAttribute('data-index') === null) { return; }
+    var i = Number(el.getAttribute('data-index'));
+    if (e.key === 'ArrowDown') { e.preventDefault(); buttons[Math.min(buttons.length - 1, i + 1)].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); buttons[Math.max(0, i - 1)].focus(); }
+    else if (e.key === 'Enter') { e.preventDefault(); jumpTo(i); }
+  });
+
+  var ticking = false;
+  transcript.addEventListener('scroll', function(){
+    if (Date.now() < lockUntil || ticking) { return; }
+    ticking = true;
+    window.requestAnimationFrame(function(){
+      ticking = false;
+      updateFromScroll();
+    });
+  }, { passive: true });
+
+  function updateFromScroll(){
+    if (!buttons.length) { return; }
+    var line = transcript.scrollTop + transcript.clientHeight * 0.24;
+    var nearBottom = transcript.scrollTop + transcript.clientHeight >= transcript.scrollHeight - 8;
+    var idx = 0;
+    turns.forEach(function(t, i){ if (t.offsetTop <= line) { idx = i; } });
+    if (nearBottom) { idx = turns.length - 1; }
+    if (idx !== active) { setActive(idx); }
+  }
+
+  function guide(name, x, on){
+    var line = document.querySelector('[data-line="' + name + '"]');
+    var tag = document.querySelector('[data-tag="' + name + '"]');
+    if (!line || !tag) { return; }
+    line.style.display = on ? '' : 'none';
+    tag.style.display = on ? '' : 'none';
+    line.style.left = x + 'px';
+    tag.style.left = x + 'px';
+  }
+
+  function layout(){
+    var win = Number(winRange.value);
+    winOut.textContent = String(win);
+    var page = win - SIDEBAR;
+    var compact = page < 900;
+    var col;
+    if (mode === 'current') { col = Math.min(744, page - 48); }
+    else if (compact) { col = Math.min(744, page - 48); }
+    else { col = Math.min(1180, Math.max(744, page - 128)); }
+    var prose = Math.min(col - 64, 860);
+    var code = col - 64;
+    var bubble = Math.min(col - 152, 760);
+    var railShown = mode === 'proposal' && !compact && turns.length >= 2;
+    var colLeft = (page - col) / 2;
+    var railLeft = Math.max(16, colLeft - 48);
+
+    chatPage.style.width = page + 'px';
+    chatPage.style.setProperty('--page-w', page + 'px');
+    chatPage.style.setProperty('--col-w', col + 'px');
+    chatPage.style.setProperty('--col-left', colLeft + 'px');
+    chatPage.style.setProperty('--prose-w', prose + 'px');
+    chatPage.style.setProperty('--code-w', code + 'px');
+    chatPage.style.setProperty('--bubble-w', bubble + 'px');
+    chatPage.style.setProperty('--rail-left', railLeft + 'px');
+    rail.setAttribute('data-shown', String(railShown));
+
+    var avail = demoFrame.clientWidth;
+    if (avail > 0) {
+      var scale = Math.min(1, avail / page);
+      var left = Math.max(0, (avail - page * scale) / 2);
+      chatPage.style.transform = 'translate3d(' + left + 'px,0,0) scale(' + scale + ')';
+      demoFrame.style.height = Math.round(PAGE_H * scale) + 'px';
+    }
+
+    $('roPage').textContent = String(page);
+    $('roCol').textContent = String(col);
+    $('roColNote').textContent = mode === 'current' ? '现状 · 不随窗口' : '+' + (col - 744) + ' vs 现状';
+    $('roProse').textContent = String(prose);
+    $('roProseNote').textContent = '≈ ' + Math.round(prose / 15) + ' 个汉字';
+    $('roCode').textContent = String(code);
+    $('roBubble').textContent = String(bubble);
+    $('roRail').textContent = railShown ? (questions.length + ' 轮') : '隐藏';
+    $('roRailNote').textContent = railShown ? '列左 −48' : (compact ? '页面 < 900 收起' : '现状模式');
+
+    guide('rail', railLeft + 16, railShown);
+    guide('colLeft', colLeft, true);
+    guide('colRight', colLeft + col, true);
+    var proseTag = document.querySelector('[data-tag="proseRight"]');
+    if (proseTag) { proseTag.textContent = '正文 ' + prose; }
+    guide('proseRight', colLeft + 32 + prose, true);
+  }
+
+  function setMode(next){
+    mode = next;
+    $('modeCurrent').setAttribute('aria-pressed', String(next === 'current'));
+    $('modeProposal').setAttribute('aria-pressed', String(next === 'proposal'));
+    layout();
+  }
+
+  $('modeCurrent').addEventListener('click', function(){ setMode('current'); });
+  $('modeProposal').addEventListener('click', function(){ setMode('proposal'); });
+
+  winRange.addEventListener('input', function(){
+    var w = Number(winRange.value);
+    Array.prototype.forEach.call(document.querySelectorAll('#presets button'), function(b){
+      b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-w')) === w));
+    });
+    layout();
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('#presets button'), function(b){
+    b.addEventListener('click', function(){
+      winRange.value = b.getAttribute('data-w');
+      Array.prototype.forEach.call(document.querySelectorAll('#presets button'), function(x){
+        x.setAttribute('aria-pressed', String(x === b));
+      });
+      layout();
+    });
+  });
+
+  function setTheme(name){
+    chatPage.setAttribute('data-theme', name);
+    $('themeLight').setAttribute('aria-pressed', String(name === 'light'));
+    $('themeDark').setAttribute('aria-pressed', String(name === 'dark'));
+  }
+  $('themeLight').addEventListener('click', function(){ setTheme('light'); });
+  $('themeDark').addEventListener('click', function(){ setTheme('dark'); });
+
+  $('guidesChk').addEventListener('change', function(){
+    guides.setAttribute('data-on', String($('guidesChk').checked));
+  });
+
+  window.addEventListener('resize', layout);
+
+  setTheme('light');
+  layout();
+  window.requestAnimationFrame(function(){
+    transcript.scrollTop = transcript.scrollHeight;
+    updateFromScroll();
+  });
+})();
+</script>
+
+
+</body>
+</html>

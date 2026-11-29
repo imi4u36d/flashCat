@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="description" content="flashCat 2.0 对话页实测：16 条卡顿、视觉、交互与动画问题，含现场截图、代码位置与建议方向。">
+<title>flashCat · 对话实测问题清单</title>
+<style>
+/* ============================================================
+   flashCat · 对话页实测
+   一页确认单。证据是截图与代码位置，不是设计稿。
+   所有可调值收在 :root；页面只依赖系统字体与同目录资源。
+   ============================================================ */
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{
+  margin:0;color:var(--ink);overflow-x:hidden;
+  background:
+    radial-gradient(980px 520px at 6% -10%,rgba(255,134,47,.11),transparent 64%),
+    linear-gradient(rgba(16,23,37,.032) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(16,23,37,.032) 1px,transparent 1px),
+    var(--paper);
+  background-size:auto,32px 32px,32px 32px,auto;
+  font:14px/1.72 var(--sans);
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--accent);text-underline-offset:2px}
+::selection{background:rgba(255,134,47,.24)}
+:root{
+  --ink:#101725;--ink2:#435166;--ink3:#5C6B7F;--ink4:#7A8797;
+  --paper:#F4F5F9;--surface:#FFFFFF;--surface-2:#FAFAFC;
+  --line:rgba(16,23,37,.10);--line2:rgba(16,23,37,.17);
+  --accent:#B0350A;--accent-deep:#8E2A06;--accent-fill:#FF862F;--accent-soft:#FFF1E8;
+  --accent-line:rgba(194,54,8,.24);
+  --danger:#B42318;--danger-soft:#FFF1F0;--danger-line:rgba(180,35,24,.22);
+  --ok:#1F7A4D;--ok-soft:#EFF8F2;
+  --mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;
+  --radius:18px;--radius-sm:10px;
+  --shadow:0 18px 44px rgba(16,23,37,.10),0 1px 2px rgba(16,23,37,.08);
+  --maxw:1200px;
+}
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 32px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ico{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+
+/* ---------- 顶部 ---------- */
+.topline{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:22px 0 0;font:10.5px/1.4 var(--mono);letter-spacing:.1em;color:var(--ink3);text-transform:uppercase}
+.topline .brand{display:flex;align-items:center;gap:9px;color:var(--ink2)}
+.topline .mark{width:17px;height:17px;border-radius:5px;background:var(--accent-fill);display:grid;place-items:center;color:#2A1205;font:700 10px/1 var(--mono);letter-spacing:0}
+.topline .right{display:flex;align-items:center;gap:16px;text-transform:none;letter-spacing:.04em;flex-wrap:wrap;justify-content:flex-end}
+.topline a{color:var(--ink3);text-decoration:none;border-bottom:1px solid transparent}
+.topline a:hover{color:var(--accent);border-bottom-color:var(--accent-line)}
+
+/* ---------- Hero ---------- */
+.hero{padding:58px 0 0}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);gap:54px;align-items:center}
+.hero-grid>*{min-width:0}
+.kicker{display:flex;align-items:center;gap:9px;font:10.5px/1.4 var(--mono);letter-spacing:.13em;color:var(--ink3);text-transform:uppercase}
+.kicker .dot{width:5px;height:5px;border-radius:50%;background:var(--accent-fill);flex:none}
+h1{margin:22px 0 18px;max-width:820px;overflow-wrap:anywhere;font-size:clamp(36px,4.4vw,56px);line-height:1.06;font-weight:700;letter-spacing:-.048em;text-wrap:balance}
+h1 em{font-style:normal;color:var(--accent);background:linear-gradient(transparent 66%,rgba(255,134,47,.34) 66%)}
+.lead{max-width:720px;margin:0;font-size:16px;line-height:1.9;color:#3B485C;text-wrap:pretty}
+.lead b{color:var(--ink);font-weight:600}
+.hero-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:26px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:0 16px;border-radius:9px;border:1px solid transparent;font-size:13px;font-weight:600;text-decoration:none;cursor:pointer;transition:transform .16s ease,background .16s ease,border-color .16s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.primary:hover{background:var(--accent-deep)}
+.btn.ghost{background:rgba(255,255,255,.6);color:var(--ink2);border-color:var(--line2)}
+.btn.ghost:hover{background:#fff;border-color:var(--ink3)}
+.hero-meta{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:18px;font:10.5px/1.6 var(--mono);color:var(--ink4);letter-spacing:.02em}
+.hero-meta span{display:inline-flex;align-items:center;gap:6px}
+.hero-meta i{width:3px;height:3px;border-radius:50%;background:var(--ink4);display:inline-block}
+.hero-shot{margin:0;align-self:center}
+.hero-shot a{display:block;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow);cursor:zoom-in}
+.hero-shot img{display:block;width:100%;height:auto}
+.hero-shot figcaption{margin-top:10px;font-size:11.5px;line-height:1.65;color:var(--ink3)}
+.hero-shot .cap-mark{font:10px var(--mono);letter-spacing:.1em;color:var(--accent);text-transform:uppercase;margin-right:7px}
+
+/* ---------- 数字条 ---------- */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);margin:44px 0 0;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2)}
+.stat{padding:16px 22px 18px 0;border-right:1px solid var(--line)}
+.stat:last-child{border-right:0;padding-right:0}
+.stat .k{font:10px/1.3 var(--mono);letter-spacing:.11em;color:var(--ink3);text-transform:uppercase}
+.stat b{display:block;margin-top:7px;font-size:26px;line-height:1.2;font-weight:650;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.stat small{display:block;margin-top:2px;font-size:11.5px;line-height:1.5;color:var(--ink3)}
+.stat b .u{font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0}
+
+/* ---------- 短名单 ---------- */
+.shortlist{margin-top:58px;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2)}
+.short-head{display:flex;align-items:baseline;gap:14px;padding:18px 0 12px;flex-wrap:wrap}
+.short-head .k{font:10px var(--mono);letter-spacing:.13em;color:var(--accent);text-transform:uppercase}
+.short-head h2{margin:0;font-size:16px;font-weight:650;letter-spacing:-.015em}
+.short-head p{margin:0 0 0 auto;font-size:11.5px;color:var(--ink3)}
+.short-item{display:grid;grid-template-columns:58px minmax(0,1fr) 20px;gap:16px;align-items:center;padding:14px 2px;border-top:1px solid var(--line);text-decoration:none;color:inherit}
+.short-item:hover{background:rgba(255,255,255,.62)}
+.short-item .txt b{display:block;font-size:14px;font-weight:600;letter-spacing:-.01em}
+.short-item .txt span{display:block;margin-top:2px;font-size:12px;color:var(--ink3);line-height:1.55}
+.short-item .arr{color:var(--ink4);transition:transform .16s ease,color .16s ease}
+.short-item:hover .arr{transform:translateX(3px);color:var(--accent)}
+.stamp{display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 7px;border:1px solid;border-radius:5px;font:10.5px/1 var(--mono);letter-spacing:.08em;white-space:nowrap}
+.stamp.p0{background:var(--danger);color:#fff;border-color:var(--danger)}
+.stamp.p1{background:var(--accent-soft);color:var(--accent-deep);border-color:var(--accent-line)}
+.stamp.p2{background:rgba(16,23,37,.05);color:var(--ink3);border-color:var(--line)}
+
+/* ---------- 章节 ---------- */
+.sec{padding:64px 0 0;scroll-margin-top:92px}
+.sec-head{display:flex;align-items:baseline;gap:14px;margin:0 0 18px;flex-wrap:wrap}
+.sec-kicker{font:10px/1.4 var(--mono);letter-spacing:.13em;color:var(--accent);text-transform:uppercase;white-space:nowrap}
+.sec h2{margin:0;font-size:clamp(25px,3vw,33px);line-height:1.2;font-weight:650;letter-spacing:-.032em;text-wrap:balance}
+.sec-note{margin-left:auto;max-width:360px;font-size:11.5px;line-height:1.6;color:var(--ink3);text-align:right}
+.sec-intro{max-width:800px;margin:-2px 0 22px;font-size:14.5px;line-height:1.85;color:var(--ink2);text-wrap:pretty}
+.sec-intro b{color:var(--ink);font-weight:600}
+
+/* ---------- 操作记录 ---------- */
+.timeline{list-style:none;margin:24px 0 0;padding:0;border-top:1px solid var(--line2)}
+.timeline li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:22px;padding:14px 0;border-bottom:1px solid var(--line)}
+.timeline time{font:11px/1.6 var(--mono);color:var(--accent);letter-spacing:.02em;padding-top:2px}
+.timeline b{display:block;font-size:13.5px;font-weight:600;letter-spacing:-.005em}
+.timeline p{margin:2px 0 0;font-size:12.5px;line-height:1.7;color:var(--ink3)}
+.timeline code{font:11px var(--mono);color:var(--ink2);background:rgba(16,23,37,.055);padding:1px 4px;border-radius:4px}
+
+/* ---------- 筛选 ---------- */
+.filters{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;padding:11px 0 12px;margin:6px 0 20px;background:rgba(244,245,249,.9);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.fgroup{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.flabel{font:9.5px var(--mono);letter-spacing:.12em;color:var(--ink4);text-transform:uppercase;margin-right:1px}
+.chip{display:inline-flex;align-items:center;gap:5px;min-height:27px;padding:0 10px;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.55);color:var(--ink2);font-size:12px;cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
+.chip:hover{background:#fff;border-color:var(--ink3)}
+.chip[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.chip .n{font:10px var(--mono);opacity:.62}
+.sev .chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.filters .count{margin-left:auto;font:10.5px var(--mono);color:var(--ink3);white-space:nowrap}
+.filters .count b{color:var(--ink);font-weight:600}
+
+/* ---------- 问题卡 ---------- */
+.issue-list{display:flex;flex-direction:column;gap:18px}
+.issue{position:relative;scroll-margin-top:92px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px 26px 26px;box-shadow:0 1px 0 rgba(16,23,37,.03)}
+.issue[hidden]{display:none}
+.issue.p0{border-top:3px solid var(--danger);background:linear-gradient(180deg,var(--danger-soft),#fff 150px)}
+.issue.p1{border-top:3px solid var(--accent-fill)}
+.issue.p2{border-top:3px solid var(--line2)}
+.issue.picked{border-color:var(--accent-line);box-shadow:0 0 0 4px var(--accent-soft),0 1px 0 rgba(16,23,37,.03)}
+.issue-head{display:flex;align-items:center;gap:10px;padding-right:112px;margin-bottom:15px;flex-wrap:wrap}
+.issue-meta{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.id{font:11px var(--mono);letter-spacing:.04em;color:var(--ink3)}
+.cat{font:10px var(--mono);letter-spacing:.09em;color:var(--ink4);text-transform:uppercase}
+.mini-tag{display:inline-flex;align-items:center;height:20px;padding:0 6px;border:1px dashed var(--accent-line);border-radius:4px;font:9.5px var(--mono);letter-spacing:.04em;color:var(--accent-deep);background:var(--accent-soft)}
+.issue-grid{display:grid;grid-template-columns:minmax(0,1.03fr) minmax(0,.97fr);gap:30px;align-items:start}
+.issue.wide .issue-grid{grid-template-columns:1fr}
+.issue.wide .issue-copy{max-width:860px}
+.issue h3{margin:0 0 11px;font-size:clamp(20px,2.1vw,25px);line-height:1.28;font-weight:650;letter-spacing:-.028em;text-wrap:balance}
+.observed{margin:0 0 13px;font-size:13.5px;line-height:1.86;color:var(--ink2);text-wrap:pretty}
+.observed b{color:var(--ink);font-weight:600}
+.label{display:inline-block;margin-right:8px;font:9.5px var(--mono);letter-spacing:.1em;color:var(--accent);text-transform:uppercase;vertical-align:1px}
+.code-ref{margin:0 0 3px;font:10.5px/1.9 var(--mono);color:var(--ink3);word-break:break-word}
+.code-ref code{background:rgba(16,23,37,.055);color:var(--ink2);padding:1px 4px;border-radius:4px}
+.direction{margin:13px 0 0;padding-left:12px;border-left:2px solid var(--accent-soft);font-size:13px;line-height:1.82;color:var(--ink2)}
+.direction b{color:var(--ink);font-weight:600}
+details.root{margin-top:13px;border-top:1px solid var(--line);padding-top:9px}
+details.root summary{cursor:pointer;font:10px var(--mono);letter-spacing:.08em;color:var(--ink4);list-style:none;display:flex;align-items:center;gap:6px}
+details.root summary::-webkit-details-marker{display:none}
+details.root summary::before{content:"";width:0;height:0;border-left:4px solid var(--ink4);border-top:3.5px solid transparent;border-bottom:3.5px solid transparent;transition:transform .15s ease}
+details.root[open] summary::before{transform:rotate(90deg)}
+details.root pre{margin:9px 0 0;background:#0F1724;color:#DDE3EC;border-radius:9px;padding:13px 15px;overflow:auto;font:11px/1.65 var(--mono)}
+details.root pre .cm{color:#8FA0B5}
+.evidence{display:flex;flex-direction:column;gap:12px;margin:0}
+.evidence figure{margin:0}
+.evidence .shot{display:block;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--surface-2);cursor:zoom-in}
+.evidence img{display:block;width:100%;height:auto}
+.evidence figcaption{margin-top:7px;font-size:11px;line-height:1.6;color:var(--ink3)}
+.evidence .hint{font:9.5px var(--mono);letter-spacing:.04em;color:var(--ink4);white-space:nowrap;margin-left:4px}
+.evidence-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.evidence.wide-shot{max-width:100%}
+.evidence .narrow{max-width:420px}
+.evidence .half{max-width:560px}
+.evidence .mid{max-width:640px}
+.evidence .code-shot{max-width:320px}
+
+/* ---------- 勾选 ---------- */
+.pick{position:absolute;top:21px;right:22px;display:inline-flex;align-items:center;gap:7px;cursor:pointer;user-select:none}
+.pick input{position:absolute;width:1px;height:1px;opacity:0}
+.pick .box{width:20px;height:20px;border:1.5px solid var(--line2);border-radius:6px;background:#fff;display:grid;place-items:center;transition:background .15s ease,border-color .15s ease,transform .15s ease}
+.pick .box svg{width:12px;height:12px;stroke:#fff;stroke-width:2.4;fill:none;opacity:0;transform:scale(.6);transition:opacity .12s ease,transform .12s ease}
+.pick input:checked + .box{background:var(--accent);border-color:var(--accent)}
+.pick input:checked + .box svg{opacity:1;transform:scale(1)}
+.pick input:focus-visible + .box{outline:2px solid var(--accent-fill);outline-offset:2px}
+.pick .ptext{font:9.5px var(--mono);letter-spacing:.05em;color:var(--ink4)}
+.pick:hover .ptext{color:var(--ink2)}
+
+/* ---------- 通过项 ---------- */
+.passes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:22px}
+.pass{display:flex;gap:10px;padding:12px 14px;border:1px solid rgba(31,122,77,.16);border-radius:10px;background:var(--ok-soft);font-size:12.5px;line-height:1.65;color:var(--ink2)}
+.pass svg{width:15px;height:15px;flex:none;margin-top:2px;color:var(--ok);fill:none;stroke:currentColor;stroke-width:2}
+.pass b{color:var(--ink);font-weight:600}
+
+/* ---------- 顺序 ---------- */
+.phases{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:24px}
+.phase{border-top:2px solid var(--ink);padding-top:13px}
+.phase .num{font:10px var(--mono);letter-spacing:.13em;color:var(--accent);text-transform:uppercase}
+.phase h3{margin:6px 0 6px;font-size:16px;line-height:1.35;font-weight:650;letter-spacing:-.015em}
+.phase p{margin:0;font-size:12.5px;line-height:1.7;color:var(--ink3)}
+.phase .ids{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}
+.phase .ids a{font:9.5px var(--mono);letter-spacing:.03em;color:var(--ink2);text-decoration:none;border:1px solid var(--line);border-radius:4px;padding:3px 6px;background:rgba(255,255,255,.55)}
+.phase .ids a:hover{border-color:var(--accent-line);color:var(--accent-deep);background:var(--accent-soft)}
+
+/* ---------- 口径 ---------- */
+.caveats{display:grid;grid-template-columns:1fr 1fr;gap:16px 34px;margin-top:22px;padding:22px 24px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.66)}
+.caveats p{margin:0;font-size:12px;line-height:1.8;color:var(--ink3)}
+.caveats b{color:var(--ink2);font-weight:600}
+.caveats code{font:10.5px var(--mono);color:var(--ink2);background:rgba(16,23,37,.055);padding:1px 4px;border-radius:4px}
+
+/* ---------- 收尾 ---------- */
+.signoff{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;align-items:end;margin:64px 0 0;padding:42px 44px;border-radius:22px;background:var(--ink);color:#fff}
+.signoff .k{font:10px var(--mono);letter-spacing:.14em;color:var(--accent-fill);text-transform:uppercase}
+.signoff h2{margin:12px 0 8px;font-size:clamp(28px,3.5vw,40px);line-height:1.12;letter-spacing:-.04em;font-weight:650;text-wrap:balance}
+.signoff p{max-width:620px;margin:0;font-size:13px;line-height:1.8;color:rgba(255,255,255,.68)}
+.signoff .btn{background:var(--accent-fill);color:#2A1205;border-color:var(--accent-fill);min-height:40px;padding:0 18px;white-space:nowrap}
+.signoff .btn:hover{background:#FFA45C}
+.pagefoot{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:26px 0 34px;font:10px var(--mono);letter-spacing:.06em;color:var(--ink4);text-transform:uppercase;flex-wrap:wrap}
+.pagefoot a{color:var(--ink4);text-decoration:none;border-bottom:1px solid transparent}
+.pagefoot a:hover{color:var(--accent);border-bottom-color:var(--accent-line)}
+
+/* ---------- 确认条 ---------- */
+.pickbar{position:fixed;left:50%;bottom:22px;z-index:40;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:9px 11px 9px 19px;border-radius:999px;background:var(--ink);color:#fff;box-shadow:0 18px 46px rgba(16,23,37,.3);font-size:12px;white-space:nowrap}
+.pickbar[hidden]{display:none}
+.pickbar .sum{font:11px var(--mono);letter-spacing:.02em;color:rgba(255,255,255,.62)}
+.pickbar .sum b{font-size:13px;color:var(--accent-fill);font-weight:600}
+.pickbar .copy{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 13px;border:0;border-radius:999px;background:var(--accent-fill);color:#2A1205;font-size:11.5px;font-weight:600;cursor:pointer}
+.pickbar .copy:hover{background:#FFA45C}
+.pickbar .clear{border:0;background:transparent;color:rgba(255,255,255,.55);font-size:11px;cursor:pointer;padding:4px 2px}
+.pickbar .clear:hover{color:#fff}
+.pickbar svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2}
+
+/* ---------- 放大 ---------- */
+dialog#lightbox{max-width:94vw;max-height:94vh;padding:0;border:0;background:transparent;overflow:visible}
+dialog#lightbox::backdrop{background:rgba(10,14,24,.84);backdrop-filter:blur(6px)}
+.lightbox-card{margin:0;max-width:90vw;max-height:88vh;overflow:auto;background:#fff;border-radius:14px;padding:10px;box-shadow:0 30px 80px rgba(0,0,0,.35)}
+.lightbox-card img{display:block;max-width:86vw;max-height:76vh;width:auto;height:auto;border-radius:8px;margin:0 auto}
+.lightbox-card figcaption{max-width:880px;margin:10px auto 2px;padding:0 4px;font-size:11.5px;line-height:1.6;color:var(--ink3)}
+.lightbox-close{position:fixed;top:18px;right:20px;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.24);background:rgba(16,23,37,.72);color:#fff;display:grid;place-items:center;cursor:pointer;z-index:2}
+.lightbox-close:hover{background:var(--accent)}
+.lightbox-close svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2}
+
+/* ---------- 空筛选 ---------- */
+.empty-filter{display:none;padding:34px 24px;border:1px dashed var(--line2);border-radius:12px;text-align:center;font-size:13px;color:var(--ink3);background:rgba(255,255,255,.55)}
+.empty-filter.show{display:block}
+
+/* ---------- 响应 ---------- */
+@media (max-width:1080px){
+  .hero-grid{grid-template-columns:minmax(0,1fr) minmax(260px,.72fr);gap:34px}
+  .issue-grid{grid-template-columns:minmax(0,1fr) minmax(0,.9fr);gap:22px}
+}
+@media (max-width:860px){
+  .wrap{padding:0 22px}
+  .hero{padding-top:38px}
+  .hero-grid{grid-template-columns:minmax(0,1fr);gap:28px}
+  .hero-shot{max-width:620px}
+  .stats{grid-template-columns:1fr 1fr}
+  .stat:nth-child(2){border-right:0}
+  .stat:nth-child(1),.stat:nth-child(2){border-bottom:1px solid var(--line)}
+  .issue-grid{grid-template-columns:1fr;gap:20px}
+  .issue.wide .issue-copy{max-width:none}
+  .filters{top:0}
+  .phases{grid-template-columns:1fr;gap:18px}
+  .caveats{grid-template-columns:1fr}
+  .signoff{grid-template-columns:1fr;padding:34px 28px}
+  .signoff .btn{justify-self:start}
+  .passes{grid-template-columns:1fr}
+}
+@media (max-width:620px){
+  .wrap{padding:0 16px}
+  .topline{font-size:9.5px;gap:12px;flex-wrap:wrap}
+  .topline .right{gap:10px}
+  h1{font-size:clamp(30px,8vw,38px);letter-spacing:-.04em}
+  .lead{font-size:15px}
+  .stats{grid-template-columns:1fr 1fr}
+  .stat{padding:13px 14px 14px 0}
+  .stat b{font-size:22px}
+  .short-item{grid-template-columns:52px minmax(0,1fr) 16px;gap:10px}
+  .short-head p{display:none}
+  .sec{padding-top:48px}
+  .sec-note{margin-left:0;text-align:left;max-width:none}
+  .filters{gap:8px;padding:10px 0}
+  .filters .count{margin-left:0;width:100%;text-align:right}
+  .issue{padding:20px 18px 22px;border-radius:14px}
+  .issue-head{padding-right:38px}
+  .pick{top:17px;right:16px}
+  .pick .ptext{display:none}
+  .timeline li{grid-template-columns:74px minmax(0,1fr);gap:12px}
+  .evidence-grid{grid-template-columns:1fr}
+  .pickbar{left:14px;right:14px;bottom:14px;transform:none;justify-content:space-between;padding:9px 10px 9px 14px}
+  .pickbar .sum{font-size:10px}
+  .pagefoot{padding-bottom:86px}
+}
+
+.caveat{min-width:0}
+.caveat dt{font:12px/1.5 var(--sans);font-weight:600;color:var(--ink2);margin:0 0 2px}
+.caveat dd{margin:0;font-size:14px;line-height:1.75;color:var(--ink3)}
+.topline a{display:inline-flex;align-items:center;min-height:24px}
+.phase .ids a{display:inline-flex;align-items:center;min-height:24px}
+.pickbar .clear{display:inline-flex;align-items:center;min-height:24px}
+
+/* 可读性下限：小于 12px 的元数据统一抬到 12；正文抬到 14 */
+.mark,.topline,.topline .right,.topline a,.kicker,.hero-meta,.stat .k,.stat small,.short-head .k,.short-head p,.stamp,.mini-tag,.sec-kicker,.sec-note,.timeline time,.chip .n,.filters .count,.id,.cat,.label,.code-ref,.evidence figcaption,.evidence .hint,.pick .ptext,.phase .num,.phase .ids a,.caveat dt,.caveats code,.signoff .k,.pagefoot,.pickbar .sum,.pickbar .copy,.pickbar .clear,details.root summary,.lightbox-card figcaption{font-size:12px}
+.observed,.direction,.timeline p,.pass,.phase p,.short-item .txt span,.caveat dd,.signoff p,.empty-filter{font-size:14px}
+.cat,.pick .ptext,.hint{color:var(--ink3)}
+details.root summary{color:var(--ink2)}
+.pagefoot,.hero-meta{color:var(--ink3)}
+.stamp.p2{color:var(--ink2)}
+.pickbar .sum,.pickbar .clear{color:rgba(255,255,255,.8)}
+.signoff p{color:rgba(255,255,255,.8)}
+@media (max-width:620px){.pick .box{width:24px;height:24px}}
+
+
+.mark{font-size:12px}
+.hero-shot .cap-mark{font-size:12px}
+.hero-shot figcaption{font-size:12px}
+.evidence .hint{color:var(--ink2);font-size:12px}
+.caveats code{line-height:1.6}
+.shot-link{display:block;min-height:24px}
+
+
+.topline .mark{font-size:12px}
+.code-ref{font-size:14px}
+.chip .n{opacity:.9}
+.pagefoot a{display:inline-flex;align-items:center;min-height:24px}
+
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+<main class="wrap" id="top">
+
+  <div class="topline">
+    <div class="brand"><span class="mark">fc</span><span>flashCat / 对话页实测 / 2026-11-27</span></div>
+    <div class="right"><a href="#issues">16 条清单</a><a href="#order">建议顺序</a><a href="#caveats">口径</a></div>
+  </div>
+
+  <header class="hero">
+    <div class="hero-grid">
+      <div>
+        <div class="kicker"><span class="dot"></span>2.0.0 / feat/plugin-workspace / 现场记录</div>
+        <h1>我把<em>对话</em>实际用了一遍，<br>问题都在这儿。</h1>
+        <p class="lead">不是读代码猜的。我在运行中的 flashCat 2.0 里建会话、发消息、拒绝了一次删除、切换会话、展开工作历史，还让模型写了 284 行 Swift。下面 <b>16 条</b>都配现场截图和代码位置；先勾你要改的，我再动代码。</p>
+        <div class="hero-actions">
+          <a class="btn primary" href="#issues">看问题清单<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg></a>
+          <a class="btn ghost" href="#session">操作记录</a>
+        </div>
+        <div class="hero-meta">
+          <span><i></i>Splash 1.7.3</span>
+          <span><i></i>Inkling-2-Mini</span>
+          <span><i></i>思考级别「极高」</span>
+          <span><i></i>1920×1080 副屏</span>
+        </div>
+      </div>
+      <figure class="hero-shot">
+        <a href="chat-review-assets/newchat-hero2.jpg" class="shot-link" data-caption="实测现场：新会话空态。输入卡里没有提示，发送键却是全紫的。">
+          <img src="chat-review-assets/newchat-hero2.jpg" width="870" height="410" alt="flashCat 新会话空态截图：猫图标和「有什么可以帮你的?」，下面的输入卡没有占位提示，发送键是全紫的。">
+        </a>
+        <figcaption><span class="cap-mark">现场</span>新会话空态：输入卡里没有提示，发送键却是全紫的。这张图在 V-02 里还会再出现。</figcaption>
+      </figure>
+    </div>
+
+    <div class="stats" aria-label="实测数字">
+      <div class="stat"><div class="k">实测问题</div><b>16 <span class="u">条</span></b><small>2 P0 · 9 P1 · 5 P2</small></div>
+      <div class="stat"><div class="k">删除请求</div><b>1 <span class="u">次</span></b><small>批准 0 · 拒绝 1</small></div>
+      <div class="stat"><div class="k">最长回答</div><b>2,855 <span class="u">tokens</span></b><small>284 行代码块 · 页脚读数</small></div>
+      <div class="stat"><div class="k">问题类别</div><b>4 <span class="u">类</span></b><small>卡顿 · 视觉 · 交互 · 动画</small></div>
+    </div>
+  </header>
+
+  <section class="shortlist" aria-labelledby="shortTitle">
+    <div class="short-head"><span class="k">01 / 先看</span><h2 id="shortTitle">如果只看五条</h2><p>安全 → 安全 → 阅读 → 输入 → 找回会话</p></div>
+    <a class="short-item" href="#I-01"><span class="stamp p0">P0</span><span class="txt"><b>拒绝的删除，被记成了一次文件变更</b><span>拒绝后仍出现「1 个文件变更 / index.html 删除」，工具行也没有「已拒绝」。</span></span><svg class="ico arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg></a>
+    <a class="short-item" href="#I-02"><span class="stamp p0">P0</span><span class="txt"><b>删除审批卡，看起来像一次普通写入</b><span>「写盘 / 只写入这一个文件」，主按钮是黑色的「允许本次」。</span></span><svg class="ico arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg></a>
+    <a class="short-item" href="#V-01"><span class="stamp p1">P1</span><span class="txt"><b>正文钻进标题栏，和会话标题撞在同一行</b><span>长对话滚到某处，顶部内容被窗口上沿切掉，标题直接压在正文上。</span></span><svg class="ico arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg></a>
+    <a class="short-item" href="#V-02"><span class="stamp p1">P1</span><span class="txt"><b>输入卡空态没有提示，发送键却像可用</b><span>空输入时没有占位文案，发送键仍是全紫；单行也留出一大块空白。</span></span><svg class="ico arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg></a>
+    <a class="short-item" href="#I-03"><span class="stamp p1">P1</span><span class="txt"><b>新建的会话，没有在侧栏出现</b><span>计数从 14 变 15，列表里没有会话行；白卡高亮的是项目行。</span></span><svg class="ico arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg></a>
+  </section>
+
+  <section class="sec" id="session">
+    <div class="sec-head"><span class="sec-kicker">02 / SESSION</span><h2>我实际做了什么</h2><span class="sec-note">大致顺序，不是精确性能采样。所有操作都在运行中的 2.0 构建上完成。</span></div>
+    <ol class="timeline">
+      <li><time>约 18:18</time><div><b>启动 2.0 构建</b><p>Splash 1.7.3 + Inkling-2-Mini，思考级别「极高」；窗口在 1920×1080 副屏上，宽 1413pt。</p></div></li>
+      <li><time>约 18:22</time><div><b>建新会话，发短消息</b><p>观察空态 → 对话的过渡、输入卡高度、发送键状态，以及流式时的贴底行为。</p></div></li>
+      <li><time>约 18:24</time><div><b>Agent 请求删除 index.html</b><p>弹出审批；我点「拒绝」。随后界面出现「1 个文件变更」，这就是 I-01。</p></div></li>
+      <li><time>约 18:31</time><div><b>切换会话、展开工作历史</b><p>在旧会话与新会话之间切换，展开「已工作 42 秒」，看轮次条、滚动位置和操作行。</p></div></li>
+      <li><time>约 18:45</time><div><b>要 80 行 Swift，得到 284 行</b><p>2,855-token 的长回答，观察流式、代码块右侧裁切，以及页脚读数（J-01、V-08、V-09）。</p></div></li>
+      <li><time>约 18:53</time><div><b>按 Esc 停止，回看截图</b><p>没有批准任何写盘；把截图和代码位置逐条对上，整理成这 16 条。</p></div></li>
+    </ol>
+  </section>
+
+  <section class="sec" id="issues">
+    <div class="sec-head"><span class="sec-kicker">03 / FINDINGS</span><h2>16 条实测问题</h2><span class="sec-note">P0 是安全 / 正确性；P1 每天都会碰到；P2 是打磨。勾选你要改的，底部会汇总。</span></div>
+    <p class="sec-intro">每条都有「实测」「位置」「建议」。截图只做裁切和缩放；代码位置用 <code>文件:行</code> 标出。能点开的「根因片段」是源码摘录，不是修复。</p>
+
+    <div class="filters" role="group" aria-label="筛选问题">
+      <div class="fgroup">
+        <button class="chip" data-cat="all" aria-pressed="true">全部类型 <span class="n">16</span></button>
+        <button class="chip" data-cat="jank" aria-pressed="false">卡顿 <span class="n">1</span></button>
+        <button class="chip" data-cat="visual" aria-pressed="false">视觉 <span class="n">9</span></button>
+        <button class="chip" data-cat="interaction" aria-pressed="false">交互 <span class="n">4</span></button>
+        <button class="chip" data-cat="motion" aria-pressed="false">动画 <span class="n">2</span></button>
+      </div>
+      <div class="fgroup sev">
+        <button class="chip" data-sev="all" aria-pressed="true">全部级别</button>
+        <button class="chip" data-sev="P0" aria-pressed="false">P0 <span class="n">2</span></button>
+        <button class="chip" data-sev="P1" aria-pressed="false">P1 <span class="n">9</span></button>
+        <button class="chip" data-sev="P2" aria-pressed="false">P2 <span class="n">5</span></button>
+      </div>
+      <div class="count">显示 <b id="visibleCount">16</b> 条</div>
+    </div>
+
+    <div class="issue-list" id="issueList">
+      <article class="issue p0" id="I-01" data-id="I-01" data-cat="interaction" data-sev="P0">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">I-01</span><span class="stamp p0">P0</span><span class="cat">交互 · 安全</span></div>
+          <label class="pick"><input type="checkbox" data-id="I-01"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>拒绝的删除，被界面记成了一次文件变更</h3>
+            <p class="observed"><span class="label">实测</span>我在审批卡点「拒绝」，审批卡自己写着「拒绝不会改动磁盘」。随后输入卡上方仍出现 <b>「1 个文件变更」</b>，点开列表是 <b>index.html · 删除</b>；转录里的两行「删除 index.html」也没有「已拒绝」，看起来像执行成功。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ConversationStatusStrip.swift:80</code> · <code>WorkspaceToolRunner.swift:505</code> · <code>ConversationToolCallRow.swift:29</code></div>
+            <p class="direction"><span class="label">建议</span>给工具结果加一个 <b>.denied</b> 状态；拒绝结果不计入 <code>ConversationChangeCollector</code>，工具行显示灰色「已拒绝」，文件变更胶囊不出现。拒绝不是成功，别让它看起来像成功。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// ConversationStatusStrip.swift:80
+if result.content.trimmingCharacters(in: .whitespacesAndNewlines)
+    .hasPrefix("失败：") { continue }
+
+// WorkspaceToolRunner.swift:505
+return result(call, "用户拒绝删除 \(displayPath(url))。")</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/file-change-popover.jpg" data-caption="拒绝删除后，输入卡上方仍出现「1 个文件变更」；点开列表写着 index.html · 删除。">
+                <img src="chat-review-assets/file-change-popover.jpg" width="1110" height="510" loading="lazy" alt="截图：拒绝删除后仍出现 1 个文件变更浮层，列表里是 index.html 删除。">
+              </a>
+              <figcaption>拒绝后仍出现「1 个文件变更 / index.html 删除」。浮层还被输入卡盖住（V-05 同一现场）。<span class="hint">点击放大</span></figcaption>
+            </figure>
+            <figure class="narrow">
+              <a class="shot-link" href="chat-review-assets/rejected-tool-rows.jpg" data-caption="转录里的「删除 index.html」工具行没有「已拒绝」状态；旁边是多行「持续了几秒」的思考行。">
+                <img src="chat-review-assets/rejected-tool-rows.jpg" width="620" height="460" loading="lazy" alt="截图：工具行显示删除 index.html，没有已拒绝或失败状态。">
+              </a>
+              <figcaption>工具行只写「删除 index.html」，没有「已拒绝」。</figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p0" id="I-02" data-id="I-02" data-cat="interaction" data-sev="P0">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">I-02</span><span class="stamp p0">P0</span><span class="cat">交互 · 安全</span></div>
+          <label class="pick"><input type="checkbox" data-id="I-02"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>删除审批卡，看起来像一次普通写入</h3>
+            <p class="observed"><span class="label">实测</span>同一个删除请求：标题是「Agent 请求写入文件」，标签「写盘」，底部说明「只写入这一个文件；拒绝不会改动磁盘。」主按钮是黑色的 <b>「允许本次」</b>，拒绝是白色次按钮。删除不可逆，界面却把肯定动作做得最重，也没有文件大小、行数、diff 或影响范围。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ToolApprovalSheet.swift:60-72</code> · <code>WorkspaceToolRunner.swift:505</code></div>
+            <p class="direction"><span class="label">建议</span>按 <code>fs.delete</code> 单独分支：标题「Agent 请求删除文件」、标签「删除」、说明「将删除 1 个文件，无法撤销」；主按钮用危险色，默认「拒绝」或二次确认；展示文件大小 / 行数 / 路径。把「允许本次」改成明确的「删除」。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// ToolApprovalSheet.swift:60
+Text(request.note ?? L10n.t(
+    request.kind == .toolbox
+        ? "只修改工具箱；拒绝不会改动任何数据。"
+        : "只写入这一个文件；拒绝不会改动磁盘。"))
+
+Button(L10n.t(request.confirmTitle ?? "允许本次")) { onDecision(true) }
+    .buttonStyle(.ds(.primary, size: .regular))</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/approval-sheet.jpg" data-caption="删除审批卡：标题「Agent 请求写入文件」、标签「写盘」、说明「只写入这一个文件」，主按钮是黑色的「允许本次」。">
+                <img src="chat-review-assets/approval-sheet.jpg" width="1044" height="405" loading="lazy" alt="截图：删除 index.html 的审批卡，写着写盘与只写入这一个文件，允许本次是黑色主按钮。">
+              </a>
+              <figcaption>删除请求被装进「写盘」的模板；黑色「允许本次」是最重的肯定动作。<span class="hint">点击放大</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p1 wide" id="V-01" data-id="V-01" data-cat="visual" data-sev="P1">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">V-01</span><span class="stamp p1">P1</span><span class="cat">视觉 · 布局</span></div>
+          <label class="pick"><input type="checkbox" data-id="V-01"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>正文钻进标题栏，和会话标题撞在同一行</h3>
+            <p class="observed"><span class="label">实测</span>长对话滚到长代码块底部时，转录没有在标题栏下留出安全区。截图里会话标题「帮我看看当前目录下有什么玩意」和回答「我先把 400 行之后的完整代码看一遍…」在同一行；另一张里代码块第一行被窗口上沿切成半个字。问题不在内容，在滚动视口和工具栏抢了同一块空间。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ChatComposerBits.swift:125-132</code> · <code>ChatTranscriptView.swift:153</code> · <code>App.swift:36-37</code></div>
+            <p class="direction"><span class="label">建议</span>给转录视口加和工具栏等高的 top inset，或一条实底 / 毛玻璃遮罩；标题栏下不要露出会动的正文。内容应在标题栏以下裁切，而不是在窗口上沿裁切。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// ChatStageLayout.placeSubviews
+let contentHeight = max(0, bounds.height - composerSize.height - bottom)
+content.place(
+    at: CGPoint(x: bounds.midX, y: bounds.minY),
+    anchor: .top, ...)
+// bounds.minY 就是窗口顶，工具栏是浮在上面的</code></pre></details>
+          </div>
+          <div class="evidence">
+            <div class="evidence-grid">
+              <figure>
+                <a class="shot-link" href="chat-review-assets/titlebar-collision.jpg" data-caption="会话标题与回答正文在同一行，下面是用户气泡和「已停止」工作历史。">
+                  <img src="chat-review-assets/titlebar-collision.jpg" width="963" height="205" loading="lazy" alt="截图：会话标题和回答正文挤在同一行，正文在窗口最上沿。">
+                </a>
+                <figcaption>标题「帮我看看当前目录下有什么玩意」与正文撞在同一行。</figcaption>
+              </figure>
+              <figure>
+                <a class="shot-link" href="chat-review-assets/titlebar-clip.jpg" data-caption="另一个会话：代码块的第一行被窗口上沿切掉。">
+                  <img src="chat-review-assets/titlebar-clip.jpg" width="963" height="150" loading="lazy" alt="截图：代码块第一行被窗口上沿切掉。">
+                </a>
+                <figcaption>另一个会话：代码块第一行被窗口上沿切掉。</figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p1" id="V-02" data-id="V-02" data-cat="visual" data-sev="P1">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">V-02</span><span class="stamp p1">P1</span><span class="cat">视觉 · 输入</span></div>
+          <label class="pick"><input type="checkbox" data-id="V-02"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>输入卡空态：没有提示，发送键却像可用</h3>
+            <p class="observed"><span class="label">实测</span>新会话 / 空输入时，卡里没有「问问 FlashCat」之类的占位；发送键仍是全紫带投影，看起来能点。单行输入时卡片约 140pt 高，文字贴顶，底部控件上方留出 40–50pt 空白；粘贴 5 行后卡片只长 32pt，多行时高度硬跳。窗口失焦后边框仍是紫色焦点环。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ChatPage+Composer.swift:233</code> · <code>ChatPage+Composer.swift:342</code> · <code>ChatPage+Composer.swift:352-353</code> · <code>ChatComposerField.swift:300-312</code> · <code>ChatComposerBits.swift:349-384</code></div>
+            <p class="direction"><span class="label">建议</span>空输入时始终显示占位（包括聚焦）；禁用发送键降饱和 / 降透明度；卡片高度按文本高度算，去掉固定 44 的额外带；高度变化做 spring；窗口失焦时清掉焦点环。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// ChatPage+Composer.swift:342
+if draft.isEmpty && !composerActive { Text(placeholder) }
+// 页面一出现就自动聚焦，composerActive 常真，占位几乎不出现
+
+// :352
+.frame(minHeight: composerFieldHeight, alignment: .topLeading)
+.animation(reduceMotion ? nil : Motion.quick,
+           value: composerFieldHeight) // 44，永远不变</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/composer-empty.jpg" data-caption="空输入：卡片里没有提示，发送键是全紫的；空白区一直延伸到下方控件。">
+                <img src="chat-review-assets/composer-empty.jpg" width="1080" height="285" loading="lazy" alt="截图：空输入卡没有占位提示，发送键是全紫的。">
+              </a>
+              <figcaption>空输入：没有提示，全紫发送键；空白区一直延伸到下方控件。<span class="hint">点击放大</span></figcaption>
+            </figure>
+            <figure>
+              <a class="shot-link" href="chat-review-assets/composer-typed.jpg" data-caption="输入一行后：文字贴顶，下方仍留出 40–50pt 空白。">
+                <img src="chat-review-assets/composer-typed.jpg" width="1080" height="240" loading="lazy" alt="截图：输入一行后文字贴顶，底部控件上方仍留大块空白。">
+              </a>
+              <figcaption>输入一行后，文字贴顶，底部控件上方仍留 40–50pt 空白。</figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p1" id="V-03" data-id="V-03" data-cat="visual" data-sev="P1">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">V-03</span><span class="stamp p1">P1</span><span class="cat">视觉 · 轮次</span></div>
+          <label class="pick"><input type="checkbox" data-id="V-03"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>操作行悬在轮外，压到下一段</h3>
+            <p class="observed"><span class="label">实测</span>用户消息的复制 / 编辑是 <code>offset(y: 26)</code> 的绝对定位，轮内间距只有 16pt；最后一轮常显时，它和下面的「已停止 / 思考」行落在同一水平带。助手操作行同样伸出轮外，最后一轮的读数则紧贴输入卡。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ConversationTurnView.swift:53</code> · <code>ConversationTurnView.swift:86</code> · <code>ConversationTurnView.swift:136</code> · <code>ChatTranscriptView.swift:155</code></div>
+            <p class="direction"><span class="label">建议</span>把操作行纳入轮的实际高度，或给它保留 26–30pt 的底部内边距，不要绝对压到下一段；最后一轮的动作 / 读数与输入卡之间至少留 12–16pt；hover 只改透明度，不改布局。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// ConversationTurnView.swift:53
+VStack(alignment: .leading, spacing: 16) { ... }
+
+// :86
+assistantActions(assistant)
+    .offset(y: 26)
+
+// :136
+userActionsRow(message)
+    .offset(y: 26)</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/actions-overlap.jpg" data-caption="用户气泡「删掉重新写一下」的复制 / 编辑行，和下面「已停止」行的同一水平带。">
+                <img src="chat-review-assets/actions-overlap.jpg" width="1184" height="232" loading="lazy" alt="截图：用户消息的复制编辑按钮和下面的已停止状态行在同一水平带。">
+              </a>
+              <figcaption>复制 / 编辑落在「已停止」这一行的同一水平带；轮内 16pt 装不下 26pt 的偏移。<span class="hint">点击放大</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p1" id="V-04" data-id="V-04" data-cat="visual" data-sev="P1">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">V-04</span><span class="stamp p1">P1</span><span class="cat">视觉 · 停止态</span></div>
+          <label class="pick"><input type="checkbox" data-id="V-04"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>停止态重复：头与页脚都在说「已停止」</h3>
+            <p class="observed"><span class="label">实测</span>同一个被停止的轮里，工作历史头写「已停止」，页脚读数又写「· 已停止」；同一次停止里正文位还有一句「已停止生成」（带停止图标）。三处说的是同一件事，读者要自己判断哪个是状态。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ConversationWorkHistoryView.swift:42-50</code> · <code>ConversationTurnView.swift:280</code> · <code>ConversationTurnView.swift:494</code></div>
+            <p class="direction"><span class="label">建议</span>只保留一个停止状态：如果工作历史已经显示「已停止」，正文位不再画「已停止生成」，footer 不再追加「已停止」；或者统一成一条「已停止生成 · 点击重试」。</p>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/stopped-state.jpg" data-caption="停止轮的顶部是「已停止」，页脚是「首字 80852 ms · 已停止」。">
+                <img src="chat-review-assets/stopped-state.jpg" width="592" height="480" loading="lazy" alt="截图：停止轮的工作历史头写着已停止，页脚也写着已停止。">
+              </a>
+              <figcaption>顶部「已停止」+ 页脚「· 已停止」；正文位还有「已停止生成」。<span class="hint">点击放大</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p1" id="V-05" data-id="V-05" data-cat="visual" data-sev="P1">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">V-05</span><span class="stamp p1">P1</span><span class="cat">视觉 · 浮层</span></div>
+          <label class="pick"><input type="checkbox" data-id="V-05"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>文件变更浮层被输入卡盖住</h3>
+            <p class="observed"><span class="label">实测</span>点「1 个文件变更」后，浮层从胶囊向下展开，正好落进输入卡的区域；输入卡的玻璃把浮层盖住，列表只露出一半，下面的行被模型名和输入框挡住。浮层是点击目标，视觉上却像贴纸。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ConversationStatusStrip.swift:130</code></div>
+            <p class="direction"><span class="label">建议</span>让浮层向上展开（或改成 sheet / 固定在输入卡上方的面板），确保 z-order 在输入卡之上；或者把文件列表放到侧栏 / 详情 sheet，不要和输入卡抢同一块垂直空间。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// ConversationStatusStrip.swift:130
+.popover(isPresented: $showingFiles,
+         arrowEdge: .bottom) {
+    fileList
+}
+// 胶囊就在输入卡上沿，浮层向下正好扎进卡里</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/file-change-popover.jpg" data-caption="文件变更浮层从胶囊向下展开，被输入卡盖住；列表只露出一半。">
+                <img src="chat-review-assets/file-change-popover.jpg" width="1110" height="510" loading="lazy" alt="截图：文件变更浮层被输入卡盖住，列表只露出一半。">
+              </a>
+              <figcaption>浮层向下展开，被输入卡的玻璃盖住；列表与输入卡重叠。<span class="hint">点击放大</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p1 wide" id="V-06" data-id="V-06" data-cat="visual" data-sev="P1">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">V-06</span><span class="stamp p1">P1</span><span class="cat">视觉 · 思考</span></div>
+          <label class="pick"><input type="checkbox" data-id="V-06"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>思考行：尾巴太淡，还从词中间开始</h3>
+            <p class="observed"><span class="label">实测</span>流式思考的尾巴用 <code>DS.text4</code> 12.5pt，左侧 6% 的 mask 把开头几个字吃掉；截图里第一眼是「ed consider hierarchy…」。已结束的思考有多行显示「持续了几秒」，像占位符；同一轮里「1 分 21 秒」和「几秒」交替出现（见 I-01 的第二张图）。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ConversationReasoningRow.swift:71</code> · <code>ConversationReasoningRow.swift:73</code> · <code>ConversationReasoningRow.swift:134</code> · <code>ConversationReasoningRow.swift:142</code></div>
+            <p class="direction"><span class="label">建议</span>尾巴改成 <code>DS.text3</code> / 13pt，左缘不做逐字 mask（或只做 2px 渐隐）；从空格 / 词边界开始截；已结束但没有时长就隐藏时长，或记录真实耗时，不要在 UI 里显示「持续了几秒」。</p>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/reasoning-tail.jpg" data-caption="流式思考的尾巴：第一眼是「ed consider hierarchy…」，开头被 mask 吃掉。">
+                <img src="chat-review-assets/reasoning-tail.jpg" width="1360" height="90" loading="lazy" alt="截图：正在思考的尾巴文字很淡，从单词中间开始。">
+              </a>
+              <figcaption>尾巴从「ed」开始，左缘被 mask 吃掉；颜色比「正在思考」淡一档以上。<span class="hint">点击放大</span></figcaption>
+            </figure>
+            
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p1" id="I-03" data-id="I-03" data-cat="interaction" data-sev="P1">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">I-03</span><span class="stamp p1">P1</span><span class="cat">交互 · 侧栏</span></div>
+          <label class="pick"><input type="checkbox" data-id="I-03"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>新建的会话，没有在侧栏出现</h3>
+            <p class="observed"><span class="label">实测</span>新建会话并发消息后，侧栏只把「普通对话」的计数从 <b>14</b> 变成 <b>15</b>，列表里没有新会话；白卡高亮的是项目行「普通对话 15」，当前会话没有对应的行。当前会话只有一条细紫条，而项目行是整块白卡 + 紫色文件夹，视觉上更像选中。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ProjectSidebar.swift:26-27</code> · <code>ProjectSidebar.swift:35</code> · <code>ProjectSidebar.swift:160</code> · <code>SidebarPanel.swift:592</code></div>
+            <p class="direction"><span class="label">建议</span>新建 / 切换会话后自动展开当前 thread 所属项目并滚入视口；把「项目行」和「会话行」的选中语言分开：项目只做分组标题，不要白卡；会话用 accent bar + 强一点的 neutral 底；hover 更轻。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// ProjectSidebar.swift:26
+@State private var collapsed: Set&lt;String&gt; = []
+@State private var expanded: Set&lt;String&gt; = []
+// 没有「active thread 所在项目自动展开」的逻辑
+
+// SidebarPanel.swift:592
+if active { return DS.rowSelected }
+if hovering { return DS.hover }</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure class="narrow">
+              <a class="shot-link" href="chat-review-assets/sidebar-general.jpg" data-caption="侧栏里「普通对话」计数为 15，但下面没有会话行；白卡是项目行。">
+                <img src="chat-review-assets/sidebar-general.jpg" width="495" height="410" loading="lazy" alt="截图：侧栏普通对话计数 15，下面没有会话行，项目行是白色高亮。">
+              </a>
+              <figcaption>计数 15，却没有会话行；白卡高亮的是项目行，不是当前会话。<span class="hint">点击放大</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p1 wide" id="A-01" data-id="A-01" data-cat="motion" data-sev="P1">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">A-01</span><span class="stamp p1">P1</span><span class="cat">动画 · 过渡</span></div>
+          <label class="pick"><input type="checkbox" data-id="A-01"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>空态发第一条：输入卡和 hero 交叉淡出，控件脱层</h3>
+            <p class="observed"><span class="label">实测</span>从空态发第一条消息时，整个页面用 <code>Motion.settle</code> 交叉淡出；输入卡从页面中部滑到底部，但卡片和底部控件不是同一层：中间帧里卡片在途中，右侧的「极高」和发送钮已经脱开，悬在下面；hero 还在淡出，标题已经换成新会话。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ChatPage.swift:91</code> · <code>ChatComposerBits.swift:107-133</code></div>
+            <p class="direction"><span class="label">建议</span>用一个 matched geometry / 单一 composer 实例做位置动画；不要整页 crossfade；把卡片、底排、边框、阴影放在同一个动画层；hero 单独淡出，输入卡从旧位置滑到新位置，控件不脱层。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// ChatPage.swift:91
+.animation(reduceMotion ? nil : Motion.settle,
+           value: !hasMessages)
+
+// ChatStageLayout: 同一个 composer 从
+// top = min(room / 3, ...) 换到
+// y = bounds.maxY - bottom - composerSize.height
+// 一次 page 级动画同时插值位置和布局</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/empty-send-ghost-2up.jpg" data-caption="发送后约 0.1 / 0.2 秒：输入卡在旧位置与新位置之间，右侧「极高」和发送钮脱开，悬在下面。">
+                <img src="chat-review-assets/empty-send-ghost-2up.jpg" width="1206" height="392" loading="lazy" alt="两帧截图：空态发送后，输入卡在移动途中，底部控件与卡片脱开。">
+              </a>
+              <figcaption>发送后约 0.1 / 0.2 秒：卡片在途中，右侧「极高」和发送钮已经脱层。<span class="hint">点击放大</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p1" id="J-01" data-id="J-01" data-cat="jank" data-sev="P1">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">J-01</span><span class="stamp p1">P1</span><span class="mini-tag">待复测</span><span class="cat">卡顿 · 流式</span></div>
+          <label class="pick"><input type="checkbox" data-id="J-01"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>2,855-token 回答的流式全量重解析</h3>
+            <p class="observed"><span class="label">实测</span>长代码回答期间，<code>StreamingMarkdownView</code> 每 16ms 推进 <code>shown</code>；<code>MarkdownRenderCache</code> 的流式槽只按当前完整字符串命中，所以每一帧都对整段回答重新分块 + compose。录屏在 2,855-token 回答里记录到 50–233ms 的空档（录屏约 45fps，含编码误差）；主线程采样没有持续占满。这条需要 Instruments 复测后再定性。</p>
+            <div class="code-ref"><span class="label">位置</span><code>MarkdownView.swift:208</code> · <code>MarkdownView.swift:217</code> · <code>MarkdownParser.swift:295-298</code> · <code>MarkdownParser.swift:325-326</code></div>
+            <p class="direction"><span class="label">建议</span>增量解析：只重排最后一段 / 未闭合的代码块，稳定块走缓存；或流式期间降到 30fps；代码块按 fence 边界单独处理；用 signpost 量一次「解析 → 布局」耗时。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// MarkdownView.swift:208
+try? await Task.sleep(for: .milliseconds(16))
+let step = max(1, Int(ceil(Double(behind) * share)))
+shown = min(target.count, shown + step)
+
+// MarkdownParser.swift:295
+let blocks = parseUncached(source)
+streamingCache = (source, blocks)
+// key 是整段当前文本，下一 token 必然 miss</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/long-answer.jpg" data-caption="2,855-token 回答：284 行代码块，页脚读数 132.4 tok/s。">
+                <img src="chat-review-assets/long-answer.jpg" width="713" height="497" loading="lazy" alt="截图：长代码回答的底部，284 行代码和页脚读数。">
+              </a>
+              <figcaption>2,855-token / 284 行代码块。录屏里的空档是线索，不是 Instruments 结论。<span class="hint">点击放大</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p2" id="V-07" data-id="V-07" data-cat="visual" data-sev="P2">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">V-07</span><span class="stamp p2">P2</span><span class="cat">视觉 · 轮次</span></div>
+          <label class="pick"><input type="checkbox" data-id="V-07"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>轮次条是一簇悬空的小横条</h3>
+            <p class="observed"><span class="label">实测</span>轮次条只有 20×8pt 的点击行，3 根横条垂直居中在视口里；当前轮是最后一轮时，紫色条停在屏幕中部，和正在读的内容没有位置对应。它更像一个装饰性的 minimap，但用户没法从位置判断跳到哪。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ConversationTurnRail.swift:27-28</code> · <code>ConversationTurnRail.swift:49</code> · <code>ChatTranscriptView.swift:216-225</code></div>
+            <p class="direction"><span class="label">建议</span>明确它是 minimap（按内容位置映射高度）还是列表（带首行预览 / 编号）；如果是列表，靠上排列并增加 24pt 命中区；如果是 minimap，按滚动进度定位标记。</p>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/rail-context.jpg" data-caption="轮次条的三根小横条，紧挨着「查阅 / 思考」行；当前轮的紫色条停在屏幕中部。">
+                <img src="chat-review-assets/rail-context.jpg" width="960" height="330" loading="lazy" alt="截图：三根小横条组成的轮次条，悬在内容左侧。">
+              </a>
+              <figcaption>三根 20×8pt 的小横条，垂直居中；紫色条停在屏幕中部。<span class="hint">点击放大</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p2" id="V-08" data-id="V-08" data-cat="visual" data-sev="P2">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">V-08</span><span class="stamp p2">P2</span><span class="cat">视觉 · 代码块</span></div>
+          <label class="pick"><input type="checkbox" data-id="V-08"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>代码块右侧截断，横向滚动没有提示</h3>
+            <p class="observed"><span class="label">实测</span>284 行代码块在内容列右缘直接截断，<code>priority: .medium</code> 变成 <code>.me</code>；横向 ScrollView 打开了 <code>showsIndicators: true</code>，但 macOS 默认滚动条自动隐藏，截图里看不到任何可横向滚动的提示。等宽纯文本是刻意的性能取舍（不做语法高亮），这点保留。</p>
+            <div class="code-ref"><span class="label">位置</span><code>MarkdownView.swift:530</code> · <code>MarkdownView.swift:466-468</code></div>
+            <p class="direction"><span class="label">建议</span>右缘加 12–16px 的渐隐 + 一个「横向滚动」小提示，或提供「自动换行」开关；如果保留行号，确保行号列不随横向滚动；不要为了美观加回语法高亮（性能）。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// CodeLinesView
+ScrollView(.horizontal, showsIndicators: true) {
+    Text(verbatim: displayText)
+        .fixedSize(horizontal: true, vertical: true)
+}</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure class="narrow code-shot">
+              <a class="shot-link" href="chat-review-assets/code-clip-tight.jpg" data-caption="代码块右侧：priority: .medium 被截成 .me，没有可见的横向滚动提示。">
+                <img src="chat-review-assets/code-clip-tight.jpg" width="416" height="468" loading="lazy" alt="截图：代码块右侧长行被截断，priority 被切成半个词。">
+              </a>
+              <figcaption>右侧直接截断：<code>priority: .medium</code> 变成 <code>.me</code>。<span class="hint">点击放大</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p2 wide" id="V-09" data-id="V-09" data-cat="visual" data-sev="P2">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">V-09</span><span class="stamp p2">P2</span><span class="cat">视觉 · 读数</span></div>
+          <label class="pick"><input type="checkbox" data-id="V-09"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>读数和引擎状态：80852 ms、160.0 tok/s、运行中 131 tok/s</h3>
+            <p class="observed"><span class="label">实测</span>页脚把 80.8 秒的首字写成 <code>80852 ms</code>，tok/s 保留一位小数；模型名最长 300pt 中间截断。顶栏在空闲时仍显示「运行中 131 tok/s」，而模型旁的 Splash 引擎图标是灰色圆环，静态看很像转圈的加载指示。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ConversationTurnView.swift:486-494</code> · <code>PageToolbar.swift:190</code> · <code>ChatModelControl.swift</code> 的 <code>engineBadge</code></div>
+            <p class="direction"><span class="label">建议</span>首字超过 10 秒用「首字 80.9 秒」或「等待 80.9 秒」，超过 60 秒考虑隐藏 / 弱化；tok/s 取整；模型名显示短名，完整 id 放 tooltip；顶栏区分「引擎运行」与「生成中」，空闲显示「空闲」或「已连接」。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// ConversationTurnView.swift:492
+parts.append(L10n.format("首字 %.0f ms", ttft * 1000))
+
+// PageToolbar.swift:190
+Text(verbatim: "\(Format.compact(speed)) tok/s")</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/metrics.jpg" data-caption="页脚读数：首字 80852 ms · 已停止；另一轮是 160.0 tok/s · 68 tokens · 首字 2703 ms。">
+                <img src="chat-review-assets/metrics.jpg" width="1530" height="161" loading="lazy" alt="截图：页脚显示首字 80852 ms 和 160.0 tok/s。">
+              </a>
+              <figcaption>80.8 秒被写成 80852 ms；tok/s 保留一位小数。<span class="hint">点击放大</span></figcaption>
+            </figure>
+            <figure class="mid">
+              <a class="shot-link" href="chat-review-assets/status-pill.jpg" data-caption="顶栏空闲时仍显示「运行中 131 tok/s」。">
+                <img src="chat-review-assets/status-pill.jpg" width="640" height="96" loading="lazy" alt="截图：顶栏显示运行中 131 tok/s。">
+              </a>
+              <figcaption>顶栏空闲时仍显示「运行中 131 tok/s」；读起来像当前生成速度。</figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p2" id="I-04" data-id="I-04" data-cat="interaction" data-sev="P2">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">I-04</span><span class="stamp p2">P2</span><span class="cat">交互 · 模型浮层</span></div>
+          <label class="pick"><input type="checkbox" data-id="I-04"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>模型浮层：左上角缺口、没有搜索、盖住输入区</h3>
+            <p class="observed"><span class="label">实测</span>模型浮层的左上角有一个被切掉的白三角 / 缺口，箭头没有对准模型按钮；列表没有搜索；浮层 320pt 高，打开后盖住输入卡的文字区，草稿在选模型时不可见。行尾的眼图标是「视觉模型」能力徽标，不是开关；远看容易被当成显示 / 隐藏。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ModelPickerPanel.swift:25-38</code> · <code>ModelPickerPanel.swift:207-212</code> · <code>ChatPage+Composer.swift:551-566</code></div>
+            <p class="direction"><span class="label">建议</span>去掉缺口或把箭头对齐到模型按钮；模型数超过 6 时加搜索；浮层锚在输入卡上方而不是盖住文字区；把眼图标改成带文字的「视觉」小标签或 tooltip，避免误读。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// ModelPickerMetrics
+static let maxHeight: CGFloat = 320
+static let width: CGFloat = 480
+
+// capabilityBadge
+if model.supportsVision { return ("eye", "视觉模型") }
+// 能力徽标，不是显示 / 隐藏开关</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/model-picker.jpg" data-caption="模型浮层：左上角有被切掉的白三角，列表没有搜索，行尾是视觉能力眼图标与选中对勾。">
+                <img src="chat-review-assets/model-picker.jpg" width="1020" height="480" loading="lazy" alt="截图：模型选择浮层，左上角有缺口，行尾有眼图标和选中对勾。">
+              </a>
+              <figcaption>左上角缺口没有对准模型按钮；列表没有搜索；行尾眼图标是能力徽标。<span class="hint">点击放大</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+
+      <article class="issue p2" id="A-02" data-id="A-02" data-cat="motion" data-sev="P2">
+        <div class="issue-head">
+          <div class="issue-meta"><span class="id">A-02</span><span class="stamp p2">P2</span><span class="cat">动画 · 输入</span></div>
+          <label class="pick"><input type="checkbox" data-id="A-02"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><span class="ptext">加入确认</span></label>
+        </div>
+        <div class="issue-grid">
+          <div class="issue-copy">
+            <h3>输入卡多行长高是硬跳</h3>
+            <p class="observed"><span class="label">实测</span>粘贴 5 行文本，输入卡顶边从 660 跳到 628（约 32pt），没有过渡；<code>.animation(value: composerFieldHeight)</code> 的 value 是常量 44，永远不会触发，真正的 NSView 高度在 <code>syncHeight</code> 里直接改约束。</p>
+            <div class="code-ref"><span class="label">位置</span><code>ChatPage+Composer.swift:352-353</code> · <code>ChatComposerField.swift:300-312</code></div>
+            <p class="direction"><span class="label">建议</span>把高度变化包进动画（<code>NSAnimationContext</code> 或 SwiftUI wrapper），或在 <code>heightConstraint</code> 改变时同步动画；保持底排位置固定；输入时 debounce。静态图是 5 行后的结果，真正的证据是代码路径。</p>
+            <details class="root"><summary>根因片段</summary><pre><code>// ChatComposerField.swift:310
+if currentHeight.map({ abs($0 - measured.height) &gt; 0.5 }) ?? true {
+    currentHeight = measured.height
+    heightConstraint?.constant = measured.height
+    invalidateIntrinsicContentSize()
+}
+// 没有 NSAnimationContext；SwiftUI 侧 animation 的 value 是常量</code></pre></details>
+          </div>
+          <div class="evidence">
+            <figure>
+              <a class="shot-link" href="chat-review-assets/composer-multiline.jpg" data-caption="粘贴 5 行后的输入卡：顶边上移，文字块与底部控件之间的空带仍在。">
+                <img src="chat-review-assets/composer-multiline.jpg" width="1080" height="343" loading="lazy" alt="截图：五行输入后的输入卡，高度变大，底部控件位置固定。">
+              </a>
+              <figcaption>5 行后的结果：卡片变高，但底排位置固定；高度变化没有动画。<span class="hint">点击放大</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </article>
+    </div>
+    <div class="empty-filter" id="emptyFilter">这个组合没有条目。换一个筛选，或点「全部」。</div>
+  </section>
+
+  <section class="sec" id="passes">
+    <div class="sec-head"><span class="sec-kicker">04 / PASS</span><h2>这些没出问题</h2><span class="sec-note">只说这次实际跑到的。</span></div>
+    <div class="passes">
+      <div class="pass"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3 3 7-7"/></svg><div><b>会话切换</b>：录屏里从旧会话到新会话没有空白帧，首帧就落在底部。</div></div>
+      <div class="pass"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3 3 7-7"/></svg><div><b>模型浮层</b>：能开、能关；选中行有对勾，没有崩溃。</div></div>
+      <div class="pass"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3 3 7-7"/></svg><div><b>拒绝删除</b>：审批能拒绝，Agent 收到拒绝后继续；没有批准任何写盘。</div></div>
+      <div class="pass"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3 3 7-7"/></svg><div><b>长回答贴底</b>：流式时视图持续跟随底部，没有看到跳回顶部。</div></div>
+      <div class="pass"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3 3 7-7"/></svg><div><b>进程</b>：测试期间应用没有崩溃 / 退出。</div></div>
+      <div class="pass"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3 3 7-7"/></svg><div><b>代码块</b>：284 行纯文本 + 行号栏能正常排版；没有为了好看加回高亮。</div></div>
+    </div>
+  </section>
+
+  <section class="sec" id="order">
+    <div class="sec-head"><span class="sec-kicker">05 / ORDER</span><h2>建议的修改顺序</h2><span class="sec-note">你勾选的条目为准；这里只是把依赖关系排开。</span></div>
+    <div class="phases">
+      <div class="phase"><div class="num">01 / 安全</div><h3>先修会说谎的状态</h3><p>拒绝态和删除审批不动，后面的视觉都白搭。这两条不碰 UI 主题，只改状态与文案。</p><div class="ids"><a href="#I-01">I-01</a><a href="#I-02">I-02</a></div></div>
+      <div class="phase"><div class="num">02 / 阅读</div><h3>再修每天都会碰到的</h3><p>标题栏、输入卡、动作行、浮层、侧栏。它们决定「能不能顺畅读完一轮」。</p><div class="ids"><a href="#V-01">V-01</a><a href="#V-02">V-02</a><a href="#V-03">V-03</a><a href="#V-04">V-04</a><a href="#V-05">V-05</a><a href="#I-03">I-03</a></div></div>
+      <div class="phase"><div class="num">03 / 打磨</div><h3>最后动动效与细节</h3><p>过渡、思考行、轮次条、代码块、读数、模型浮层。J-01 先用 Instruments 复测再决定要不要动解析。</p><div class="ids"><a href="#A-01">A-01</a><a href="#A-02">A-02</a><a href="#V-06">V-06</a><a href="#V-07">V-07</a><a href="#V-08">V-08</a><a href="#V-09">V-09</a><a href="#I-04">I-04</a><a href="#J-01">J-01</a></div></div>
+    </div>
+  </section>
+
+  <section class="sec" id="caveats">
+    <div class="sec-head"><span class="sec-kicker">06 / CAVEATS</span><h2>口径与边界</h2><span class="sec-note">这些限制会影响你怎么读上面的结论。</span></div>
+    <dl class="caveats">
+      <div class="caveat"><dt>环境</dt><dd>flashCat 2.0.0，分支 <code>feat/plugin-workspace</code>，macOS 27.2；副屏 1920×1080，窗口 1413×829；Splash 1.7.3 + Inkling-2-Mini，思考级别「极高」。</dd></div>
+      <div class="caveat"><dt>交互方式</dt><dd>用辅助功能 / 键盘操作，没有移动你的鼠标；因此 hover 态只覆盖到你原本指针停留的位置，hover 相关问题可能被低估。</dd></div>
+      <div class="caveat"><dt>录屏</dt><dd><code>screencapture -v</code> 约 45fps；J-01 里的 50–233ms 是帧间隔线索，不是 Instruments trace。它只说明「值得复测」，不直接定性。</dd></div>
+      <div class="caveat"><dt>没有做的事</dt><dd>没有批准任何写盘 / 删除；没有改应用代码；这一页只是确认单，不是修复 PR。</dd></div>
+      <div class="caveat"><dt>系统浮层</dt><dd>截图里如果出现左上角紫色胶囊或左下角 <code>uwbhj91</code>，那是屏幕共享 / 用户浮层，不是 flashCat；本文的结论都避开了这些区域。</dd></div>
+      <div class="caveat"><dt>没覆盖到的</dt><dd>深色外观、窄窗口、语音 / 图片 / 视频生成、长时间多轮压测；这些需要下一轮单独跑。测试末尾副屏休眠，最后一次动画复核没完成；A-02 的结论来自代码路径，不是录屏。</dd></div>
+    </dl>
+  </section>
+
+  <section class="signoff">
+    <div>
+      <div class="k">Ready for your call</div>
+      <h2>先确认，再动代码。</h2>
+      <p>勾选你要改的条目，或直接回复编号。没勾的我不碰；J-01 先做一次 Instruments 复测再决定。第一轮只动 I-01 / I-02，不碰视觉。</p>
+    </div>
+    <a class="btn" href="#issues">回到清单<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg></a>
+  </section>
+
+  <div class="pagefoot">
+    <span>flashCat · 对话实测 · 2026-11-27</span>
+    <span><a href="#issues">清单</a> · <a href="#order">顺序</a> · <a href="#caveats">口径</a> · <a href="#top">回到顶部</a></span>
+  </div>
+</main>
+
+<div class="pickbar" id="pickbar" hidden>
+  <span class="sum">已选 <b id="pickCount">0</b> / 16</span>
+  <button class="copy" id="copyPicks" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8" height="9" rx="1.5"/><path d="M3.5 11V3.5A1.5 1.5 0 0 1 5 2h6"/></svg>复制已选</button>
+  <button class="clear" id="clearPicks" type="button">清空</button>
+</div>
+
+<dialog id="lightbox" aria-label="查看大图">
+  <button class="lightbox-close" type="button" aria-label="关闭大图"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+  <figure class="lightbox-card"><img id="lightboxImg" src="" alt=""><figcaption id="lightboxCap"></figcaption></figure>
+</dialog>
+
+<script>
+(function(){
+  "use strict";
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.issue'));
+  var catButtons = Array.prototype.slice.call(document.querySelectorAll('.filters .chip[data-cat]'));
+  var sevButtons = Array.prototype.slice.call(document.querySelectorAll('.filters .chip[data-sev]'));
+  var visibleCount = document.getElementById('visibleCount');
+  var emptyFilter = document.getElementById('emptyFilter');
+  var pickbar = document.getElementById('pickbar');
+  var pickCount = document.getElementById('pickCount');
+  var copyButton = document.getElementById('copyPicks');
+  var clearButton = document.getElementById('clearPicks');
+  var state = { cat: 'all', sev: 'all' };
+  var picks = loadPicks();
+  if(Array.isArray(picks)) picks = {};
+
+  function loadPicks(){
+    try{
+      var raw = localStorage.getItem('flashcat-chat-review-picks');
+      return raw ? JSON.parse(raw) : {};
+    }catch(e){ return []; }
+  }
+  function savePicks(){
+    try{ localStorage.setItem('flashcat-chat-review-picks', JSON.stringify(picks)); }catch(e){}
+  }
+
+  function applyFilters(){
+    var shown = 0;
+    cards.forEach(function(card){
+      var okCat = state.cat === 'all' || card.dataset.cat === state.cat;
+      var okSev = state.sev === 'all' || card.dataset.sev === state.sev;
+      var visible = okCat && okSev;
+      card.hidden = !visible;
+      if(visible) shown++;
+    });
+    visibleCount.textContent = String(shown);
+    emptyFilter.classList.toggle('show', shown === 0);
+    catButtons.forEach(function(b){ b.setAttribute('aria-pressed', String(b.dataset.cat === state.cat)); });
+    sevButtons.forEach(function(b){ b.setAttribute('aria-pressed', String(b.dataset.sev === state.sev)); });
+  }
+
+  function updatePicks(){
+    var ids = Object.keys(picks).filter(function(id){ return picks[id]; });
+    pickCount.textContent = String(ids.length);
+    pickbar.hidden = ids.length === 0;
+    cards.forEach(function(card){
+      var input = card.querySelector('.pick input');
+      if(!input) return;
+      var id = input.dataset.id || card.id;
+      input.checked = !!picks[id];
+      card.classList.toggle('picked', input.checked);
+    });
+    savePicks();
+  }
+
+  catButtons.forEach(function(button){
+    button.addEventListener('click', function(){
+      state.cat = button.dataset.cat;
+      applyFilters();
+    });
+  });
+  sevButtons.forEach(function(button){
+    button.addEventListener('click', function(){
+      state.sev = button.dataset.sev;
+      applyFilters();
+    });
+  });
+
+  document.querySelectorAll('.pick input').forEach(function(input){
+    input.addEventListener('change', function(){
+      picks[input.dataset.id] = input.checked;
+      if(!input.checked) delete picks[input.dataset.id];
+      updatePicks();
+    });
+  });
+
+  clearButton.addEventListener('click', function(){
+    picks = {};
+    updatePicks();
+  });
+
+  copyButton.addEventListener('click', function(){
+    var chosen = cards.filter(function(card){
+      var input = card.querySelector('.pick input');
+      return input && input.checked;
+    });
+    if(chosen.length === 0) return;
+    var lines = ['flashCat 对话实测 · 我的确认（2026-11-27）', ''];
+    chosen.forEach(function(card){
+      var id = card.dataset.id || card.id;
+      var sev = card.dataset.sev;
+      var title = card.querySelector('h3') ? card.querySelector('h3').textContent.trim() : '';
+      lines.push('- ' + id + ' [' + sev + '] ' + title);
+    });
+    var unchosen = cards.filter(function(card){
+      var input = card.querySelector('.pick input');
+      return input && !input.checked;
+    });
+    if(unchosen.length){
+      lines.push('');
+      lines.push('未选：' + unchosen.map(function(card){ return card.dataset.id; }).join('、'));
+    }
+    var text = lines.join('\n');
+    var done = function(){
+      var old = copyButton.innerHTML;
+      copyButton.textContent = '已复制';
+      window.setTimeout(function(){ copyButton.innerHTML = old; }, 1500);
+    };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done).catch(function(){ fallbackCopy(text, done); });
+    }else{
+      fallbackCopy(text, done);
+    }
+  });
+
+  function fallbackCopy(text, done){
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-9999px';
+    document.body.appendChild(area);
+    area.select();
+    try{ document.execCommand('copy'); done(); }catch(e){ window.prompt('复制下面这段发给作者：', text); }
+    document.body.removeChild(area);
+  }
+
+  var lightbox = document.getElementById('lightbox');
+  var lightboxImg = document.getElementById('lightboxImg');
+  var lightboxCap = document.getElementById('lightboxCap');
+  document.querySelectorAll('.shot-link').forEach(function(link){
+    link.addEventListener('click', function(event){
+      event.preventDefault();
+      var img = link.querySelector('img');
+      if(!img) return;
+      lightboxImg.src = link.getAttribute('href');
+      lightboxImg.alt = img.alt || '';
+      lightboxCap.textContent = link.dataset.caption || (img.alt || '');
+      if(typeof lightbox.showModal === 'function'){ lightbox.showModal(); }
+    });
+  });
+  lightbox.querySelector('.lightbox-close').addEventListener('click', function(){ lightbox.close(); });
+  lightbox.addEventListener('click', function(event){ if(event.target === lightbox) lightbox.close(); });
+
+  document.querySelectorAll('.short-item').forEach(function(link){
+    link.addEventListener('click', function(){
+      state.cat = 'all'; state.sev = 'all'; applyFilters();
+    });
+  });
+
+  updatePicks();
+  applyFilters();
+})();
+</script>
+</body>
+</html>

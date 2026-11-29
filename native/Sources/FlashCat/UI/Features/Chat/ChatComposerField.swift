@@ -33,6 +33,11 @@ struct ChatComposerField: NSViewRepresentable {
     var onPasteFiles: (([URL]) -> Bool)?
     /// 拖拽悬停状态，交给外层画投放高亮。
     var onDragTargetChange: ((Bool) -> Void)?
+    /// NSTextView 量到的正文高度；外层卡片跟着它长，并在变化时做动画。
+    var onHeightChange: ((CGFloat) -> Void)?
+    /// 输入框里有没有内容，包括输入法还没确认的组字。占位提示靠它及时让开：
+    /// `textDidChange` 要等候选确认才发，拼音阶段草稿仍是空的。
+    var onHasTextChange: ((Bool) -> Void)?
     /// 当前模型能不能收图；不能时把文件拖放原样还给 NSTextView。
     var acceptsImageDrop: Bool = false
     /// 当前模型能不能收参考视频。
@@ -110,8 +115,16 @@ struct ChatComposerField: NSViewRepresentable {
             // 事件回调里直接写 Binding 会在视图更新中途触发状态变更，挪到下一个循环。
             DispatchQueue.main.async { coordinator.parent.isFocused = focused }
         }
+        container.onHeightChange = { [weak coordinator = context.coordinator] height in
+            coordinator?.parent.onHeightChange?(height)
+        }
+        textView.onContentChange = { [weak coordinator = context.coordinator] in
+            coordinator?.contentDidChange()
+        }
         textView.string = text
         context.coordinator.lastReportedText = text
+        // 初始内容直接对齐，不回调：占位提示的可见性本来就还看着草稿。
+        context.coordinator.lastReportedHasText = !text.isEmpty
         context.coordinator.syncHeight()
         container.isHidden = !isActive
         return container
@@ -145,6 +158,7 @@ struct ChatComposerField: NSViewRepresentable {
             // 把上一段会话或已发送的文字翻回来。
             textView.undoManager?.removeAllActions()
             coordinator.lastReportedText = text
+            coordinator.reportHasText()
             coordinator.syncHeight()
         }
 
@@ -188,12 +202,36 @@ struct ChatComposerField: NSViewRepresentable {
         var lastReportedText: String = ""
         /// 视图当前承载的会话草稿。切会话时即使文字相同也要重置视图。
         var conversation: String = ""
+        /// 上一次交给外层的「有没有内容」。组字每敲一个键都会回调，去重后再
+        /// 上报，避免没有实际变化时也把输入卡刷新一遍。
+        var lastReportedHasText: Bool?
 
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
             lastReportedText = textView.string
             if parent.text != textView.string { parent.text = textView.string }
+            reportHasText()
             syncHeight()
+        }
+
+        /// 组字（marked text）变化。`NSTextView` 只在候选确认后发
+        /// `textDidChange`，拼音阶段文本存储里已经有内容了，代理却收不到——
+        /// 占位提示和正文高度都得在这里补一次。
+        func contentDidChange() {
+            reportHasText()
+            syncHeight()
+        }
+
+        func reportHasText() {
+            guard let textView = container?.textView else { return }
+            let hasText = !textView.string.isEmpty
+            guard hasText != lastReportedHasText else { return }
+            lastReportedHasText = hasText
+            // 事件回调里直接改 SwiftUI 状态会撞上视图更新，挪到下一个循环；
+            // `parent` 每轮 `updateNSView` 都会刷新，闭包里再读一次。
+            DispatchQueue.main.async { [weak self] in
+                self?.parent.onHasTextChange?(hasText)
+            }
         }
 
         /// 输入框按内容长高，封顶 `maxLines` 行；超出后交给滚动。
@@ -206,12 +244,28 @@ struct ChatComposerField: NSViewRepresentable {
 // MARK: - AppKit host
 
 /// 承载输入框的容器：`NSScrollView` + `NSTextView`，高度跟着文字走。
+///
+/// 高度约束只在布局**之外**提交。`-layout` 里改 `heightConstraint.constant`
+/// 会让窗口这一拍持续「需要更新约束」，层层上报到
+/// `-[NSWindow _postWindowNeedsUpdateConstraints]`；长文本顶到 220pt 之后
+/// 每个布局拍都会走到这条路上，撞上 AppKit 的 display-cycle 上限就会以
+/// `NSInternalInconsistencyException` 收场（崩溃日志里 `_crashOnException:`
+/// 那条调用链）。所以布局只摆文档视图，约束改动统一走 `syncHeight()`。
 final class ComposerContainer: NSView {
     let scrollView = NSScrollView()
     let textView = ComposerTextView()
+    /// 把量到的正文高度交给 SwiftUI；容器自己仍然只负责 AppKit 的约束。
+    var onHeightChange: ((CGFloat) -> Void)?
 
     private var heightConstraint: NSLayoutConstraint?
     private var currentHeight: CGFloat?
+    /// 上一次参与排版的宽度。宽度一变，同样的文字会换行到不同位置。
+    private var currentWidth: CGFloat?
+    /// 高度还没按当前宽度量过。首次布局、宽度变化、宽度没量出来时都留着它，
+    /// 由 `-layout` 重新排一次高度。
+    private var heightDirty = true
+    /// 高度重算已经排进下一个 runloop：一次缩放会连着来好几拍。
+    private var heightSyncScheduled = false
 
     init() {
         super.init(frame: .zero)
@@ -243,41 +297,91 @@ final class ComposerContainer: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    override func layout() {
-        super.layout()
-        syncHeight()
-    }
-
     /// 空白处点一下也应该聚焦，和点正文里的任意位置一样。
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(textView)
         super.mouseDown(with: event)
     }
 
+    /// 布局这一拍只摆文档视图，不改约束。
+    override func layout() {
+        super.layout()
+        syncDocumentFrame()
+        // 首次布局或宽度刚变过：高度还没按新宽度量，排到布局之外再提交。
+        if heightDirty { scheduleHeightSync() }
+    }
+
+    /// 宽度变了（首次布局、窗口缩放、侧栏开合）：换行位置跟着变，高度要重算。
+    /// 挪到下一拍提交，避免在布局过程中改约束。
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard
+            currentWidth.map({ abs($0 - newSize.width) > 0.5 })
+                ?? (newSize.width > 0.5)
+        else { return }
+        currentWidth = newSize.width
+        heightDirty = true
+        scheduleHeightSync()
+    }
+
+    /// 一次 runloop 只提交一次高度。
+    func scheduleHeightSync() {
+        guard !heightSyncScheduled else { return }
+        heightSyncScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.heightSyncScheduled = false
+            self.syncHeight()
+        }
+    }
+
+    /// 把当前文字需要的高度交给约束，并让宿主重新量一次。
+    /// 只在布局之外调用：`textDidChange`、外部改写草稿、宽度变化。
     func syncHeight() {
+        // 宽度还没量出来：这时排版出来的行高是假的（0 宽会把每个字换一行），
+        // 写进去就会先长到 220 再弹回来。留给下一次 `-layout` 重排。
+        guard scrollView.contentSize.width >= 1 else {
+            heightDirty = true
+            return
+        }
+        heightDirty = false
+        guard let measured = measure() else { return }
+
+        if currentHeight.map({ abs($0 - measured.height) > 0.5 }) ?? true {
+            currentHeight = measured.height
+            heightConstraint?.constant = measured.height
+            invalidateIntrinsicContentSize()
+        }
+
+        syncDocumentFrame()
+        if let onHeightChange {
+            let height = measured.height
+            DispatchQueue.main.async { onHeightChange(height) }
+        }
+    }
+
+    /// 文字实际占的高度，以及输入框展示出来的高度（封顶 `maxHeight`）。
+    private func measure() -> (content: CGFloat, height: CGFloat)? {
         guard let layoutManager = textView.layoutManager,
             let container = textView.textContainer
-        else { return }
+        else { return nil }
         layoutManager.ensureLayout(for: container)
 
         let font = textView.font ?? NSFont.systemFont(ofSize: ChatComposerField.fontSize)
         let line = ceil(layoutManager.defaultLineHeight(for: font))
         let inset = textView.textContainerInset.height * 2
         let content = max(ceil(layoutManager.usedRect(for: container).height) + inset, line + inset)
-        let height = min(content, ChatComposerField.maxHeight)
+        return (content, min(content, ChatComposerField.maxHeight))
+    }
 
-        if currentHeight.map({ abs($0 - height) > 0.5 }) ?? true {
-            currentHeight = height
-            heightConstraint?.constant = height
-            invalidateIntrinsicContentSize()
-        }
-
-        // 文字比可视区矮时，把文档视图撑满可视高度：这样点空白也算点进输入框；
-        // 比上限高时文档视图保持内容高度，交给滚动。
+    /// 文字比可视区矮时，把文档视图撑满可视高度：这样点空白也算点进输入框；
+    /// 比上限高时文档视图保持内容高度，交给滚动。只改 frame，不碰约束。
+    private func syncDocumentFrame() {
+        guard let measured = measure() else { return }
         var frame = textView.frame
-        let visible = max(height, scrollView.contentSize.height)
-        if abs(frame.height - max(content, visible)) > 0.5 {
-            frame.size.height = max(content, visible)
+        let visible = max(measured.height, scrollView.contentSize.height)
+        if abs(frame.height - max(measured.content, visible)) > 0.5 {
+            frame.size.height = max(measured.content, visible)
             textView.frame = frame
         }
     }
@@ -288,6 +392,9 @@ final class ComposerTextView: NSTextView {
     var onSend: (() -> Void)?
     var onCancel: (() -> Bool)?
     var onFocusChange: ((Bool) -> Void)?
+    /// 内容变了，包括输入法还没确认的组字。正常编辑由 `textDidChange`
+    /// 覆盖；组字要等候选确认才发那条通知，所以这里单独补一次。
+    var onContentChange: (() -> Void)?
     var onDropImage: ((URL) -> Bool)?
     var onPasteImage: ((NSImage) -> Bool)?
     var onPasteFiles: (([URL]) -> Bool)?
@@ -351,6 +458,14 @@ final class ComposerTextView: NSTextView {
 
     /// Return（主键盘）与 Enter（小键盘）。
     private static let returnKeyCodes: Set<UInt16> = [36, 76]
+
+    /// 输入法把候选文字写进文本存储时不会发 `textDidChange`，只能从这里通知
+    /// 外层；取消组字（`setMarkedText("")`）同样走这条路径，占位提示也能回来。
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(
+            string, selectedRange: selectedRange, replacementRange: replacementRange)
+        onContentChange?()
+    }
 
     /// 截图 / 复制图像后 ⌘V：剪贴板里没有正文、只有位图时，当成附件而不是
     /// 让 NSTextView 插一张不可见的 NSTextAttachment。Finder 里复制的文件

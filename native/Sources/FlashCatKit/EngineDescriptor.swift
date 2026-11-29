@@ -295,6 +295,15 @@ public struct EngineDescriptor: Codable, Hashable, Sendable, Identifiable {
         } else {
             inferredTelemetry = base.telemetry
         }
+        // Splash 1.6 起服务端会在请求带 tools 时把调用解析成 OpenAI tool_calls
+        // （1.6 Qwen/GLM，1.7.2 起还有 Inkling），但旧 pack 的 manifest 没声明
+        // 这一位。按版本补上；1.4/1.5 没有这条路径，继续走 Agent 的文本协议兜底。
+        var capabilities = base.capabilitySet.union(manifest.capabilitySet)
+        if manifest.id == .splash,
+            EngineVersionOrder.compare(manifest.version, "1.6.0") != .orderedAscending
+        {
+            capabilities.insert(.toolUse)
+        }
         return EngineDescriptor(
             id: manifest.id,
             displayName: manifest.name.isEmpty ? base.displayName : manifest.name,
@@ -306,7 +315,7 @@ public struct EngineDescriptor: Codable, Hashable, Sendable, Identifiable {
             portRangeSize: manifest.portRangeSize ?? base.portRangeSize,
             startupTimeout: manifest.startupTimeout ?? base.startupTimeout,
             switchMode: manifest.modelSwitch,
-            capabilities: Array(base.capabilitySet.union(manifest.capabilitySet)),
+            capabilities: Array(capabilities),
             modelLayout: manifest.modelLayout ?? base.modelLayout,
             modelControl: manifest.modelControl ?? base.modelControl,
             telemetry: inferredTelemetry,

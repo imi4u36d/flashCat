@@ -21,7 +21,9 @@ struct ChatModelControl: View {
 
     private var modelText: String {
         let raw = state.selectedModel.trimmingCharacters(in: .whitespaces)
-        return raw.isEmpty ? L10n.t("选择模型") : raw
+        guard !raw.isEmpty else { return L10n.t("选择模型") }
+        // 底排只放短名；完整仓库 id 在悬停提示里。
+        return state.shortModelName(raw)
     }
 
     var body: some View {
@@ -49,7 +51,7 @@ struct ChatModelControl: View {
         .onReceive(chat.$generating) { value in
             if generating != value { generating = value }
         }
-        // 底排只放得下 id；完整仓库 id 就是文案本身，引擎名留在悬停提示里。
+        // 底排放短名；完整仓库 id 与引擎名留在悬停提示里。
         .help(
             isPickerOpen
                 ? L10n.t("收起模型列表")

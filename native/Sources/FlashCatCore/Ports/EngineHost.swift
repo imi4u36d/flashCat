@@ -39,6 +39,7 @@ package protocol EngineHost: AnyObject, ObservableObject {
     var messages: [ChatMessage] { get set }
     var threads: [ChatThread] { get set }
     var currentThreadID: String { get }
+    var currentWorkspaceID: String? { get }
     var generating: Bool { get }
     var history: ChatHistory { get }
     var conversation: ConversationStore { get }
@@ -76,6 +77,7 @@ package protocol EngineHost: AnyObject, ObservableObject {
 }
 
 extension EngineHost {
+    package var currentWorkspaceID: String? { nil }
     package func toast(_ message: String) {
         toast(message, title: nil, kind: nil, transient: false)
     }

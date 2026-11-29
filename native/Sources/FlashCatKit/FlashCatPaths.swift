@@ -60,6 +60,23 @@ public enum FlashCatPaths {
     public static var controlRuntimeFile: String { supportDirectory + "/control.json" }
     public static var conversationFile: String { supportDirectory + "/conversation.json" }
     public static var historyFile: String { supportDirectory + "/chat-history.json" }
+    public static var workspacesFile: String { supportDirectory + "/workspaces.json" }
+
+    /// Drop-in plugin packages. One directory per plugin, each with a
+    /// `plugin.json`; deleting a directory uninstalls that plugin. This root is
+    /// scanned at launch, next to the copy shipped inside the app bundle.
+    public static var pluginsDirectory: String { supportDirectory + "/plugins" }
+
+    /// Runtime data owned by plugins (currently the toolbox's tool overrides).
+    /// It lives outside `pluginsDirectory` on purpose: the scanner must only
+    /// ever see plugin packages, never a plugin's mutable state.
+    public static var pluginDataDirectory: String { supportDirectory + "/plugin-data" }
+    public static var toolboxFile: String { pluginDataDirectory + "/toolbox/tools.json" }
+
+    /// Where the pre-package layout kept the toolbox file. Only read by the
+    /// one-time migration; no scanner should ever walk this path.
+    public static var legacyToolboxFile: String { supportDirectory + "/plugins/toolbox/tools.json" }
+
     public static var engineConfigurationFile: String { supportDirectory + "/engines.json" }
     public static var downloadTasksFile: String { supportDirectory + "/model-downloads.json" }
     public static var pidFile: String { supportDirectory + "/server.pid" }

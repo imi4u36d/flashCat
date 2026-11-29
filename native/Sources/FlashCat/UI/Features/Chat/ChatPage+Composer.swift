@@ -32,10 +32,16 @@ struct ChatComposerHost: View {
     /// 上下文快满的提示按会话关一次；切会话重新计算。
     @State private var contextWarningDismissed = false
     @State private var generating = false
+    /// NSTextView 量到的正文高度。卡片跟着它长；只在内容真的变了时动画。
+    @State private var fieldHeight: CGFloat = 24
+    /// 输入框里有没有内容，包含输入法还没确认的组字。占位提示不能只盯
+    /// `draft`：候选确认之前 Binding 不会变。
+    @State private var fieldHasText = false
     /// 模型列表以整张输入卡为锚点：面板贴在卡片上沿，宽度也跟着卡片。
     @State private var composerAnchor: NSView?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var controlActive
 
     var body: some View {
         composer
@@ -212,7 +218,10 @@ struct ChatComposerHost: View {
     /// 开着时也沿用打开前的样子：焦点只是临时借给了浮层，卡片不该在这一
     /// 瞬间换一套边框、投影和留白。
     private var composerActive: Bool {
-        keepsFocusedLook || composerFocused
+        if keepsFocusedLook { return true }
+        // 窗口失焦时 NSTextView 仍是 first responder；只认 key window，
+        // 否则别的窗口在前台时输入卡还挂着紫色焦点环。
+        return composerFocused && controlActive == .key
     }
 
     /// 浮层打开前记下卡片此刻的样子。
@@ -228,10 +237,10 @@ struct ChatComposerHost: View {
         keepsFocusedLook = false
     }
 
-    /// 输入区固定 44pt 行高：未聚焦时不再矮一档，光标进出、附件加减都不会
-    /// 让卡片跳高度。未聚焦只去掉强调色焦点环，形状和已聚焦时一致。
+    /// 输入区最小 36pt：单行时文字贴顶，但不再为一行留出 44pt 的空带；
+    /// 多行时由 `fieldHeight` 接着长，卡片高度只在内容真的变化时动画。
     var composerFieldHeight: CGFloat {
-        44
+        36
     }
 
     var editBanner: some View {
@@ -298,6 +307,19 @@ struct ChatComposerHost: View {
 
             // 自绘输入框：回车发送、⇧回车换行，Escape 停止生成（见 `ChatComposerField`）。
             ZStack(alignment: .topLeading) {
+                // 占位在输入框下层：聚焦时仍保留提示，插入点不会被文字盖住。
+                // 可见性还看输入框本身：拼音组字期间草稿仍是空的，只盯
+                // `draft` 会让占位压在没确认的候选文字下面。
+                if draft.isEmpty, !fieldHasText {
+                    Text(L10n.t(composerPlaceholder))
+                        .font(DS.Font.prose(ChatComposerField.fontSize))
+                        .foregroundStyle(DS.text3)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.top, 2)
+                        .opacity(composerActive ? 0.72 : 1)
+                        .allowsHitTesting(false)
+                }
                 ChatComposerField(
                     text: textBinding,
                     isFocused: $composerFocused,
@@ -334,23 +356,20 @@ struct ChatComposerHost: View {
                             isDropTargeted = targeted && supportsMedia
                         }
                     },
+                    onHeightChange: { height in
+                        let clamped = min(ChatComposerField.maxHeight, max(24, height))
+                        guard abs(fieldHeight - clamped) > 0.5 else { return }
+                        fieldHeight = clamped
+                    },
+                    onHasTextChange: { hasText in
+                        if fieldHasText != hasText { fieldHasText = hasText }
+                    },
                     acceptsImageDrop: supportsMedia,
                     acceptsVideoDrop: supportsVideoReferences
                 )
-                // 光标进来就收起占位提示：聚焦后留着会和插入点抢位置，看起来像
-                // 输入框里一直有字。清空草稿但还停在输入框里时同样不再显示。
-                if draft.isEmpty && !composerActive {
-                    Text(L10n.t(composerPlaceholder))
-                        .font(DS.Font.prose(ChatComposerField.fontSize))
-                        .foregroundStyle(DS.text4)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .padding(.top, 2)
-                        .allowsHitTesting(false)
-                }
             }
-            .frame(minHeight: composerFieldHeight, alignment: .topLeading)
-            .animation(reduceMotion ? nil : Motion.quick, value: composerFieldHeight)
+            .frame(height: max(composerFieldHeight, fieldHeight), alignment: .topLeading)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: fieldHeight)
 
             HStack(spacing: 4) {
                 // 左下角只留附件入口；文本参数收进设置页，思考级别挪到模型右侧。

@@ -79,6 +79,14 @@
         "notes": ""
       },
       {
+        "version": "0.8.4",
+        "url": "omlx-0.8.4-arm64-macos15.0.tar.gz",
+        "sha256": "7f8cfcadc93d26204ff303fedee19dfe2d9cbcd079cc76f9b8698e970da687f0",
+        "bytes": 380160851,
+        "minMacOS": "15.0",
+        "notes": ""
+      },
+      {
         "version": "0.8.3",
         "url": "omlx-0.8.3-arm64-macos15.0.tar.gz",
         "sha256": "25308c0d563c07a20990275d8fdc891ef2e064fc34b1ccb977fca51984a5db20",
@@ -112,6 +120,14 @@
       }
     ],
     "splash": [
+      {
+        "version": "1.7.4",
+        "url": "splash-1.7.4-arm64-macos26.0.tar.gz",
+        "sha256": "0f39b2ef852e1cb2147c46553ae3f9c9f7c3ade89944ae4e2faa9d7e570c2a25",
+        "bytes": 99147987,
+        "minMacOS": "26.0",
+        "notes": ""
+      },
       {
         "version": "1.7.3",
         "url": "splash-1.7.3-arm64-macos26.0.tar.gz",

@@ -9,6 +9,8 @@ import Foundation
 protocol ChatStreaming: Sendable {
     var lastUsage: ChatUsage { get }
     var lastToolCalls: [ChatToolCall] { get }
+    /// 本次请求的思考流全文，用来按轮记「思考 → 工具调用」时间线。
+    var lastReasoning: String { get }
 
     func send(
         port: Int,

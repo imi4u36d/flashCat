@@ -57,9 +57,23 @@ export function Topbar() {
 
   const checkUpdates = async () => {
     try {
-      await api.refreshPacks();
-      await refresh();
-      toast("success", "已重新扫描运行时 pack");
+      const index = await api.packIndex();
+      if (!index.available) {
+        toast("warning", index.error ?? "没有可用的 pack 索引");
+        return;
+      }
+      const updates = engines
+        .filter((engine) => engine.installed)
+        .filter((engine) => {
+          const latest = index.engines[engine.id]?.[0]?.version;
+          return latest && engine.installed && compareVersion(latest, engine.installed.version) > 0;
+        })
+        .map((engine) => `${engine.name} v${index.engines[engine.id][0].version}`);
+      if (updates.length) {
+        toast("info", `可更新：${updates.join("、")}`);
+      } else {
+        toast("success", "已安装的运行时都是最新版本");
+      }
     } catch (error) {
       toast("error", errorMessage(error));
     }
@@ -277,6 +291,28 @@ function TopbarMenuItem({
       {label}
     </button>
   );
+}
+
+function compareVersion(left: string, right: string): number {
+  const parts = (value: string) =>
+    value
+      .split(/[^0-9A-Za-z]+/)
+      .filter(Boolean)
+      .map((part) => {
+        const number = Number(part);
+        return Number.isNaN(number) ? part.toLowerCase() : number;
+      });
+  const a = parts(left);
+  const b = parts(right);
+  const length = Math.max(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    const one = a[index] ?? 0;
+    const two = b[index] ?? 0;
+    if (one === two) continue;
+    if (typeof one === "number" && typeof two === "number") return one - two;
+    return String(one).localeCompare(String(two));
+  }
+  return 0;
 }
 
 function buildNotifications(snapshot: ReturnType<typeof useApp.getState>["snapshot"]) {

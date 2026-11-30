@@ -26,6 +26,7 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { bytes, displayModel, relativeTime, shortModel } from "../lib/format";
 import type {
+  DownloadSource,
   DownloadTask,
   DraftOptions,
   EngineView,
@@ -171,7 +172,9 @@ export function ModelsPage() {
 
   const downloadRecommendation = async (engine: EngineView, row: Recommendation) => {
     try {
-      await api.downloadModel(engine.id, row.repo, row.variant);
+      const source =
+        snapshot?.settings.hubSource === "hfMirror" ? "hfMirror" : "huggingFace";
+      await api.downloadModel(engine.id, row.repo, row.variant, source);
       toast("info", `开始下载 ${row.name}`);
     } catch (error) {
       toast("error", errorMessage(error));
@@ -344,13 +347,13 @@ export function ModelsPage() {
         onClose={() => setDownloadOpen(false)}
         engines={installed}
         initialEngine={tab !== "all" ? tab : selectedEngineId ?? installed[0]?.id ?? ""}
-        onStart={async (engines, repo, variant, shared) => {
+        onStart={async (engines, repo, variant, shared, source) => {
           try {
             if (shared) {
-              await api.downloadSharedModel(engines, repo, variant || null);
+              await api.downloadSharedModel(engines, repo, variant || null, source);
               toast("info", `开始共享下载 ${repo}，授权 ${engines.length} 个引擎`);
             } else {
-              await api.downloadModel(engines[0], repo, variant || null);
+              await api.downloadModel(engines[0], repo, variant || null, source);
               toast("info", `开始下载 ${repo}`);
             }
             setDownloadOpen(false);
@@ -696,6 +699,11 @@ function DownloadTaskCard({
     <div className="rounded-[10px] border border-line px-3 py-2.5">
       <div className="flex items-center gap-2">
         <span className="truncate text-[11.5px] font-medium text-ink">{task.model}</span>
+        {task.source === "modelScope" ? (
+          <Pill tone="info" className="h-[17px] px-1.5 text-[8.5px]">
+            ModelScope
+          </Pill>
+        ) : null}
         {task.shared?.length ? (
           <Pill tone="neutral" className="h-[17px] px-1.5 text-[8.5px]">
             {task.shared.length === engines.length
@@ -989,9 +997,18 @@ function CustomDownloadModal({
     repo: string,
     variant: string,
     shared: boolean,
+    source: DownloadSource,
   ) => Promise<void>;
 }) {
+  const snapshot = useApp((state) => state.snapshot);
+  const updateSettings = useApp((state) => state.updateSettings);
   const [engine, setEngine] = useState(initialEngine);
+  const [source, setSource] = useState<DownloadSource>(
+    snapshot?.settings.hubSource === "hfMirror" ||
+      snapshot?.settings.hubSource === "modelScope"
+      ? (snapshot.settings.hubSource as DownloadSource)
+      : "huggingFace",
+  );
   const [shared, setShared] = useState(false);
   const [sharedTargets, setSharedTargets] = useState<string[]>([]);
   const [repo, setRepo] = useState("");
@@ -1000,12 +1017,25 @@ function CustomDownloadModal({
   useEffect(() => {
     if (open) {
       setEngine(initialEngine);
+      const stored = snapshot?.settings.hubSource;
+      setSource(
+        stored === "hfMirror" || stored === "modelScope"
+          ? stored
+          : "huggingFace",
+      );
       setShared(false);
       setSharedTargets(initialEngine ? [initialEngine] : []);
       setRepo("");
       setVariant("");
     }
   }, [open, initialEngine]);
+
+  useEffect(() => {
+    if (!shared && source === "modelScope" && engine === "splash") {
+      setEngine(engines.find((row) => row.id !== "splash")?.id ?? "");
+    }
+  }, [shared, source, engine, engines]);
+
   const valid = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(repo.trim());
   return (
     <Modal
@@ -1031,6 +1061,7 @@ function CustomDownloadModal({
                   repo.trim(),
                   variant.trim(),
                   shared,
+                  source,
                 );
               } finally {
                 setBusy(false);
@@ -1043,6 +1074,21 @@ function CustomDownloadModal({
       }
     >
       <div className="space-y-3">
+        <Field label="模型来源">
+          <Segmented
+            value={source}
+            onChange={(next) => {
+              const value = next as DownloadSource;
+              setSource(value);
+              void updateSettings({ hubSource: value });
+            }}
+            options={[
+              { value: "huggingFace", label: "Hugging Face" },
+              { value: "hfMirror", label: "HF-Mirror" },
+              { value: "modelScope", label: "ModelScope" },
+            ]}
+          />
+        </Field>
         <div className="flex items-center justify-between gap-3 rounded-[10px] border border-line bg-well/30 px-3 py-2.5">
           <div>
             <div className="text-[11.5px] font-medium text-ink">多个引擎共享这份权重</div>
@@ -1099,15 +1145,26 @@ function CustomDownloadModal({
             <Segmented
               value={engine}
               onChange={setEngine}
-              options={engines.map((row) => ({ value: row.id, label: row.name }))}
+              options={engines
+                .filter(
+                  (row) => source !== "modelScope" || row.id !== "splash",
+                )
+                .map((row) => ({ value: row.id, label: row.name }))}
             />
           </Field>
         )}
-        <Field label="Hugging Face 仓库" hint={valid || !repo ? "owner/name" : "格式应为 owner/name"}>
+        <Field
+          label={source === "modelScope" ? "ModelScope 仓库" : "Hugging Face 仓库"}
+          hint={valid || !repo ? "owner/name" : "格式应为 owner/name"}
+        >
           <Input
             autoFocus
             value={repo}
-            placeholder="mlx-community/Qwen3-8B-4bit"
+            placeholder={
+              source === "modelScope"
+                ? "Qwen/Qwen3-8B-GGUF"
+                : "mlx-community/Qwen3-8B-4bit"
+            }
             onChange={(event) => setRepo(event.target.value)}
           />
         </Field>
@@ -1117,7 +1174,9 @@ function CustomDownloadModal({
         <p className="text-[10.5px] leading-4 text-ink3">
           {shared
             ? "权重只下载一份，落到 shared-models 后按授权表给引擎建软链；Splash 直接读共享路径。"
-            : "权重会落在所选引擎自己的模型目录。Splash 的仓库由 pack 自带的安装器装配，视觉投影与 DFlash2 draft 会一起准备。"}
+            : source === "modelScope"
+              ? "ModelScope 仓库直接写入所选引擎的模型目录；Splash 的单引擎安装器只支持 Hugging Face，因此不在这里列出。"
+              : "权重会落在所选引擎自己的模型目录。Splash 的仓库由 pack 自带的安装器装配，视觉投影与 DFlash2 draft 会一起准备。"}
         </p>
       </div>
     </Modal>

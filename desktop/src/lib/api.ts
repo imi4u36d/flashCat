@@ -65,7 +65,8 @@ export const api = {
     page: number;
     source: string;
   }) => call<HubPage>("hub_search", args),
-  hubRepo: (repo: string) => call<HubRepo>("hub_repo", { repo }),
+  hubRepo: (repo: string, source?: string) =>
+    call<HubRepo>("hub_repo", { repo, source: source ?? null }),
   packIndex: () => call<PackIndexView>("pack_index"),
   packTasks: () => call<PackTaskView[]>("pack_tasks"),
   checkUpstream: (force = false) =>
@@ -109,21 +110,29 @@ export const api = {
   setDraftAssignment: (engine: string, model: string, choice: string) =>
     call<EngineView>("set_draft_assignment", { engine, model, choice }),
 
-  downloadModel: (engine: string, repo: string, variant?: string | null) =>
+  downloadModel: (
+    engine: string,
+    repo: string,
+    variant?: string | null,
+    source?: string | null,
+  ) =>
     call<DownloadTask>("download_model", {
       engine,
       repo,
       variant: variant ?? null,
+      source: source ?? null,
     }),
   downloadSharedModel: (
     engines: string[],
     repo: string,
     variant?: string | null,
+    source?: string | null,
   ) =>
     call<DownloadTask>("download_shared_model", {
       engines,
       repo,
       variant: variant ?? null,
+      source: source ?? null,
     }),
   deleteSharedModel: (repo: string) =>
     call<void>("delete_shared_model", { repo }),

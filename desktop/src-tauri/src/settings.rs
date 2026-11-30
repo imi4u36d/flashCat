@@ -109,6 +109,11 @@ impl Settings {
         if self.hf_endpoint.trim().is_empty() {
             self.hf_endpoint = String::new();
         }
+        self.hub_source = match crate::hub::normalized_source(&self.hub_source) {
+            "hfMirror" => "hfMirror".into(),
+            "modelScope" => "modelScope".into(),
+            _ => "huggingFace".into(),
+        };
     }
 }
 
@@ -150,6 +155,13 @@ fn migrate_native_preferences(settings: &mut Settings) {
             "1" => "light".into(),
             "2" => "dark".into(),
             _ => "system".into(),
+        };
+    }
+    if let Some(source) = read("hubSource") {
+        settings.hub_source = match crate::hub::normalized_source(&source) {
+            "hfMirror" => "hfMirror".into(),
+            "modelScope" => "modelScope".into(),
+            _ => "huggingFace".into(),
         };
     }
 }

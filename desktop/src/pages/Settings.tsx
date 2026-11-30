@@ -369,8 +369,30 @@ export function SettingsPage() {
 
           {section === "source" ? (
             <Card className="p-4">
-              <SectionTitle title="模型来源" detail="下载走 Hugging Face；本期只实现官方端点与镜像地址" />
+              <SectionTitle
+                title="模型来源"
+                detail="模型广场可搜索、查看并下载 Hugging Face / HF-Mirror / ModelScope 仓库"
+              />
               <div className="mt-3 space-y-3">
+                <Field
+                  label="默认来源"
+                  hint="ModelScope 走官方地址；HF-Mirror 固定走 hf-mirror.com"
+                >
+                  <Segmented
+                    value={
+                      draft.hubSource === "hfMirror" ||
+                      draft.hubSource === "modelScope"
+                        ? draft.hubSource
+                        : "huggingFace"
+                    }
+                    onChange={(value) => setDraft({ ...draft, hubSource: value })}
+                    options={[
+                      { value: "huggingFace", label: "Hugging Face" },
+                      { value: "hfMirror", label: "HF-Mirror" },
+                      { value: "modelScope", label: "ModelScope" },
+                    ]}
+                  />
+                </Field>
                 <Field label="Hugging Face 端点" hint="留空使用 https://huggingface.co">
                   <Input
                     value={draft.hfEndpoint}
@@ -386,18 +408,24 @@ export function SettingsPage() {
                     onChange={(event) => setDraft({ ...draft, hfToken: event.target.value })}
                   />
                 </Field>
-                <SettingRow
-                  title="默认来源"
-                  detail="ModelScope 不在本期范围内"
-                  control={<Pill tone="neutral">Hugging Face</Pill>}
-                />
               </div>
               <div className="mt-4 flex justify-end border-t border-line pt-3">
                 <Button
                   size="sm"
                   variant="primary"
                   onClick={() =>
-                    void save({ hfEndpoint: draft.hfEndpoint.trim(), hfToken: draft.hfToken.trim() }, "模型来源已保存")
+                    void save(
+                      {
+                        hfEndpoint: draft.hfEndpoint.trim(),
+                        hfToken: draft.hfToken.trim(),
+                        hubSource:
+                          draft.hubSource === "hfMirror" ||
+                          draft.hubSource === "modelScope"
+                            ? draft.hubSource
+                            : "huggingFace",
+                      },
+                      "模型来源已保存",
+                    )
                   }
                 >
                   保存来源

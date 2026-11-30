@@ -79,6 +79,8 @@ export interface ModelRow {
   shared: boolean;
 }
 
+export type DownloadSource = "huggingFace" | "hfMirror" | "modelScope";
+
 export interface UpstreamRelease {
   version: string;
   tag: string;
@@ -402,6 +404,7 @@ export interface DownloadTask {
   destination: string;
   error: string | null;
   shared: string[] | null;
+  source: DownloadSource | string | null;
   startedAt: number;
   updatedAt: number;
 }

@@ -18,7 +18,13 @@ import {
 } from "./ui";
 import { api, errorMessage } from "../lib/api";
 import { bytes, relativeTime } from "../lib/format";
-import type { EngineView, HubItem, HubPage, HubRepo } from "../lib/types";
+import type {
+  DownloadSource,
+  EngineView,
+  HubItem,
+  HubPage,
+  HubRepo,
+} from "../lib/types";
 import { useApp } from "../store";
 
 const sorts = [
@@ -38,11 +44,18 @@ export function HubSheet({
 }) {
   const snapshot = useApp((state) => state.snapshot);
   const selectedEngineId = useApp((state) => state.selectedEngine);
+  const updateSettings = useApp((state) => state.updateSettings);
   const setPage = useApp((state) => state.setPage);
   const toast = useApp((state) => state.toast);
 
   const [query, setQuery] = useState("");
-  const [source, setSource] = useState<"huggingFace" | "hfMirror">("huggingFace");
+  const initialSource = ((): DownloadSource => {
+    const value = snapshot?.settings.hubSource;
+    return value === "hfMirror" || value === "modelScope"
+      ? value
+      : "huggingFace";
+  })();
+  const [source, setSource] = useState<DownloadSource>(initialSource);
   const [sort, setSort] = useState("downloads");
   const [format, setFormat] = useState<"all" | "gguf" | "mlx">("all");
   const [pageIndex, setPageIndex] = useState(0);
@@ -105,8 +118,26 @@ export function HubSheet({
 
   useEffect(() => {
     if (!open) return;
+    const stored = snapshot?.settings.hubSource;
+    const next: DownloadSource =
+      stored === "hfMirror" || stored === "modelScope"
+        ? stored
+        : "huggingFace";
+    if (next !== source) setSource(next);
+  }, [open, snapshot?.settings.hubSource]);
+
+  useEffect(() => {
+    if (!open) return;
     void runSearch(0);
   }, [open, source, sort, format]);
+
+  useEffect(() => {
+    if (!open || sharedMode || source !== "modelScope" || targetEngine !== "splash") {
+      return;
+    }
+    const next = installed.find((engine) => engine.id !== "splash");
+    setTargetEngine(next?.id ?? "");
+  }, [open, sharedMode, source, targetEngine]);
 
   useEffect(() => {
     if (!open) {
@@ -120,14 +151,18 @@ export function HubSheet({
   const openRepo = async (item: HubItem) => {
     setRepoLoading(true);
     try {
-      const repo = await api.hubRepo(item.id);
+      const repo = await api.hubRepo(item.id, source);
       setSelectedRepo(repo);
-      const suggested = repo.suggestedEngines.find((id) =>
-        installed.some((engine) => engine.id === id),
+      const compatible = installed.filter(
+        (engine) =>
+          source !== "modelScope" || sharedMode || engine.id !== "splash",
       );
-      const fallback = installed.find((engine) => engine.id === selectedEngineId)?.id;
-      setTargetEngine(suggested ?? fallback ?? installed[0]?.id ?? "");
-      const first = suggested ?? fallback ?? installed[0]?.id ?? "";
+      const suggested = repo.suggestedEngines.find((id) =>
+        compatible.some((engine) => engine.id === id),
+      );
+      const fallback = compatible.find((engine) => engine.id === selectedEngineId)?.id;
+      setTargetEngine(suggested ?? fallback ?? compatible[0]?.id ?? "");
+      const first = suggested ?? fallback ?? compatible[0]?.id ?? "";
       setSharedTargets(first ? [first] : []);
       setSharedMode(false);
       setVariant(repo.variants[0]?.id ?? "");
@@ -140,7 +175,7 @@ export function HubSheet({
 
   const download = async () => {
     if (!selectedRepo) return;
-    if (!targetEngine) {
+    if (!sharedMode && !targetEngine) {
       toast("warning", "先安装一个引擎运行时");
       return;
     }
@@ -151,13 +186,18 @@ export function HubSheet({
     setStarting(true);
     try {
       if (sharedMode) {
-        await api.downloadSharedModel(sharedTargets, selectedRepo.id, variant || null);
+        await api.downloadSharedModel(
+          sharedTargets,
+          selectedRepo.id,
+          variant || null,
+          source,
+        );
         toast(
           "info",
           `开始共享下载 ${selectedRepo.id}，授权 ${sharedTargets.length} 个引擎`,
         );
       } else {
-        await api.downloadModel(targetEngine, selectedRepo.id, variant || null);
+        await api.downloadModel(targetEngine, selectedRepo.id, variant || null, source);
         toast("info", `开始下载 ${selectedRepo.id}`);
       }
       setSelectedRepo(null);
@@ -170,17 +210,22 @@ export function HubSheet({
   };
 
   const candidateEngines: EngineView[] = selectedRepo
-    ? installed.filter(
-        (engine) =>
-          selectedRepo.suggestedEngines.length === 0 ||
-          selectedRepo.suggestedEngines.includes(engine.id),
-      ).length > 0
-      ? installed.filter(
+    ? (
+        installed.filter(
           (engine) =>
             selectedRepo.suggestedEngines.length === 0 ||
             selectedRepo.suggestedEngines.includes(engine.id),
-        )
-      : installed
+        ).length > 0
+          ? installed.filter(
+              (engine) =>
+                selectedRepo.suggestedEngines.length === 0 ||
+                selectedRepo.suggestedEngines.includes(engine.id),
+            )
+          : installed
+      ).filter(
+        (engine) =>
+          source !== "modelScope" || sharedMode || engine.id !== "splash",
+      )
     : installed;
 
   return (
@@ -377,7 +422,10 @@ export function HubSheet({
           {selectedRepo.format === "gguf" ? (
             <p className="text-[10px] leading-4 text-ink3">
               视觉投影与 DFlash2 draft 会跟着所选文件一起准备；单引擎下载到该引擎自己的目录，
-              共享下载只保留一份并授权给所选引擎。受限仓库需要在设置里填写 Hugging Face 访问令牌。
+              共享下载只保留一份并授权给所选引擎。
+              {source === "modelScope"
+                ? "ModelScope 走官方仓库；Splash 的单引擎安装器只支持 Hugging Face，请改用共享下载或其它引擎。"
+                : "受限仓库需要在设置里填写 Hugging Face 访问令牌。"}
             </p>
           ) : null}
 
@@ -391,7 +439,7 @@ export function HubSheet({
               loading={starting}
               disabled={
                 Boolean(selectedRepo.error) ||
-                !targetEngine ||
+                (!sharedMode && !targetEngine) ||
                 (sharedMode && sharedTargets.length === 0)
               }
               onClick={() => void download()}
@@ -416,17 +464,34 @@ export function HubSheet({
                 onKeyDown={(event) => {
                   if (event.key === "Enter") void runSearch(0);
                 }}
-                placeholder="搜索 Hugging Face 模型，例如 Qwen3.8-27B"
+                placeholder={
+                  source === "modelScope"
+                    ? "搜索 ModelScope 模型，例如 Qwen3.8-27B"
+                    : "搜索 Hugging Face 模型，例如 Qwen3.8-27B"
+                }
                 className="h-[36px] pl-8"
               />
             </div>
             <Segmented
               size="sm"
               value={source}
-              onChange={setSource}
+              onChange={(next) => {
+                const value = next as DownloadSource;
+                setSource(value);
+                void updateSettings({ hubSource: value });
+                if (!sharedMode) {
+                  const compatible = installed.filter(
+                    (engine) => value !== "modelScope" || engine.id !== "splash",
+                  );
+                  if (!compatible.some((engine) => engine.id === targetEngine)) {
+                    setTargetEngine(compatible[0]?.id ?? "");
+                  }
+                }
+              }}
               options={[
                 { value: "huggingFace", label: "Hugging Face" },
                 { value: "hfMirror", label: "HF-Mirror" },
+                { value: "modelScope", label: "ModelScope" },
               ]}
             />
             <Button size="sm" variant="primary" onClick={() => void runSearch(0)}>

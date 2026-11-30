@@ -236,6 +236,7 @@ fn status_document(state: &AppState, control_port: u16) -> Value {
                 "model": task.model,
                 "status": task.state,
                 "shared": task.shared,
+                "source": task.source,
                 "downloadedBytes": task.received,
                 "totalBytes": task.total,
                 "fraction": if task.total > 0 { Some(task.received as f64 / task.total as f64) } else { None },
@@ -311,6 +312,8 @@ async fn hub_search(
 #[derive(Debug, Deserialize)]
 struct HubRepoBody {
     repo: String,
+    #[serde(default)]
+    source: Option<String>,
 }
 
 async fn hub_repo(
@@ -321,7 +324,11 @@ async fn hub_repo(
     if !authorized(&state, &headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
     }
-    let repo = crate::hub::repo(&state.app, &body.repo).await;
+    let source = body
+        .source
+        .clone()
+        .unwrap_or_else(|| state.app.settings.read().value.hub_source.clone());
+    let repo = crate::hub::repo(&state.app, &body.repo, &source).await;
     json_response(
         StatusCode::OK,
         serde_json::to_value(repo).unwrap_or(Value::Null),
@@ -764,6 +771,8 @@ struct ModelDownload {
     mode: Option<String>,
     #[serde(default)]
     engines: Option<Vec<String>>,
+    #[serde(default)]
+    source: Option<String>,
 }
 
 async fn download_model(
@@ -775,6 +784,10 @@ async fn download_model(
         return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
     }
     let repo = body.model.clone();
+    let source = body.source.clone().unwrap_or_else(|| {
+        crate::hub::default_download_source(&state.app.settings.read().value.hub_source)
+            .to_string()
+    });
     let base = crate::paths::repository_base(&repo);
     let variant = repo
         .split_once(':')
@@ -814,15 +827,21 @@ async fn download_model(
                 &format!("「{base}」已经在本机的共享目录里，不用重复下载"),
             );
         }
-        state
-            .app
-            .downloads
-            .start_shared(&state.app, &targets, base, variant)
+        state.app.downloads.start_shared_with_source(
+            &state.app,
+            &targets,
+            base,
+            variant,
+            &source,
+        )
     } else {
-        state
-            .app
-            .downloads
-            .start(&state.app, &engine, base, variant)
+        state.app.downloads.start_with_source(
+            &state.app,
+            &engine,
+            base,
+            variant,
+            &source,
+        )
     };
     match started {
         Ok(task) => json_response(
@@ -831,6 +850,7 @@ async fn download_model(
                 "engine": task.engine,
                 "mode": if task.shared.is_some() { "shared" } else { "engine" },
                 "shared": task.shared,
+                "source": task.source,
                 "model": task.model,
                 "status": task.state,
                 "downloadedBytes": task.received,
@@ -913,19 +933,21 @@ async fn download_action(
             if let Some(task) = task {
                 match task.shared.as_ref() {
                     Some(engines) => {
-                        let _ = state.app.downloads.start_shared(
+                        let _ = state.app.downloads.start_shared_with_source(
                             &state.app,
                             engines,
                             &task.repo,
                             task.variant.clone(),
+                            task.source.as_deref().unwrap_or("huggingFace"),
                         );
                     }
                     None => {
-                        let _ = state.app.downloads.start(
+                        let _ = state.app.downloads.start_with_source(
                             &state.app,
                             &task.engine,
                             &task.repo,
                             task.variant.clone(),
+                            task.source.as_deref().unwrap_or("huggingFace"),
                         );
                     }
                 }
@@ -954,6 +976,7 @@ async fn downloads(State(state): State<ControlState>, headers: HeaderMap) -> Res
                 "model": task.model,
                 "status": task.state,
                 "shared": task.shared,
+                "source": task.source,
                 "downloadedBytes": task.received,
                 "totalBytes": task.total,
                 "fraction": if task.total > 0 { Some(task.received as f64 / task.total as f64) } else { None },

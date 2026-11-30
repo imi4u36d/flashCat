@@ -79,9 +79,14 @@ pub async fn hub_search(
 }
 
 #[tauri::command]
-pub async fn hub_repo(state: Shared<'_>, repo: String) -> Result<crate::hub::HubRepo, String> {
+pub async fn hub_repo(
+    state: Shared<'_>,
+    repo: String,
+    source: Option<String>,
+) -> Result<crate::hub::HubRepo, String> {
     let state = state.inner().clone();
-    Ok(crate::hub::repo(&state, &repo).await)
+    let source = source.unwrap_or_else(|| state.settings.read().value.hub_source.clone());
+    Ok(crate::hub::repo(&state, &repo, &source).await)
 }
 
 #[tauri::command]
@@ -346,9 +351,15 @@ pub fn download_model(
     engine: String,
     repo: String,
     variant: Option<String>,
+    source: Option<String>,
 ) -> Result<DownloadTask, String> {
     let state = state.inner().clone();
-    let task = state.downloads.start(&state, &engine, &repo, variant)?;
+    let source = source.unwrap_or_else(|| {
+        crate::hub::default_download_source(&state.settings.read().value.hub_source).to_string()
+    });
+    let task = state
+        .downloads
+        .start_with_source(&state, &engine, &repo, variant, &source)?;
     state.emit("download://progress", task.clone());
     Ok(task)
 }
@@ -359,11 +370,15 @@ pub fn download_shared_model(
     engines: Vec<String>,
     repo: String,
     variant: Option<String>,
+    source: Option<String>,
 ) -> Result<DownloadTask, String> {
     let state = state.inner().clone();
+    let source = source.unwrap_or_else(|| {
+        crate::hub::default_download_source(&state.settings.read().value.hub_source).to_string()
+    });
     let task = state
         .downloads
-        .start_shared(&state, &engines, &repo, variant)?;
+        .start_shared_with_source(&state, &engines, &repo, variant, &source)?;
     state.emit("download://progress", task.clone());
     Ok(task)
 }
@@ -410,14 +425,20 @@ pub fn resume_download(state: Shared<'_>, id: String) -> Result<DownloadTask, St
         .find(|task| task.id == id)
         .ok_or_else(|| "没有这个下载任务".to_string())?;
     let started = match task.shared.as_ref() {
-        Some(engines) => {
-            state
-                .downloads
-                .start_shared(&state, engines, &task.repo, task.variant.clone())?
-        }
-        None => state
-            .downloads
-            .start(&state, &task.engine, &task.repo, task.variant.clone())?,
+        Some(engines) => state.downloads.start_shared_with_source(
+            &state,
+            engines,
+            &task.repo,
+            task.variant.clone(),
+            task.source.as_deref().unwrap_or("huggingFace"),
+        )?,
+        None => state.downloads.start_with_source(
+            &state,
+            &task.engine,
+            &task.repo,
+            task.variant.clone(),
+            task.source.as_deref().unwrap_or("huggingFace"),
+        )?,
     };
     state.emit("download://progress", started.clone());
     Ok(started)

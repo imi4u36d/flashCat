@@ -34,6 +34,9 @@ pub struct DownloadTask {
     /// Present for a shared download: the engines the copy is authorized for.
     /// `engine` stays the lead engine so existing UI grouping keeps working.
     pub shared: Option<Vec<String>>,
+    /// `huggingFace`, `hfMirror` or `modelScope`. None on tasks written before
+    /// the source was recorded; those were all Hugging Face.
+    pub source: Option<String>,
     pub started_at: f64,
     pub updated_at: f64,
 }
@@ -131,13 +134,15 @@ impl DownloadManager {
     /// Download once into `shared-models/<owner--repo>` and authorize the
     /// selected engines. The actual filesystem links are made after the files
     /// are complete, so a half-download can never look like a usable model.
-    pub fn start_shared(
+    pub fn start_shared_with_source(
         self: &Arc<Self>,
         state: &Arc<crate::state::AppState>,
         engines: &[String],
         repo: &str,
         variant: Option<String>,
+        source: &str,
     ) -> Result<DownloadTask, String> {
+        let source = crate::hub::normalized_source(source).to_string();
         let repo = repo.trim().to_string();
         let base = paths::repository_base(&repo).to_string();
         if !paths::is_safe_repository(&base) {
@@ -202,6 +207,7 @@ impl DownloadManager {
             state: "pending".into(),
             destination: destination.display().to_string(),
             shared: Some(targets.clone()),
+            source: Some(source.clone()),
             started_at: now_seconds(),
             updated_at: now_seconds(),
             ..DownloadTask::default()
@@ -223,13 +229,18 @@ impl DownloadManager {
         Ok(task)
     }
 
-    pub fn start(
+    pub fn start_with_source(
         self: &Arc<Self>,
         state: &Arc<crate::state::AppState>,
         engine: &str,
         repo: &str,
         variant: Option<String>,
+        source: &str,
     ) -> Result<DownloadTask, String> {
+        let source = crate::hub::normalized_source(source).to_string();
+        if source == "modelScope" && engine == "splash" {
+            return Err("Splash 的专用安装器只支持 Hugging Face；ModelScope 请用共享下载，或选 oMLX / MTPLX / MLX-Serve".into());
+        }
         let repo = repo.trim().to_string();
         let base = paths::repository_base(&repo).to_string();
         if !paths::is_safe_repository(&base) {
@@ -276,6 +287,7 @@ impl DownloadManager {
             model,
             state: "pending".into(),
             destination: destination.display().to_string(),
+            source: Some(source.clone()),
             started_at: now_seconds(),
             updated_at: now_seconds(),
             ..DownloadTask::default()
@@ -303,7 +315,7 @@ impl DownloadManager {
         id: String,
         cancel: CancellationToken,
     ) {
-        let (engine, repo, variant, destination, shared) = {
+        let (engine, repo, variant, destination, shared, source) = {
             let tasks = self.tasks.lock();
             let Some(runtime) = tasks.get(&id) else {
                 return;
@@ -314,6 +326,11 @@ impl DownloadManager {
                 runtime.task.variant.clone(),
                 PathBuf::from(&runtime.task.destination),
                 runtime.task.shared.clone(),
+                runtime
+                    .task
+                    .source
+                    .clone()
+                    .unwrap_or_else(|| "huggingFace".into()),
             )
         };
         self.set_state(&id, "downloading", None);
@@ -326,11 +343,19 @@ impl DownloadManager {
                 variant.as_deref(),
                 &destination,
                 &cancel,
+                &source,
             )
             .await
         } else if engine == "splash" {
-            self.prepare_splash(&state, &id, &repo, variant.as_deref(), &cancel)
-                .await
+            self.prepare_splash(
+                &state,
+                &id,
+                &repo,
+                variant.as_deref(),
+                &cancel,
+                &source,
+            )
+            .await
         } else {
             self.download_all(
                 &state,
@@ -340,6 +365,7 @@ impl DownloadManager {
                 variant.as_deref(),
                 &destination,
                 &cancel,
+                &source,
             )
             .await
         };
@@ -378,7 +404,13 @@ impl DownloadManager {
         repo: &str,
         variant: Option<&str>,
         cancel: &CancellationToken,
+        source: &str,
     ) -> Result<(), String> {
+        if crate::hub::normalized_source(source) != "huggingFace"
+            && crate::hub::normalized_source(source) != "hfMirror"
+        {
+            return Err("Splash 的安装器只支持 Hugging Face / HF-Mirror；ModelScope 请用共享下载".into());
+        }
         let pack = {
             let packs = state.packs.read();
             packs
@@ -408,9 +440,11 @@ impl DownloadManager {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .process_group(0);
-        if let Ok(endpoint) = std::env::var("HF_ENDPOINT") {
-            command.env("HF_ENDPOINT", endpoint);
-        }
+        let endpoint = match crate::hub::normalized_source(source) {
+            "hfMirror" => "https://hf-mirror.com".to_string(),
+            _ => state.settings.read().value.hf_base().to_string(),
+        };
+        command.env("HF_ENDPOINT", endpoint);
         let mut child = command
             .spawn()
             .map_err(|error| format!("启动 Splash 安装器失败：{error}"))?;
@@ -499,55 +533,76 @@ impl DownloadManager {
         variant: Option<&str>,
         destination: &Path,
         cancel: &CancellationToken,
+        source: &str,
     ) -> Result<(), String> {
-        let api = format!(
-            "{}/api/models/{repo}?blobs=true",
-            state.settings.read().value.hf_base()
-        );
-        let mut request = state.http.get(&api);
-        let token = state.settings.read().value.hf_token.clone();
-        if !token.is_empty() {
-            request = request.header("Authorization", format!("Bearer {token}"));
-        }
-        let response = request
-            .timeout(Duration::from_secs(40))
-            .send()
-            .await
-            .map_err(|error| format!("读取仓库信息失败：{error}"))?;
-        if !response.status().is_success() {
-            return Err(format!(
-                "读取仓库信息失败：HTTP {}",
-                response.status().as_u16()
-            ));
-        }
-        let info: Value = response
-            .json()
-            .await
-            .map_err(|error| format!("仓库信息解析失败：{error}"))?;
+        let source = crate::hub::normalized_source(source);
+        let hf_base = match source {
+            "hfMirror" => "https://hf-mirror.com".to_string(),
+            _ => state.settings.read().value.hf_base().to_string(),
+        };
+        let mut revision = "main".to_string();
         let mut files: Vec<(String, u64)> = Vec::new();
-        if let Some(rows) = info.get("siblings").and_then(Value::as_array) {
-            for row in rows {
-                let Some(name) = row.get("rfilename").and_then(Value::as_str) else {
-                    continue;
-                };
-                if should_skip(name) {
+        if source == "modelScope" {
+            let (remote, resolved_revision) =
+                crate::hub::model_scope_files(&state.http, repo).await?;
+            revision = resolved_revision;
+            for file in remote {
+                if should_skip(&file.name) {
                     continue;
                 }
                 if let Some(variant) = variant {
-                    if !variant_matches(name, variant) {
+                    if !variant_matches(&file.name, variant) {
                         continue;
                     }
                 }
-                let size = row
-                    .get("size")
-                    .and_then(Value::as_u64)
-                    .or_else(|| {
-                        row.get("lfs")
-                            .and_then(|lfs| lfs.get("size"))
-                            .and_then(Value::as_u64)
-                    })
-                    .unwrap_or(0);
-                files.push((name.to_string(), size));
+                files.push((file.name, file.bytes));
+            }
+        } else {
+            let api = format!("{hf_base}/api/models/{repo}?blobs=true");
+            let mut request = state.http.get(&api);
+            let token = state.settings.read().value.hf_token.clone();
+            if !token.is_empty() {
+                request = request.header("Authorization", format!("Bearer {token}"));
+            }
+            let response = request
+                .timeout(Duration::from_secs(40))
+                .send()
+                .await
+                .map_err(|error| format!("读取仓库信息失败：{error}"))?;
+            if !response.status().is_success() {
+                return Err(format!(
+                    "读取仓库信息失败：HTTP {}",
+                    response.status().as_u16()
+                ));
+            }
+            let info: Value = response
+                .json()
+                .await
+                .map_err(|error| format!("仓库信息解析失败：{error}"))?;
+            if let Some(rows) = info.get("siblings").and_then(Value::as_array) {
+                for row in rows {
+                    let Some(name) = row.get("rfilename").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if should_skip(name) {
+                        continue;
+                    }
+                    if let Some(variant) = variant {
+                        if !variant_matches(name, variant) {
+                            continue;
+                        }
+                    }
+                    let size = row
+                        .get("size")
+                        .and_then(Value::as_u64)
+                        .or_else(|| {
+                            row.get("lfs")
+                                .and_then(|lfs| lfs.get("size"))
+                                .and_then(Value::as_u64)
+                        })
+                        .unwrap_or(0);
+                    files.push((name.to_string(), size));
+                }
             }
         }
         if files.is_empty() {
@@ -599,16 +654,23 @@ impl DownloadManager {
             let already = std::fs::metadata(&partial)
                 .map(|value| value.len())
                 .unwrap_or(0);
-            let mut request = state.http.get(format!(
-                "{}/{repo}/resolve/main/{name}?download=true",
-                state.settings.read().value.hf_base()
-            ));
+            let url = if source == "modelScope" {
+                crate::hub::model_scope_resolve_url(repo, &revision, name)?
+            } else {
+                format!("{hf_base}/{repo}/resolve/main/{name}?download=true")
+            };
+            let mut request = state.http.get(url);
+            if source == "modelScope" {
+                request = request.header("User-Agent", "flashCat");
+            }
             if already > 0 {
                 request = request.header("Range", format!("bytes={already}-"));
             }
-            let token = state.settings.read().value.hf_token.clone();
-            if !token.is_empty() {
-                request = request.header("Authorization", format!("Bearer {token}"));
+            if source != "modelScope" {
+                let token = state.settings.read().value.hf_token.clone();
+                if !token.is_empty() {
+                    request = request.header("Authorization", format!("Bearer {token}"));
+                }
             }
             let response = tokio::select! {
                 _ = cancel.cancelled() => return Err("paused".into()),
@@ -654,6 +716,11 @@ impl DownloadManager {
             }
             file.flush().await.map_err(|error| error.to_string())?;
             drop(file);
+            if *size > 0 && file_received != *size {
+                return Err(format!(
+                    "下载 {name} 大小不符：期望 {size} B，实际 {file_received} B"
+                ));
+            }
             std::fs::rename(&partial, &target).map_err(|error| error.to_string())?;
             received_total = received_total.saturating_add(file_received);
             self.progress(

@@ -95,7 +95,7 @@ desktop/
 | OpenAI `/v1/chat/completions` 透传与流式 | 已接 |
 | Anthropic `/v1/messages`、流式事件、tool_use、count_tokens | 已接 |
 | 网关按 `model` 选引擎并在必要时拉起 | 已接 |
-| 控制接口 `/v1/status`、引擎动作、模型、配置、日志、下载 | 已接；`mode:"shared"` 与 `engines` 已支持 |
+| 控制接口 `/v1/status`、引擎动作、模型、配置、日志、下载 | 已接；`mode:"shared"`、`engines` 与 `source` 已支持 |
 | 日志分源、分级、搜索、暂停、清空 | 已接 |
 | 插件目录扫描、启停、移除/恢复 | 已接 |
 | 工具箱定义与 `tool.*` 元数据编辑 | 已接：插件清单作为种子，`plugin-data/toolbox/tools.json` 持久化；可改名称/描述/参数/启停、删除/恢复内置；`tool.create/update/delete/test/list/get` 在对话里可用并走审批 |
@@ -103,15 +103,16 @@ desktop/
 | 主题色预设（图标橙/杏桃/玫瑰/青瓷/靛蓝/紫罗兰/自定义） | 已接，首次启动读原生偏好 |
 | 引擎 pack 的应用内安装 / 更新 / 卸载 | 已接：内嵌 pack-index、SHA-256、tar.gz 解包、引擎页安装面板 |
 | GitHub 上游 release 比对 | 已接：Atom 优先、REST `/tags` 兜底、6 小时缓存；引擎卡与 pack 面板显示上游版本，检查更新不再只看内嵌索引 |
-| 模型广场搜索、排序、翻页、GGUF 量化选择 | 已接：Hugging Face / HF-Mirror；受限仓库需要令牌 |
+| 模型广场搜索、仓库详情、文件清单、GGUF 量化选择 | 已接：Hugging Face / HF-Mirror / ModelScope；受限 HF 仓库需要令牌 |
+| ModelScope 下载链路 | 已接：搜索与详情走 ModelScope OpenAPI，下载器直接按文件清单 + resolve 地址 Range 续传；支持单引擎与共享目录，Splash 单引擎安装器仍只走 HF/HF-Mirror |
 | Agent 工具执行与审批 | 已接：fs.list/read/search/write/mkdir/copy/move/delete；写入与删除弹窗审批；原生与文本工具方言 |
 | 图像生成 | 已接：引擎暴露 `/v1/images/generations` 时可直接出图，结果落盘并可进入画廊 |
 | 视频生成 | 已接：`/v1/video/generations` 的 SSE 进度、rgb8 帧 + PCM 音轨封装成 MP4；聊天内播放、画廊视频页、直接 MP4 透传 |
 | 菜单栏 | 已接基础托盘菜单：显示窗口、启停默认引擎、复制网关地址、退出 |
 | 共享模型的删除、下载中心状态、重复下载拦截 | 已接 |
 
-已知边界的取舍：先保证「装好的引擎与模型能直接跑、对话与两种网关方言可用、界面与原版
-同构」，再补齐 pack 安装、模型广场、Agent 工具与图像生成。剩余项在界面上不伪装成可用。
+能力表里的已知项都已接；pack 安装、三家模型来源、Agent 工具箱、图像与视频链路
+都有实际运行记录。界面不会把没有后端支持的入口伪装成可用。
 
 ## 安全与回环
 
@@ -131,7 +132,7 @@ desktop/
 
 ```bash
 cd desktop && npm run build          # tsc --noEmit + vite build
-cd desktop/src-tauri && cargo test   # 55 passed
+cd desktop/src-tauri && cargo test   # 57 passed
 cd desktop && npm run tauri build -- --debug --bundles app
 ```
 
@@ -142,6 +143,9 @@ cd desktop && npm run tauri build -- --debug --bundles app
 
 - pack：`mlx-serve 26.11.3` 从 `dist/packs` 安装 → manifest 校验 → 卸载；
 - 模型广场：HF-Mirror 搜索 GGUF、读取 `unsloth/Inkling-2-Mini-GGUF` 的 13 个量化；
+- ModelScope：本地假服务验证搜索、仓库详情与 4 文件清单；控制接口用 `source:"modelScope"`
+  下载 `acme/ms-demo:Q4_K_M` 到 oMLX 的 `acme--ms-demo`，以及共享下载到
+  `shared-models/acme--ms-shared` 并给 MLX-Serve 建链；Splash 单引擎请求返回 400 并提示改用共享；
 - Agent：`fs.list` 自动执行、`fs.write` 弹审批、拒绝后文件未改；
 - 图像：图像引擎返回 b64 后落盘，聊天与画廊都能渲染；
 - 视频：假引擎返回 5 帧 64×64 rgb8 + SSE progress，内置 AVFoundation sidecar 封装成 H.264 MP4（ffprobe: h264/64×64/5 帧），聊天内 `<video>` 与画廊视频页都能播放；
@@ -171,6 +175,6 @@ cd desktop && npm run tauri build -- --debug --bundles app
 
 ## 与主线的切换
 
-主线仍以 `native/` 的 SwiftUI 版发布。要切到这一版，需要补齐上面的未接项、
-把 `make app` 的默认目标改到 `desktop/`，并重新做签名/公证与 `flashcat` 命令行打包。
+主线仍以 `native/` 的 SwiftUI 版发布。要切到这一版，需要把 `make app` 的默认目标
+改到 `desktop/`，并重新做签名/公证与 `flashcat` 命令行打包。
 在那之前，两套实现共用同一个支持目录，但不要同时向同一个引擎端口发请求。

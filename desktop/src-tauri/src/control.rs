@@ -89,6 +89,7 @@ pub fn spawn(state: Arc<AppState>) {
             .route("/v1/packs/remove", post(pack_remove))
             .route("/v1/packs/cancel", post(pack_cancel))
             .route("/v1/engines", get(engines))
+            .route("/v1/engines/upstream", get(upstream_engines))
             .route("/v1/engines/reload", post(reload_engines))
             .route("/v1/engines/{id}/{action}", post(engine_action))
             .route("/v1/models", get(models))
@@ -593,6 +594,32 @@ fn engine_row(state: &AppState, id: &str) -> Option<Value> {
     engine_rows(state)
         .into_iter()
         .find(|row| row.get("id").and_then(Value::as_str) == Some(id))
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct UpstreamQuery {
+    #[serde(default)]
+    force: Option<bool>,
+}
+
+async fn upstream_engines(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Query(query): Query<UpstreamQuery>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    let rows = state
+        .app
+        .upstream
+        .check_all(&state.app, query.force.unwrap_or(false))
+        .await;
+    state.app.emit("upstream://changed", rows.clone());
+    json_response(
+        StatusCode::OK,
+        serde_json::to_value(rows).unwrap_or(Value::Null),
+    )
 }
 
 async fn engine_action(

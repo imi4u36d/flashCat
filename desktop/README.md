@@ -67,8 +67,9 @@ desktop/
       gateway.rs  OpenAI + Anthropic 双方言网关
       control.rs  与 flashcat CLI 兼容的本机控制接口
       downloads.rs 直接下载、共享下载与 Splash 安装器三种通道
-      models.rs   盘上权重、resolved 装配、推荐目录
+      models.rs   盘上权重、resolved 装配、DFlash2 草稿选项
       sharing.rs  共享权重、model-shares.json 授权表与引擎软链
+      upstream.rs GitHub 上游 release 比对、预发布过滤与缓存
       logs.rs     内存环形缓冲 + 日志文件
       metrics.rs  按请求打点、60 秒曲线、日用量
       plugins.rs  plugin.json 扫描、启停、移除/恢复
@@ -99,6 +100,7 @@ desktop/
 | 设置：外观、主题色、端口、对话参数、HF 端点/令牌、登录项 | 已接 |
 | 主题色预设（图标橙/杏桃/玫瑰/青瓷/靛蓝/紫罗兰/自定义） | 已接，首次启动读原生偏好 |
 | 引擎 pack 的应用内安装 / 更新 / 卸载 | 已接：内嵌 pack-index、SHA-256、tar.gz 解包、引擎页安装面板 |
+| GitHub 上游 release 比对 | 已接：Atom 优先、REST `/tags` 兜底、6 小时缓存；引擎卡与 pack 面板显示上游版本，检查更新不再只看内嵌索引 |
 | 模型广场搜索、排序、翻页、GGUF 量化选择 | 已接：Hugging Face / HF-Mirror；受限仓库需要令牌 |
 | Agent 工具执行与审批 | 已接：fs.list/read/search/write/mkdir/copy/move/delete；写入与删除弹窗审批；原生与文本工具方言 |
 | 图像生成 | 已接：引擎暴露 `/v1/images/generations` 时可直接出图，结果落盘并可进入画廊 |
@@ -125,7 +127,7 @@ desktop/
 
 ```bash
 cd desktop && npm run build          # tsc --noEmit + vite build
-cd desktop/src-tauri && cargo test   # 28 passed
+cd desktop/src-tauri && cargo test   # 47 passed
 cd desktop && npm run tauri build -- --debug --bundles app
 ```
 
@@ -147,6 +149,9 @@ cd desktop && npm run tauri build -- --debug --bundles app
 - DFlash2 绑定：共享模型自动时传模型自带 `--draft`，关闭时不传，指定草稿头时传
   `acme--DFlash2-alt`；装配自动仍走 `--assembly`，关闭/替换时改用装配的 `target`
   重新准备并分别不传/传入 `--draft`；模型页的草稿头列表会隐藏独立的 DFlash2 权重行；
+- 上游版本：用本地假 GitHub 服务跑 `/v1/engines/upstream?force=true`：Atom 稳定版
+  `v1.7.5` 胜过更新的 `rc`，REST 的 `0.8.0rc1` 被识别为预发布，当前版本判为
+  `current`，500 时回落 `/tags` 失败并保留错误；第二次不带 force 只重新请求失败项；
 - 控制接口的 `/v1/chat`、`/v1/tools/approvals` 也已用于上述自动化。
 
 网关用一个本地假引擎验证过：

@@ -19,7 +19,13 @@ import {
 } from "../components/ui";
 import { api, errorMessage, on } from "../lib/api";
 import { bytes, stateLabel } from "../lib/format";
-import type { EngineView, PackIndexView, PackTaskView, Tuning } from "../lib/types";
+import type {
+  EngineView,
+  PackIndexView,
+  PackTaskView,
+  Tuning,
+  UpstreamStatus,
+} from "../lib/types";
 import { useApp } from "../store";
 
 export function EnginesPage() {
@@ -33,6 +39,7 @@ export function EnginesPage() {
   const [configTarget, setConfigTarget] = useState<EngineView | null>(null);
   const [installTarget, setInstallTarget] = useState<EngineView | null>(null);
   const [packIndex, setPackIndex] = useState<PackIndexView | null>(null);
+  const [upstream, setUpstream] = useState<Record<string, UpstreamStatus>>({});
   const [packTasks, setPackTasks] = useState<PackTaskView[]>([]);
   const [removeTarget, setRemoveTarget] = useState<{ engine: EngineView; version: string } | null>(null);
   const [confirm, setConfirm] = useState<{ kind: "stop" | "restart"; engine: EngineView } | null>(null);
@@ -48,9 +55,36 @@ export function EnginesPage() {
     }
   };
 
+  const loadUpstream = async (force = false) => {
+    try {
+      const rows = await api.checkUpstream(force);
+      setUpstream(
+        Object.fromEntries(rows.map((row) => [row.engine, row])),
+      );
+    } catch (error) {
+      toast("error", errorMessage(error));
+    }
+  };
+
   useEffect(() => {
     void loadPackIndex();
+    void loadUpstream();
     void api.packTasks().then(setPackTasks).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    const unlisten: Array<() => void> = [];
+    void on<UpstreamStatus[]>("upstream://changed", (rows) => {
+      setUpstream(Object.fromEntries(rows.map((row) => [row.engine, row])));
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisten.push(fn);
+    });
+    return () => {
+      disposed = true;
+      for (const fn of unlisten) fn();
+    };
   }, []);
 
   useEffect(() => {
@@ -151,6 +185,13 @@ export function EnginesPage() {
             const runtime = engine.runtime;
             const running = runtime.state !== "stopped" && runtime.state !== "failed";
             const installMenu = menuFor === engine.id;
+            const packUpdate = latestNewer(engine, packIndex);
+            const upstreamRow = upstream[engine.id];
+            const upstreamUpdate = upstreamNewer(engine, upstreamRow);
+            const packIsHeadline =
+              Boolean(packUpdate) &&
+              (!upstreamUpdate ||
+                compareVersion(packUpdate!, upstreamUpdate.version) >= 0);
             return (
               <Card key={engine.id} className="relative px-[18px] py-[17px]">
                 <div className="flex items-start gap-3">
@@ -172,13 +213,27 @@ export function EnginesPage() {
                       {engine.active && running ? (
                         <span className="text-[10px] text-ink3">· {stateLabel(runtime.state)}</span>
                       ) : null}
-                      {latestNewer(engine, packIndex) ? (
+                      {packIsHeadline && packUpdate ? (
                         <button
                           type="button"
                           onClick={() => setInstallTarget(engine)}
+                          title={
+                            upstreamUpdate
+                              ? `上游 ${upstreamUpdate.version}；pack 归档 v${packUpdate}`
+                              : undefined
+                          }
                           className="rounded-full border border-accent-line bg-accent-soft px-1.5 py-px text-[9.5px] font-medium text-accent"
                         >
-                          v{latestNewer(engine, packIndex)} 可更新
+                          v{packUpdate} 可更新
+                        </button>
+                      ) : upstreamUpdate ? (
+                        <button
+                          type="button"
+                          onClick={() => void api.openPath(upstreamUpdate.pageUrl)}
+                          title={`GitHub 上游 ${upstreamUpdate.version}；应用内安装仍使用 pack 索引归档`}
+                          className="rounded-full border border-accent-line bg-accent-soft px-1.5 py-px text-[9.5px] font-medium text-accent"
+                        >
+                          上游 v{upstreamUpdate.version}
                         </button>
                       ) : null}
                     </div>
@@ -188,6 +243,17 @@ export function EnginesPage() {
                       </span>
                       <span>·</span>
                       <span>{engine.license ?? "—"}</span>
+                      {upstreamRow?.error ? (
+                        <>
+                          <span>·</span>
+                          <span
+                            className="text-warn"
+                            title={`上游检查失败：${upstreamRow.error}`}
+                          >
+                            上游检查失败
+                          </span>
+                        </>
+                      ) : null}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
@@ -296,9 +362,13 @@ export function EnginesPage() {
       <PackSheet
         engine={installTarget}
         index={packIndex}
+        upstream={installTarget ? upstream[installTarget.id] ?? null : null}
         tasks={packTasks}
         onClose={() => setInstallTarget(null)}
-        onReload={() => void loadPackIndex()}
+        onReload={() => {
+          void loadPackIndex();
+          void loadUpstream(true);
+        }}
         onInstall={async (version) => {
           if (!installTarget) return;
           try {
@@ -636,6 +706,18 @@ function ConfigField({
 }
 
 
+function upstreamNewer(
+  engine: EngineView,
+  status: UpstreamStatus | undefined,
+): UpstreamStatus["latest"] {
+  if (!engine.installed || !status || status.status !== "update" || !status.latest) {
+    return null;
+  }
+  return compareVersion(status.latest.version, engine.installed.version) > 0
+    ? status.latest
+    : null;
+}
+
 function latestNewer(engine: EngineView, index: PackIndexView | null): string | null {
   if (!engine.installed || !index) return null;
   const latest = index.engines[engine.id]?.[0]?.version;
@@ -668,6 +750,7 @@ function compareVersion(left: string, right: string): number {
 function PackSheet({
   engine,
   index,
+  upstream,
   tasks,
   onClose,
   onReload,
@@ -676,6 +759,7 @@ function PackSheet({
 }: {
   engine: EngineView | null;
   index: PackIndexView | null;
+  upstream: UpstreamStatus | null;
   tasks: PackTaskView[];
   onClose: () => void;
   onReload: () => void;
@@ -716,7 +800,7 @@ function PackSheet({
             关闭
           </Button>
           <Button variant="ghost" icon="refresh" onClick={onReload}>
-            重新读取索引
+            重新检查
           </Button>
           {active ? (
             <Button variant="danger" onClick={() => onCancel(active.id)}>
@@ -759,6 +843,65 @@ function PackSheet({
         {index?.error ? (
           <div className="rounded-[9px] border border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_8%,transparent)] px-3 py-2 text-[10.5px] leading-4 text-warn">
             {index.error}
+          </div>
+        ) : null}
+
+        {upstream ? (
+          <div className="rounded-[9px] border border-line bg-well/40 px-3 py-2.5">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10.5px] font-semibold text-ink">GitHub 上游</span>
+                  {upstream.latest ? (
+                    <>
+                      <span className="font-mono text-[11px] text-ink">
+                        v{upstream.latest.version}
+                      </span>
+                      {upstream.latest.prerelease ? (
+                        <Pill tone="warn" className="h-[17px] px-1.5 text-[8.5px]">
+                          预发布
+                        </Pill>
+                      ) : null}
+                      {upstream.status === "update" ? (
+                        <Pill tone="accent" className="h-[17px] px-1.5 text-[8.5px]">
+                          比已装新
+                        </Pill>
+                      ) : upstream.status === "current" ? (
+                        <Pill tone="good" className="h-[17px] px-1.5 text-[8.5px]">
+                          已最新
+                        </Pill>
+                      ) : null}
+                    </>
+                  ) : (
+                    <span className="text-[10px] text-ink3">没有读到发布记录</span>
+                  )}
+                </div>
+                {upstream.latest?.title ? (
+                  <div className="mt-0.5 truncate text-[10px] text-ink3">
+                    {upstream.latest.title}
+                  </div>
+                ) : null}
+                <div className="mt-0.5 text-[9.5px] leading-4 text-ink3">
+                  上游只做版本比对；应用内安装仍使用 pack 索引归档。
+                  {upstream.cached ? "（缓存结果）" : ""}
+                </div>
+                {upstream.error ? (
+                  <div className="mt-1 text-[9.5px] leading-4 text-warn">
+                    {upstream.error}
+                  </div>
+                ) : null}
+              </div>
+              {upstream.latest?.pageUrl ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon="external"
+                  onClick={() => void api.openPath(upstream.latest!.pageUrl)}
+                >
+                  Release
+                </Button>
+              ) : null}
+            </div>
           </div>
         ) : null}
 

@@ -91,6 +91,7 @@ pub struct AppState {
     pub packs_installer: Arc<crate::packs::PackInstaller>,
     pub plugins: PluginRegistry,
     pub workspaces: WorkspaceStore,
+    pub upstream: crate::upstream::UpstreamChecker,
     pub started_at: f64,
 }
 
@@ -133,6 +134,7 @@ impl AppState {
             packs_installer: Arc::new(crate::packs::PackInstaller::new()),
             plugins,
             workspaces,
+            upstream: crate::upstream::UpstreamChecker::new(),
             started_at: now_seconds(),
         });
         meter.spawn_sampler();

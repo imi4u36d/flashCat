@@ -96,6 +96,20 @@ pub fn pack_tasks(state: Shared<'_>) -> Vec<crate::packs::PackTaskView> {
 }
 
 #[tauri::command]
+pub async fn check_upstream_updates(
+    state: Shared<'_>,
+    force: Option<bool>,
+) -> Result<Vec<crate::upstream::UpstreamStatus>, String> {
+    let state = state.inner().clone();
+    let rows = state
+        .upstream
+        .check_all(&state, force.unwrap_or(false))
+        .await;
+    state.emit("upstream://changed", rows.clone());
+    Ok(rows)
+}
+
+#[tauri::command]
 pub async fn install_pack(
     state: Shared<'_>,
     engine: String,

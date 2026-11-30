@@ -18,6 +18,7 @@ import type {
   HubRepo,
   PackIndexView,
   PackTaskView,
+  UpstreamStatus,
   MetricsSnapshot,
   PluginView,
   Recommendation,
@@ -65,6 +66,8 @@ export const api = {
   hubRepo: (repo: string) => call<HubRepo>("hub_repo", { repo }),
   packIndex: () => call<PackIndexView>("pack_index"),
   packTasks: () => call<PackTaskView[]>("pack_tasks"),
+  checkUpstream: (force = false) =>
+    call<UpstreamStatus[]>("check_upstream_updates", { force }),
   installPack: (engine: string, version: string) =>
     call<PackTaskView>("install_pack", { engine, version }),
   cancelPackInstall: (id: string) => call<void>("cancel_pack_install", { id }),

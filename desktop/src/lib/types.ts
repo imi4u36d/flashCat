@@ -79,6 +79,26 @@ export interface ModelRow {
   shared: boolean;
 }
 
+export interface UpstreamRelease {
+  version: string;
+  tag: string;
+  title: string | null;
+  publishedAt: string | null;
+  pageUrl: string;
+  prerelease: boolean;
+}
+
+export interface UpstreamStatus {
+  engine: string;
+  repository: string;
+  installed: string | null;
+  latest: UpstreamRelease | null;
+  status: "current" | "update" | "unavailable";
+  error: string | null;
+  checkedAt: number;
+  cached: boolean;
+}
+
 export interface PackRelease {
   version: string;
   url: string;

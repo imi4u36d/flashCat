@@ -56,27 +56,68 @@ export function Topbar() {
   const notifications = buildNotifications(snapshot);
 
   const checkUpdates = async () => {
-    try {
-      const index = await api.packIndex();
-      if (!index.available) {
-        toast("warning", index.error ?? "没有可用的 pack 索引");
-        return;
+    const [indexResult, upstreamResult] = await Promise.allSettled([
+      api.packIndex(),
+      api.checkUpstream(true),
+    ]);
+    const index =
+      indexResult.status === "fulfilled" ? indexResult.value : null;
+    const upstream =
+      upstreamResult.status === "fulfilled" ? upstreamResult.value : [];
+    const updates: string[] = [];
+    for (const engine of engines) {
+      if (!engine.installed) continue;
+      const packVersion = index?.available
+        ? index.engines[engine.id]?.[0]?.version
+        : undefined;
+      const upstreamRow = upstream.find((row) => row.engine === engine.id);
+      const upstreamVersion =
+        upstreamRow?.status === "update" ? upstreamRow.latest?.version : undefined;
+      const packNewer =
+        packVersion && compareVersion(packVersion, engine.installed.version) > 0
+          ? packVersion
+          : undefined;
+      const upstreamNewer =
+        upstreamVersion &&
+        compareVersion(upstreamVersion, engine.installed.version) > 0
+          ? upstreamVersion
+          : undefined;
+      if (packNewer && (!upstreamNewer || compareVersion(packNewer, upstreamNewer) >= 0)) {
+        updates.push(`${engine.name} v${packNewer}`);
+      } else if (upstreamNewer) {
+        updates.push(`${engine.name} v${upstreamNewer}（上游）`);
       }
-      const updates = engines
-        .filter((engine) => engine.installed)
-        .filter((engine) => {
-          const latest = index.engines[engine.id]?.[0]?.version;
-          return latest && engine.installed && compareVersion(latest, engine.installed.version) > 0;
-        })
-        .map((engine) => `${engine.name} v${index.engines[engine.id][0].version}`);
-      if (updates.length) {
-        toast("info", `可更新：${updates.join("、")}`);
-      } else {
-        toast("success", "已安装的运行时都是最新版本");
-      }
-    } catch (error) {
-      toast("error", errorMessage(error));
     }
+    if (updates.length) {
+      toast("info", `可更新：${updates.join("、")}`);
+      return;
+    }
+
+    const upstreamErrors = upstream
+      .filter((row) => row.error)
+      .map((row) => row.engine);
+    const indexError =
+      indexResult.status === "rejected"
+        ? errorMessage(indexResult.reason)
+        : index && !index.available
+          ? index.error ?? "没有可用的 pack 索引"
+          : null;
+    if (upstreamResult.status === "rejected") {
+      toast("error", `上游检查失败：${errorMessage(upstreamResult.reason)}`);
+      return;
+    }
+    if (upstreamErrors.length) {
+      toast(
+        "warning",
+        `已安装运行时没有 pack 更新；${upstreamErrors.join("、")} 的上游检查失败`,
+      );
+      return;
+    }
+    if (indexError) {
+      toast("warning", `上游已是最新；pack 索引不可用：${indexError}`);
+      return;
+    }
+    toast("success", "已安装的运行时与上游都是最新版本");
   };
 
   return (

@@ -7,6 +7,7 @@ import { Icon } from "./Icon";
 import {
   Button,
   EngineMark,
+  Switch,
   Input,
   Modal,
   Pill,
@@ -52,6 +53,8 @@ export function HubSheet({
   const [targetEngine, setTargetEngine] = useState<string>("");
   const [variant, setVariant] = useState("");
   const [starting, setStarting] = useState(false);
+  const [sharedMode, setSharedMode] = useState(false);
+  const [sharedTargets, setSharedTargets] = useState<string[]>([]);
   const [autoTried, setAutoTried] = useState(false);
 
   const installed = useMemo(
@@ -124,6 +127,9 @@ export function HubSheet({
       );
       const fallback = installed.find((engine) => engine.id === selectedEngineId)?.id;
       setTargetEngine(suggested ?? fallback ?? installed[0]?.id ?? "");
+      const first = suggested ?? fallback ?? installed[0]?.id ?? "";
+      setSharedTargets(first ? [first] : []);
+      setSharedMode(false);
       setVariant(repo.variants[0]?.id ?? "");
     } catch (error) {
       toast("error", errorMessage(error));
@@ -138,10 +144,22 @@ export function HubSheet({
       toast("warning", "先安装一个引擎运行时");
       return;
     }
+    if (sharedMode && sharedTargets.length === 0) {
+      toast("warning", "共享下载至少选择一个引擎");
+      return;
+    }
     setStarting(true);
     try {
-      await api.downloadModel(targetEngine, selectedRepo.id, variant || null);
-      toast("info", `开始下载 ${selectedRepo.id}`);
+      if (sharedMode) {
+        await api.downloadSharedModel(sharedTargets, selectedRepo.id, variant || null);
+        toast(
+          "info",
+          `开始共享下载 ${selectedRepo.id}，授权 ${sharedTargets.length} 个引擎`,
+        );
+      } else {
+        await api.downloadModel(targetEngine, selectedRepo.id, variant || null);
+        toast("info", `开始下载 ${selectedRepo.id}`);
+      }
       setSelectedRepo(null);
       onClose();
     } catch (error) {
@@ -270,8 +288,38 @@ export function HubSheet({
             </div>
           ) : null}
 
+          <div className="rounded-[10px] border border-line bg-well/30 px-3 py-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[11.5px] font-medium text-ink">多个引擎共享这份权重</div>
+                <div className="mt-0.5 text-[10px] leading-4 text-ink3">
+                  只下载一份到 shared-models，授权引擎用软链读取；Splash 直接按绝对路径加载。
+                </div>
+              </div>
+              <Switch
+                checked={sharedMode}
+                onChange={(next) => {
+                  setSharedMode(next);
+                  if (next && sharedTargets.length === 0 && targetEngine) {
+                    setSharedTargets([targetEngine]);
+                  }
+                }}
+                label="共享下载"
+              />
+            </div>
+          </div>
+
           <div>
-            <div className="mb-1.5 text-[11px] font-semibold text-ink">下载到</div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-ink">
+                {sharedMode ? "授权给" : "下载到"}
+              </span>
+              {sharedMode ? (
+                <span className="text-[9.5px] text-ink3">
+                  已选 {sharedTargets.length} 个引擎
+                </span>
+              ) : null}
+            </div>
             {candidateEngines.length === 0 ? (
               <div className="rounded-[9px] border border-line px-3 py-3 text-[10.5px] text-ink3">
                 没有匹配这个格式的已安装引擎。
@@ -288,30 +336,48 @@ export function HubSheet({
               </div>
             ) : (
               <div className="flex flex-wrap gap-1.5">
-                {candidateEngines.map((engine) => (
-                  <button
-                    key={engine.id}
-                    type="button"
-                    onClick={() => setTargetEngine(engine.id)}
-                    className={cx(
-                      "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium",
-                      targetEngine === engine.id
-                        ? "border-accent-line bg-accent-soft text-ink"
-                        : "border-line text-ink2 hover:border-line-strong",
-                    )}
-                  >
-                    <EngineMark engine={engine.id} accent={engine.accent} size={16} />
-                    {engine.name}
-                  </button>
-                ))}
+                {candidateEngines.map((engine) => {
+                  const selected = sharedMode
+                    ? sharedTargets.includes(engine.id)
+                    : targetEngine === engine.id;
+                  return (
+                    <button
+                      key={engine.id}
+                      type="button"
+                      onClick={() => {
+                        if (!sharedMode) {
+                          setTargetEngine(engine.id);
+                          return;
+                        }
+                        setSharedTargets((current) =>
+                          current.includes(engine.id)
+                            ? current.filter((id) => id !== engine.id)
+                            : [...current, engine.id],
+                        );
+                      }}
+                      className={cx(
+                        "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium",
+                        selected
+                          ? "border-accent-line bg-accent-soft text-ink"
+                          : "border-line text-ink2 hover:border-line-strong",
+                      )}
+                    >
+                      <EngineMark engine={engine.id} accent={engine.accent} size={16} />
+                      {engine.name}
+                      {sharedMode && selected ? (
+                        <Icon name="check" size={10} strokeWidth={3} className="text-accent" />
+                      ) : null}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
 
           {selectedRepo.format === "gguf" ? (
             <p className="text-[10px] leading-4 text-ink3">
-              视觉投影与 DFlash2 draft 会跟着所选文件一起准备；Splash 由 pack 自带的安装器装配。
-              受限仓库需要在设置里填写 Hugging Face 访问令牌。
+              视觉投影与 DFlash2 draft 会跟着所选文件一起准备；单引擎下载到该引擎自己的目录，
+              共享下载只保留一份并授权给所选引擎。受限仓库需要在设置里填写 Hugging Face 访问令牌。
             </p>
           ) : null}
 
@@ -323,7 +389,11 @@ export function HubSheet({
               variant="primary"
               icon="download"
               loading={starting}
-              disabled={!targetEngine || Boolean(selectedRepo.error)}
+              disabled={
+                Boolean(selectedRepo.error) ||
+                !targetEngine ||
+                (sharedMode && sharedTargets.length === 0)
+              }
               onClick={() => void download()}
             >
               下载 {bytes(selectedRepo.size)}

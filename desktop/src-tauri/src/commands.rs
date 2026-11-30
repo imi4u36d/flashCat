@@ -102,10 +102,7 @@ pub async fn install_pack(
     version: String,
 ) -> Result<crate::packs::PackTaskView, String> {
     let state = state.inner().clone();
-    state
-        .packs_installer
-        .start(&state, &engine, &version)
-        .await
+    state.packs_installer.start(&state, &engine, &version).await
 }
 
 #[tauri::command]
@@ -174,7 +171,10 @@ pub async fn switch_model(
 ) -> Result<EngineRuntimeView, String> {
     let state = state.inner().clone();
     let view = state.runtime.prepare_model(&state, &engine, &model).await?;
-    state.emit("models://changed", json!({"engine": engine, "model": model}));
+    state.emit(
+        "models://changed",
+        json!({"engine": engine, "model": model}),
+    );
     Ok(view)
 }
 
@@ -263,6 +263,43 @@ pub fn download_model(
 }
 
 #[tauri::command]
+pub fn download_shared_model(
+    state: Shared<'_>,
+    engines: Vec<String>,
+    repo: String,
+    variant: Option<String>,
+) -> Result<DownloadTask, String> {
+    let state = state.inner().clone();
+    let task = state
+        .downloads
+        .start_shared(&state, &engines, &repo, variant)?;
+    state.emit("download://progress", task.clone());
+    Ok(task)
+}
+
+#[tauri::command]
+pub fn delete_shared_model(state: Shared<'_>, repo: String) -> Result<(), String> {
+    crate::sharing::delete_shared(state.inner(), &repo)?;
+    state.log_line("app", "info", &format!("删除共享模型 {repo}"));
+    state.emit("models://changed", json!({}));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn shared_models(state: Shared<'_>) -> Vec<serde_json::Value> {
+    crate::sharing::shared_summaries(&state.paths)
+        .into_iter()
+        .map(|(repo, engines, bytes)| {
+            json!({
+                "repo": repo,
+                "engines": engines.into_iter().collect::<Vec<_>>(),
+                "bytes": bytes,
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
 pub fn download_tasks(state: Shared<'_>) -> Vec<DownloadTask> {
     state.downloads.list()
 }
@@ -281,9 +318,16 @@ pub fn resume_download(state: Shared<'_>, id: String) -> Result<DownloadTask, St
         .into_iter()
         .find(|task| task.id == id)
         .ok_or_else(|| "没有这个下载任务".to_string())?;
-    let started = state
-        .downloads
-        .start(&state, &task.engine, &task.repo, task.variant.clone())?;
+    let started = match task.shared.as_ref() {
+        Some(engines) => {
+            state
+                .downloads
+                .start_shared(&state, engines, &task.repo, task.variant.clone())?
+        }
+        None => state
+            .downloads
+            .start(&state, &task.engine, &task.repo, task.variant.clone())?,
+    };
     state.emit("download://progress", started.clone());
     Ok(started)
 }
@@ -458,7 +502,8 @@ pub async fn send_chat_impl(
                 message.seconds = Some(outcome.seconds.max(0.0));
                 message.interrupted = outcome.interrupted;
                 message.streaming = false;
-                let decode = (outcome.seconds - outcome.first_token_seconds.unwrap_or(0.0)).max(0.05);
+                let decode =
+                    (outcome.seconds - outcome.first_token_seconds.unwrap_or(0.0)).max(0.05);
                 let completion = if outcome.completion_tokens > 0 {
                     outcome.completion_tokens
                 } else {
@@ -526,7 +571,11 @@ pub async fn generate_image(
         return Err("描述是空的".into());
     }
     let thread = state.chat.ensure_thread(workspace_id);
-    let user = ChatMessage::user(prompt.clone(), Some(model.clone()), images.unwrap_or_default());
+    let user = ChatMessage::user(
+        prompt.clone(),
+        Some(model.clone()),
+        images.unwrap_or_default(),
+    );
     let mut assistant = ChatMessage::assistant(model.clone());
     assistant.streaming = true;
     state.chat.append(&thread.id, user.clone());
@@ -627,7 +676,11 @@ pub async fn generate_video(
         return Err("描述是空的".into());
     }
     let thread = state.chat.ensure_thread(workspace_id);
-    let user = ChatMessage::user(prompt.clone(), Some(model.clone()), images.unwrap_or_default());
+    let user = ChatMessage::user(
+        prompt.clone(),
+        Some(model.clone()),
+        images.unwrap_or_default(),
+    );
     let mut assistant = ChatMessage::assistant(model.clone());
     assistant.streaming = true;
     state.chat.append(&thread.id, user.clone());
@@ -819,7 +872,10 @@ pub fn gateway_info(state: Shared<'_>) -> crate::gateway::GatewayView {
 }
 
 #[tauri::command]
-pub fn restart_gateway(state: Shared<'_>, port: Option<u16>) -> Result<crate::gateway::GatewayView, String> {
+pub fn restart_gateway(
+    state: Shared<'_>,
+    port: Option<u16>,
+) -> Result<crate::gateway::GatewayView, String> {
     let port = port.unwrap_or_else(|| state.settings.read().value.gateway_port);
     {
         let mut settings = state.settings.write();
@@ -851,7 +907,13 @@ pub async fn pick_images() -> Vec<String> {
 #[tauri::command]
 pub fn image_data_url(path: String) -> Result<String, String> {
     let data = std::fs::read(&path).map_err(|error| error.to_string())?;
-    let mime = match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+    let mime = match path
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",

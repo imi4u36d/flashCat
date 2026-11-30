@@ -31,6 +31,9 @@ pub struct DownloadTask {
     pub files_total: u64,
     pub destination: String,
     pub error: Option<String>,
+    /// Present for a shared download: the engines the copy is authorized for.
+    /// `engine` stays the lead engine so existing UI grouping keeps working.
+    pub shared: Option<Vec<String>>,
     pub started_at: f64,
     pub updated_at: f64,
 }
@@ -80,7 +83,12 @@ impl DownloadManager {
             .values()
             .map(|runtime| runtime.task.clone())
             .collect();
-        tasks.sort_by(|left, right| right.updated_at.partial_cmp(&left.updated_at).unwrap_or(std::cmp::Ordering::Equal));
+        tasks.sort_by(|left, right| {
+            right
+                .updated_at
+                .partial_cmp(&left.updated_at)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         tasks
     }
 
@@ -118,6 +126,101 @@ impl DownloadManager {
         }
         self.persist();
         Ok(())
+    }
+
+    /// Download once into `shared-models/<owner--repo>` and authorize the
+    /// selected engines. The actual filesystem links are made after the files
+    /// are complete, so a half-download can never look like a usable model.
+    pub fn start_shared(
+        self: &Arc<Self>,
+        state: &Arc<crate::state::AppState>,
+        engines: &[String],
+        repo: &str,
+        variant: Option<String>,
+    ) -> Result<DownloadTask, String> {
+        let repo = repo.trim().to_string();
+        let base = paths::repository_base(&repo).to_string();
+        if !paths::is_safe_repository(&base) {
+            return Err("仓库名必须是 owner/name".into());
+        }
+        let mut targets: Vec<String> = Vec::new();
+        for engine in engines {
+            if !crate::engine::descriptor::catalog_ids().contains(&engine.as_str()) {
+                return Err(format!("未知引擎：{engine}"));
+            }
+            if !targets.contains(engine) {
+                targets.push(engine.clone());
+            }
+        }
+        if targets.is_empty() {
+            return Err("共享下载至少要选择一个引擎".into());
+        }
+        let destination = crate::sharing::shared_path(&state.paths, &base);
+        if !paths::contains(&destination, &state.paths.shared_models_dir()) {
+            return Err("共享下载目标不在共享模型目录内".into());
+        }
+        let folder = crate::sharing::folder(&base);
+        let id = format!(
+            "shared:{folder}{}",
+            variant
+                .as_deref()
+                .map(|value| format!(":{value}"))
+                .unwrap_or_default()
+        );
+        {
+            let tasks = self.tasks.lock();
+            if let Some(runtime) = tasks.get(&id) {
+                if matches!(runtime.task.state.as_str(), "downloading" | "pending") {
+                    return Ok(runtime.task.clone());
+                }
+            }
+        }
+        if destination.is_dir() {
+            // A complete shared copy is not downloaded twice. A paused or
+            // failed task may resume into its existing partial files.
+            let resumable = self
+                .tasks
+                .lock()
+                .get(&id)
+                .map(|runtime| {
+                    matches!(
+                        runtime.task.state.as_str(),
+                        "paused" | "failed" | "cancelled"
+                    )
+                })
+                .unwrap_or(false);
+            if !resumable {
+                return Err(format!("「{base}」已经在本机的共享目录里，不用重复下载"));
+            }
+        }
+        let task = DownloadTask {
+            id: id.clone(),
+            engine: targets[0].clone(),
+            repo: base.clone(),
+            variant: variant.clone(),
+            model: folder,
+            state: "pending".into(),
+            destination: destination.display().to_string(),
+            shared: Some(targets.clone()),
+            started_at: now_seconds(),
+            updated_at: now_seconds(),
+            ..DownloadTask::default()
+        };
+        let cancel = CancellationToken::new();
+        self.tasks.lock().insert(
+            id.clone(),
+            TaskRuntime {
+                task: task.clone(),
+                cancel: cancel.clone(),
+            },
+        );
+        self.persist();
+        let manager = Arc::clone(self);
+        let state = state.clone();
+        tauri::async_runtime::spawn(async move {
+            manager.run(state, id, cancel).await;
+        });
+        Ok(task)
     }
 
     pub fn start(
@@ -200,27 +303,61 @@ impl DownloadManager {
         id: String,
         cancel: CancellationToken,
     ) {
-        let (engine, repo, variant, destination) = {
+        let (engine, repo, variant, destination, shared) = {
             let tasks = self.tasks.lock();
-            let Some(runtime) = tasks.get(&id) else { return };
+            let Some(runtime) = tasks.get(&id) else {
+                return;
+            };
             (
                 runtime.task.engine.clone(),
                 runtime.task.repo.clone(),
                 runtime.task.variant.clone(),
                 PathBuf::from(&runtime.task.destination),
+                runtime.task.shared.clone(),
             )
         };
         self.set_state(&id, "downloading", None);
-        let result = if engine == "splash" {
-            self.prepare_splash(&state, &id, &repo, variant.as_deref(), &cancel).await
-        } else {
-            self.download_all(&state, &id, &engine, &repo, variant.as_deref(), &destination, &cancel)
+        let result = if shared.is_some() {
+            self.download_all(
+                &state,
+                &id,
+                &engine,
+                &repo,
+                variant.as_deref(),
+                &destination,
+                &cancel,
+            )
+            .await
+        } else if engine == "splash" {
+            self.prepare_splash(&state, &id, &repo, variant.as_deref(), &cancel)
                 .await
+        } else {
+            self.download_all(
+                &state,
+                &id,
+                &engine,
+                &repo,
+                variant.as_deref(),
+                &destination,
+                &cancel,
+            )
+            .await
         };
         if let Err(error) = result {
             let paused = cancel.is_cancelled();
             self.set_state(&id, if paused { "paused" } else { "failed" }, Some(error));
             return;
+        }
+        if let Some(engines) = shared {
+            if let Err(error) = crate::sharing::grant(&state.paths, &repo, &engines) {
+                self.set_state(&id, "failed", Some(format!("共享授权写入失败：{error}")));
+                return;
+            }
+            state.log_line(
+                "app",
+                "info",
+                &format!("共享模型就绪：{repo} → {}", engines.join(", ")),
+            );
         }
         self.set_state(&id, "done", None);
         state.log_line(
@@ -311,10 +448,7 @@ impl DownloadManager {
                 if let Ok(value) = serde_json::from_str::<Value>(&line) {
                     match value.get("event").and_then(Value::as_str) {
                         Some("download") => {
-                            total = value
-                                .get("total")
-                                .and_then(Value::as_u64)
-                                .unwrap_or(total);
+                            total = value.get("total").and_then(Value::as_u64).unwrap_or(total);
                             received = value
                                 .get("done")
                                 .and_then(Value::as_u64)
@@ -366,7 +500,10 @@ impl DownloadManager {
         destination: &Path,
         cancel: &CancellationToken,
     ) -> Result<(), String> {
-        let api = format!("{}/api/models/{repo}?blobs=true", state.settings.read().value.hf_base());
+        let api = format!(
+            "{}/api/models/{repo}?blobs=true",
+            state.settings.read().value.hf_base()
+        );
         let mut request = state.http.get(&api);
         let token = state.settings.read().value.hf_token.clone();
         if !token.is_empty() {
@@ -378,7 +515,10 @@ impl DownloadManager {
             .await
             .map_err(|error| format!("读取仓库信息失败：{error}"))?;
         if !response.status().is_success() {
-            return Err(format!("读取仓库信息失败：HTTP {}", response.status().as_u16()));
+            return Err(format!(
+                "读取仓库信息失败：HTTP {}",
+                response.status().as_u16()
+            ));
         }
         let info: Value = response
             .json()
@@ -439,7 +579,14 @@ impl DownloadManager {
                     .unwrap_or(false)
             {
                 received_total = received_total.saturating_add(*size);
-                self.progress(state, id, received_total, total, index as u64 + 1, files.len() as u64);
+                self.progress(
+                    state,
+                    id,
+                    received_total,
+                    total,
+                    index as u64 + 1,
+                    files.len() as u64,
+                );
                 continue;
             }
             let partial = target.with_extension(format!(
@@ -449,7 +596,9 @@ impl DownloadManager {
                     .map(|value| format!("{}.", value.to_string_lossy()))
                     .unwrap_or_default()
             ));
-            let already = std::fs::metadata(&partial).map(|value| value.len()).unwrap_or(0);
+            let already = std::fs::metadata(&partial)
+                .map(|value| value.len())
+                .unwrap_or(0);
             let mut request = state.http.get(format!(
                 "{}/{repo}/resolve/main/{name}?download=true",
                 state.settings.read().value.hf_base()
@@ -466,7 +615,10 @@ impl DownloadManager {
                 result = request.send() => result.map_err(|error| format!("下载 {name} 失败：{error}"))?,
             };
             if !response.status().is_success() {
-                return Err(format!("下载 {name} 失败：HTTP {}", response.status().as_u16()));
+                return Err(format!(
+                    "下载 {name} 失败：HTTP {}",
+                    response.status().as_u16()
+                ));
             }
             let append = already > 0 && response.status().as_u16() == 206;
             let mut file = tokio::fs::OpenOptions::new()
@@ -490,7 +642,9 @@ impl DownloadManager {
                 };
                 let Some(chunk) = chunk else { break };
                 let chunk = chunk.map_err(|error| format!("下载 {name} 中断：{error}"))?;
-                file.write_all(&chunk).await.map_err(|error| error.to_string())?;
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|error| error.to_string())?;
                 file_received = file_received.saturating_add(chunk.len() as u64);
                 let done = received_total.saturating_add(file_received);
                 if last_emit.elapsed() >= Duration::from_millis(200) {
@@ -502,7 +656,14 @@ impl DownloadManager {
             drop(file);
             std::fs::rename(&partial, &target).map_err(|error| error.to_string())?;
             received_total = received_total.saturating_add(file_received);
-            self.progress(state, id, received_total, total, index as u64 + 1, files.len() as u64);
+            self.progress(
+                state,
+                id,
+                received_total,
+                total,
+                index as u64 + 1,
+                files.len() as u64,
+            );
         }
         let _ = engine;
         Ok(())

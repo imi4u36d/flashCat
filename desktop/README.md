@@ -17,7 +17,8 @@ Swift、无法在 macOS 之外运行、页面回归只能手工做。这一版�
 | 契约 | 根目录 `pack-index.json`、各 pack 的 `manifest.json` | 与 Swift 版完全共用 |
 
 磁盘布局、`engines.json`、`chat-history.json`、`conversation.json`、`workspaces.json`、
-`control.json` 都沿用原生版的格式：在同一个用户目录上切分支，已装引擎、权重与会话不用迁移。
+`model-shares.json`、`control.json` 都沿用原生版的格式：在同一个用户目录上切分支，已装引擎、
+权重、共享授权与会话不用迁移。
 
 ## 运行
 
@@ -65,8 +66,9 @@ desktop/
       chat.rs     线程、SSE 解析、思考/工具增量、落盘
       gateway.rs  OpenAI + Anthropic 双方言网关
       control.rs  与 flashcat CLI 兼容的本机控制接口
-      downloads.rs 直接下载与 Splash 安装器两种通道
+      downloads.rs 直接下载、共享下载与 Splash 安装器三种通道
       models.rs   盘上权重、resolved 装配、推荐目录
+      sharing.rs  共享权重、model-shares.json 授权表与引擎软链
       logs.rs     内存环形缓冲 + 日志文件
       metrics.rs  按请求打点、60 秒曲线、日用量
       plugins.rs  plugin.json 扫描、启停、移除/恢复
@@ -84,12 +86,13 @@ desktop/
 | 模型扫描（flat / nested / Splash `.resolved` 装配） | 已接 |
 | 推荐目录（Splash `suggested-models.tsv`、MTPLX `model_catalog.py`） | 已接 |
 | 直接下载（HF siblings、Range 续传、暂停/继续/取消） | 已接 |
+| 共享模型目录（`shared-models`、`model-shares.json` 授权表、flat/nested 软链） | 已接；Splash 用 `--target` 直读 |
 | Splash 专用安装（调用 pack 自己的 `install/models.py prepare`） | 已接 |
 | 流式对话、思考块、工具调用回放、历史/线程/标题/置顶 | 已接 |
 | OpenAI `/v1/chat/completions` 透传与流式 | 已接 |
 | Anthropic `/v1/messages`、流式事件、tool_use、count_tokens | 已接 |
 | 网关按 `model` 选引擎并在必要时拉起 | 已接 |
-| 控制接口 `/v1/status`、引擎动作、模型、配置、日志、下载 | 已接（共享下载未接） |
+| 控制接口 `/v1/status`、引擎动作、模型、配置、日志、下载 | 已接；`mode:"shared"` 与 `engines` 已支持 |
 | 日志分源、分级、搜索、暂停、清空 | 已接 |
 | 插件目录扫描、启停、移除/恢复、工具清单 | 已接 |
 | 设置：外观、主题色、端口、对话参数、HF 端点/令牌、登录项 | 已接 |
@@ -100,7 +103,7 @@ desktop/
 | 图像生成 | 已接：引擎暴露 `/v1/images/generations` 时可直接出图，结果落盘并可进入画廊 |
 | 视频生成 | 已接：`/v1/video/generations` 的 SSE 进度、rgb8 帧 + PCM 音轨封装成 MP4；聊天内播放、画廊视频页、直接 MP4 透传 |
 | 菜单栏 | 已接基础托盘菜单：显示窗口、启停默认引擎、复制网关地址、退出 |
-| 控制接口的共享模型目录 | 未接 |
+| 共享模型的删除、下载中心状态、重复下载拦截 | 已接 |
 
 已知边界的取舍：先保证「装好的引擎与模型能直接跑、对话与两种网关方言可用、界面与原版
 同构」，再补齐 pack 安装、模型广场、Agent 工具与图像生成。剩余项在界面上不伪装成可用。
@@ -112,7 +115,8 @@ desktop/
 - 引擎进程以独立进程组启动；停止时先发 SIGTERM，超时再 SIGKILL，并在记录端口上
   清理 launcher 交接后残留的监听进程（Splash 的 server 会换 pid）。
 - 删除模型、停止/重启引擎、切换模型都先确认；删除入口明确标注不可恢复。
-- 工作目录工具只接受围栏内路径；这一版尚未开放工具执行。
+- 工作目录工具只接受围栏内路径，写入与删除必须审批。
+- 共享目录只清理指向 `shared-models` 的软链；用户自己放进去的权重或外部软链不会被覆盖或删除。
 
 ## 验证记录
 
@@ -134,6 +138,11 @@ cd desktop && npm run tauri build -- --debug --bundles app
 - Agent：`fs.list` 自动执行、`fs.write` 弹审批、拒绝后文件未改；
 - 图像：图像引擎返回 b64 后落盘，聊天与画廊都能渲染；
 - 视频：假引擎返回 5 帧 64×64 rgb8 + SSE progress，内置 AVFoundation sidecar 封装成 H.264 MP4（ffprobe: h264/64×64/5 帧），聊天内 `<video>` 与画廊视频页都能播放；
+- 共享模型：控制接口 `mode:"shared"` 下载到 `shared-models/acme--share-demo`，授权 `omlx` /
+  `mlx-serve` / `splash`；flat 与 nested 软链、`model-shares.json`、`/v1/models` 的
+  `source:"shared"` 都核对过，重复下载返回 409，删除后软链与授权一起收回；
+- Splash 共享路径：用本地 pack 启动，日志确认 `profile=local`、`--model acme/share-demo`
+  和 `--target <shared-models>/acme--share-demo/model-Q4_K_M.gguf`，没有重新下载；
 - 控制接口的 `/v1/chat`、`/v1/tools/approvals` 也已用于上述自动化。
 
 网关用一个本地假引擎验证过：

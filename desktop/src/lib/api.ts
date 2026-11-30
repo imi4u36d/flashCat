@@ -105,6 +105,20 @@ export const api = {
       repo,
       variant: variant ?? null,
     }),
+  downloadSharedModel: (
+    engines: string[],
+    repo: string,
+    variant?: string | null,
+  ) =>
+    call<DownloadTask>("download_shared_model", {
+      engines,
+      repo,
+      variant: variant ?? null,
+    }),
+  deleteSharedModel: (repo: string) =>
+    call<void>("delete_shared_model", { repo }),
+  sharedModels: () =>
+    call<{ repo: string; engines: string[]; bytes: number }[]>("shared_models"),
   downloadTasks: () => call<DownloadTask[]>("download_tasks"),
   pauseDownload: (id: string) => call<void>("pause_download", { id }),
   resumeDownload: (id: string) => call<DownloadTask>("resume_download", { id }),

@@ -16,17 +16,18 @@ mod packs;
 mod paths;
 mod plugins;
 mod settings;
+mod sharing;
 mod state;
 mod text_tools;
-mod videos;
 mod tools;
+mod videos;
 mod workspaces;
 
 use std::sync::Arc;
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Manager, Emitter};
+use tauri::{Emitter, Manager};
 
 use crate::paths::Paths;
 use crate::state::AppState;
@@ -35,7 +36,8 @@ fn install_tray(app: &mut tauri::App, state: Arc<AppState>) {
     let Ok(show) = MenuItemBuilder::with_id("show", "显示 flashCat").build(app) else {
         return;
     };
-    let Ok(toggle) = MenuItemBuilder::with_id("toggle", "启动 / 停止默认引擎").build(app) else {
+    let Ok(toggle) = MenuItemBuilder::with_id("toggle", "启动 / 停止默认引擎").build(app)
+    else {
         return;
     };
     let Ok(copy) = MenuItemBuilder::with_id("copy", "复制网关地址").build(app) else {
@@ -190,6 +192,9 @@ pub fn run() {
             commands::all_models,
             commands::delete_model,
             commands::download_model,
+            commands::download_shared_model,
+            commands::delete_shared_model,
+            commands::shared_models,
             commands::download_tasks,
             commands::pause_download,
             commands::resume_download,

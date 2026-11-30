@@ -23,8 +23,13 @@ impl Paths {
             .unwrap_or_else(|| PathBuf::from("/"));
         let support = env_path("FLASHCAT_SUPPORT_DIR")
             .unwrap_or_else(|| home.join("Library/Application Support/flashCat"));
-        let logs = env_path("FLASHCAT_LOGS_DIR").unwrap_or_else(|| home.join("Library/Logs/flashCat"));
-        Self { home, support, logs }
+        let logs =
+            env_path("FLASHCAT_LOGS_DIR").unwrap_or_else(|| home.join("Library/Logs/flashCat"));
+        Self {
+            home,
+            support,
+            logs,
+        }
     }
 
     pub fn engines_dir(&self) -> PathBuf {
@@ -33,6 +38,18 @@ impl Paths {
 
     pub fn models_root(&self) -> PathBuf {
         self.support.join("models")
+    }
+
+    /// One copy of the weights, shared by the engines listed in
+    /// `model-shares.json`. Deliberately outside `models/`: anything at the
+    /// root's first two levels is scanned as an engine model, and a
+    /// `shared-models` owner row would be junk.
+    pub fn shared_models_dir(&self) -> PathBuf {
+        self.support.join("shared-models")
+    }
+
+    pub fn model_shares_file(&self) -> PathBuf {
+        self.support.join("model-shares.json")
     }
 
     pub fn models_dir(&self, id: &str) -> PathBuf {
@@ -114,6 +131,7 @@ impl Paths {
             &self.logs,
             &self.engines_dir(),
             &self.models_root(),
+            &self.shared_models_dir(),
             &self.plugin_data_dir(),
             &self.pasted_images_dir(),
         ] {

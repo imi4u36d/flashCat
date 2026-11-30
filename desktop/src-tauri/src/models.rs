@@ -22,6 +22,9 @@ pub struct ModelRow {
     pub quantization: Option<String>,
     pub family: Option<String>,
     pub capabilities: Vec<String>,
+    /// A symlink into `shared-models`, or (for Splash) a shared copy read via
+    /// `--target`. The row is still engine-specific; the weights are not.
+    pub shared: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -58,121 +61,142 @@ pub fn installed_model_ids(paths: &Paths, engine: &str, layout: ModelLayout) -> 
 
 pub fn installed_models(paths: &Paths, engine: &str, layout: ModelLayout) -> Vec<ModelRow> {
     let root = paths.engine_models_dir(engine);
-    let Ok(entries) = std::fs::read_dir(&root) else {
-        return Vec::new();
-    };
     let mut rows = Vec::new();
-    match layout {
-        ModelLayout::Nested => {
-            for owner in entries.flatten() {
-                let owner_path = owner.path();
-                let Some(owner_name) = clean_name(&owner_path) else {
-                    continue;
-                };
-                if !owner_path.is_dir() {
-                    continue;
-                }
-                let Ok(repos) = std::fs::read_dir(&owner_path) else {
-                    continue;
-                };
-                for repo in repos.flatten() {
-                    let repo_path = repo.path();
-                    if !repo_path.is_dir() {
-                        continue;
-                    }
-                    let Some(repo_name) = clean_name(&repo_path) else {
+    let shared_root = paths.shared_models_dir();
+    let entries = std::fs::read_dir(&root).ok();
+    if let Some(entries) = entries {
+        match layout {
+            ModelLayout::Nested => {
+                for owner in entries.flatten() {
+                    let owner_path = owner.path();
+                    let Some(owner_name) = clean_name(&owner_path) else {
                         continue;
                     };
-                    let id = format!("{owner_name}/{repo_name}");
-                    rows.push(row_for(&id, engine, &repo_path));
+                    if !owner_path.is_dir() {
+                        continue;
+                    }
+                    let Ok(repos) = std::fs::read_dir(&owner_path) else {
+                        continue;
+                    };
+                    for repo in repos.flatten() {
+                        let repo_path = repo.path();
+                        if !repo_path.is_dir() {
+                            continue;
+                        }
+                        let Some(repo_name) = clean_name(&repo_path) else {
+                            continue;
+                        };
+                        let id = format!("{owner_name}/{repo_name}");
+                        let shared = crate::sharing::is_shared_link(&repo_path, &shared_root);
+                        rows.push(row_for(&id, engine, &repo_path, shared));
+                    }
+                }
+            }
+            ModelLayout::Flat | ModelLayout::External => {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if !path.is_dir() {
+                        continue;
+                    }
+                    let Some(name) = clean_name(&path) else {
+                        continue;
+                    };
+                    let shared = crate::sharing::is_shared_link(&path, &shared_root);
+                    rows.push(row_for(&name, engine, &path, shared));
                 }
             }
         }
-        ModelLayout::Flat | ModelLayout::External => {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if !path.is_dir() {
-                    continue;
+        if engine == "splash" {
+            // Splash keeps prepared assemblies in hidden `.resolved/<hash>` (and a
+            // selected copy under `.selections/<hash>`). Their `model.json` carries
+            // the hub id the launcher takes, so the app must surface them instead of
+            // treating the folder as empty.
+            let mut roots = vec![paths.engine_models_dir(engine)];
+            if paths.models_dir(engine) != paths.engine_models_dir(engine) {
+                roots.push(paths.models_dir(engine));
+            }
+            for root in roots {
+                for folder in [".resolved", ".selections"] {
+                    let root = root.join(folder);
+                    let Ok(entries) = std::fs::read_dir(&root) else {
+                        continue;
+                    };
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if !path.is_dir() {
+                            continue;
+                        }
+                        let Ok(text) = std::fs::read_to_string(path.join("model.json")) else {
+                            continue;
+                        };
+                        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+                            continue;
+                        };
+                        let Some(id) = value.get("model").and_then(serde_json::Value::as_str)
+                        else {
+                            continue;
+                        };
+                        if rows.iter().any(|row| row.id == id) {
+                            continue;
+                        }
+                        let bytes = value
+                            .get("files")
+                            .and_then(serde_json::Value::as_object)
+                            .map(|files| {
+                                files
+                                    .values()
+                                    .filter_map(|file| {
+                                        file.get("bytes").and_then(serde_json::Value::as_u64)
+                                    })
+                                    .sum()
+                            })
+                            .unwrap_or_else(|| directory_size(&path));
+                        let modified = std::fs::metadata(&path)
+                            .and_then(|metadata| metadata.modified())
+                            .ok()
+                            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|duration| duration.as_secs_f64())
+                            .unwrap_or_default();
+                        let base = id.rsplit('/').next().unwrap_or(id);
+                        rows.push(ModelRow {
+                            id: id.to_string(),
+                            engine: engine.to_string(),
+                            name: base.to_string(),
+                            path: path.display().to_string(),
+                            bytes,
+                            modified,
+                            quantization: quant_token(base),
+                            family: Some(
+                                value
+                                    .get("family")
+                                    .and_then(serde_json::Value::as_str)
+                                    .map(str::to_string)
+                                    .or_else(|| family_name(base))
+                                    .unwrap_or_else(|| "Splash".to_string()),
+                            ),
+                            capabilities: model_capabilities(&path, base),
+                            shared: false,
+                        });
+                    }
                 }
-                let Some(name) = clean_name(&path) else {
-                    continue;
-                };
-                rows.push(row_for(&name, engine, &path));
             }
         }
     }
     if engine == "splash" {
-        // Splash keeps prepared assemblies in hidden `.resolved/<hash>` (and a
-        // selected copy under `.selections/<hash>`). Their `model.json` carries
-        // the hub id the launcher takes, so the app must surface them instead of
-        // treating the folder as empty.
-        let mut roots = vec![paths.engine_models_dir(engine)];
-        if paths.models_dir(engine) != paths.engine_models_dir(engine) {
-            roots.push(paths.models_dir(engine));
-        }
-        for root in roots {
-          for folder in [".resolved", ".selections"] {
-            let root = root.join(folder);
-            let Ok(entries) = std::fs::read_dir(&root) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if !path.is_dir() {
-                    continue;
-                }
-                let Ok(text) = std::fs::read_to_string(path.join("model.json")) else {
-                    continue;
-                };
-                let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-                    continue;
-                };
-                let Some(id) = value.get("model").and_then(serde_json::Value::as_str) else {
-                    continue;
-                };
-                if rows.iter().any(|row| row.id == id) {
-                    continue;
-                }
-                let bytes = value
-                    .get("files")
-                    .and_then(serde_json::Value::as_object)
-                    .map(|files| {
-                        files
-                            .values()
-                            .filter_map(|file| file.get("bytes").and_then(serde_json::Value::as_u64))
-                            .sum()
-                    })
-                    .unwrap_or_else(|| directory_size(&path));
-                let modified = std::fs::metadata(&path)
-                    .and_then(|metadata| metadata.modified())
-                    .ok()
-                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|duration| duration.as_secs_f64())
-                    .unwrap_or_default();
-                let base = id.rsplit('/').next().unwrap_or(id);
-                rows.push(ModelRow {
-                    id: id.to_string(),
-                    engine: engine.to_string(),
-                    name: base.to_string(),
-                    path: path.display().to_string(),
-                    bytes,
-                    modified,
-                    quantization: quant_token(base),
-                    family: Some(
-                        value
-                            .get("family")
-                            .and_then(serde_json::Value::as_str)
-                            .map(str::to_string)
-                            .or_else(|| family_name(base))
-                            .unwrap_or_else(|| "Splash".to_string()),
-                    ),
-                    capabilities: model_capabilities(&path, base),
-                });
+        // Splash never gets a link row: shared weights are read in place with
+        // `--target`, so surface them as rows of their own.
+        for row in crate::sharing::rows_for(paths, engine) {
+            if !rows.iter().any(|existing| existing.id == row.id) {
+                rows.push(row);
             }
-          }
         }
     }
-    rows.sort_by(|left, right| right.modified.partial_cmp(&left.modified).unwrap_or(std::cmp::Ordering::Equal));
+    rows.sort_by(|left, right| {
+        right
+            .modified
+            .partial_cmp(&left.modified)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     rows
 }
 
@@ -190,7 +214,7 @@ fn clean_name(path: &Path) -> Option<String> {
     }
 }
 
-fn row_for(id: &str, engine: &str, path: &Path) -> ModelRow {
+fn row_for(id: &str, engine: &str, path: &Path, shared: bool) -> ModelRow {
     let bytes = directory_size(path);
     let modified = std::fs::metadata(path)
         .and_then(|metadata| metadata.modified())
@@ -210,12 +234,13 @@ fn row_for(id: &str, engine: &str, path: &Path) -> ModelRow {
         quantization,
         family: family_name(base),
         capabilities: model_capabilities(path, base),
+        shared,
     }
 }
 
 /// What a weights directory can do, inferred without the engine running. The
 /// names mirror the capability tokens the engine reports when it is up.
-fn model_capabilities(path: &Path, name: &str) -> Vec<String> {
+pub fn model_capabilities(path: &Path, name: &str) -> Vec<String> {
     let lower_name = name.to_ascii_lowercase();
     let directory = if path.is_file() {
         path.parent().unwrap_or(path)
@@ -240,7 +265,9 @@ fn model_capabilities(path: &Path, name: &str) -> Vec<String> {
         if class.contains("video") {
             return vec!["video".into()];
         }
-        if class.contains("image") || (index.get("transformer").is_some() && index.get("vae").is_some()) {
+        if class.contains("image")
+            || (index.get("transformer").is_some() && index.get("vae").is_some())
+        {
             return vec!["image".into()];
         }
     }
@@ -251,7 +278,11 @@ fn model_capabilities(path: &Path, name: &str) -> Vec<String> {
             .and_then(serde_json::Value::as_str)
             .unwrap_or("")
             .to_ascii_lowercase();
-        if kind.contains("video") || ["wan", "ltx", "hunyuan"].iter().any(|token| kind.contains(token)) {
+        if kind.contains("video")
+            || ["wan", "ltx", "hunyuan"]
+                .iter()
+                .any(|token| kind.contains(token))
+        {
             return vec!["video".into()];
         }
         if kind.contains("image") || kind.contains("diffusion") || kind.contains("flux") {
@@ -270,9 +301,18 @@ fn model_capabilities(path: &Path, name: &str) -> Vec<String> {
     {
         return vec!["image".into()];
     }
-    if ["video", "wan2", "wan-2", "ltx", "hunyuanvideo", "fl2va", "t2v", "i2v"]
-        .iter()
-        .any(|token| lower_name.contains(token))
+    if [
+        "video",
+        "wan2",
+        "wan-2",
+        "ltx",
+        "hunyuanvideo",
+        "fl2va",
+        "t2v",
+        "i2v",
+    ]
+    .iter()
+    .any(|token| lower_name.contains(token))
     {
         return vec!["video".into()];
     }
@@ -291,12 +331,28 @@ fn model_capabilities(path: &Path, name: &str) -> Vec<String> {
     vec!["chat".into()]
 }
 
-fn quant_token(name: &str) -> Option<String> {
+pub fn quant_token(name: &str) -> Option<String> {
     let upper = name.to_ascii_uppercase();
     let known = [
-        "UD-Q4_K_M", "UD-Q4_K_XL", "UD-Q2_K_XL", "UD-IQ3_XXS", "Q4_K_M", "Q4_K_S",
-        "Q5_K_M", "Q6_K", "Q8_0", "IQ3_S", "IQ4_XS", "Q2_0", "BF16", "FP16", "8BIT",
-        "6BIT", "4BIT", "3BIT", "2BIT",
+        "UD-Q4_K_M",
+        "UD-Q4_K_XL",
+        "UD-Q2_K_XL",
+        "UD-IQ3_XXS",
+        "Q4_K_M",
+        "Q4_K_S",
+        "Q5_K_M",
+        "Q6_K",
+        "Q8_0",
+        "IQ3_S",
+        "IQ4_XS",
+        "Q2_0",
+        "BF16",
+        "FP16",
+        "8BIT",
+        "6BIT",
+        "4BIT",
+        "3BIT",
+        "2BIT",
     ];
     for token in known {
         if upper.contains(token) {
@@ -306,17 +362,23 @@ fn quant_token(name: &str) -> Option<String> {
     let lower = name.to_ascii_lowercase();
     for token in ["8-bit", "6-bit", "4-bit", "3-bit", "2-bit", "4bit", "8bit"] {
         if lower.contains(token) {
-            return Some(token.trim_end_matches("bit").trim_end_matches('-').to_string() + "-bit");
+            return Some(
+                token
+                    .trim_end_matches("bit")
+                    .trim_end_matches('-')
+                    .to_string()
+                    + "-bit",
+            );
         }
     }
     None
 }
 
-fn family_name(name: &str) -> Option<String> {
+pub fn family_name(name: &str) -> Option<String> {
     let lower = name.to_ascii_lowercase();
     let families = [
-        "qwen3.8", "qwen3.6", "qwen3.5", "qwen3", "qwen", "inkling", "flint", "mimo",
-        "llama", "gemma", "mistral", "deepseek", "glm",
+        "qwen3.8", "qwen3.6", "qwen3.5", "qwen3", "qwen", "inkling", "flint", "mimo", "llama",
+        "gemma", "mistral", "deepseek", "glm",
     ];
     for family in families {
         if lower.contains(family) {
@@ -461,7 +523,9 @@ fn splash_recommendations(paths: &Paths, pack: &InstalledPack) -> Vec<Recommenda
         let detail = columns[4].trim().to_string();
         let entry = Recommendation {
             installed: installed.iter().any(|model| model == &id)
-                || installed.iter().any(|model| model.replace('/', "--") == paths::model_folder_name(&id)),
+                || installed
+                    .iter()
+                    .any(|model| model.replace('/', "--") == paths::model_folder_name(&id)),
             variant: id
                 .split_once(':')
                 .map(|(_, variant)| variant.to_string())
@@ -624,6 +688,17 @@ pub fn remove_model(paths: &Paths, engine: &str, model: &str) -> Result<(), Stri
     if !path_within_models(paths, &path) || !path.exists() {
         return Err("模型路径不在模型目录内".into());
     }
+    let shared = crate::sharing::is_shared_link(&path, &paths.shared_models_dir());
+    if shared {
+        // Never touch the shared copy when unlinking an engine: remove this
+        // engine's link, then drop only its authorization.
+        std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+        crate::sharing::revoke(paths, model, engine)?;
+        return Ok(());
+    }
+    if paths::contains(&path, &paths.shared_models_dir()) {
+        return Err("这是共享副本，请在共享模型里删除".into());
+    }
     std::fs::remove_dir_all(&path).map_err(|error| error.to_string())
 }
 
@@ -637,7 +712,11 @@ pub fn pack_layout(paths: &Paths, engine: &str) -> ModelLayout {
 
 /// Find which engine owns a model id. The active engine is preferred so a
 /// model installed in two layouts still routes to the one serving requests.
-pub fn resolve_engine(paths: &Paths, model: &str, active: Option<&str>) -> Option<(String, ModelLayout)> {
+pub fn resolve_engine(
+    paths: &Paths,
+    model: &str,
+    active: Option<&str>,
+) -> Option<(String, ModelLayout)> {
     let packs = crate::engine::store::InstalledPacks::scan(paths);
     let mut candidates: Vec<String> = packs.by_engine.keys().cloned().collect();
     if let Some(active) = active {

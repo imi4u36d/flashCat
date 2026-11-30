@@ -18,6 +18,7 @@ import {
   Progress,
   Segmented,
   Spinner,
+  Switch,
   Tag,
   cx,
   useClickOutside,
@@ -150,8 +151,13 @@ export function ModelsPage() {
     if (!deleteTarget) return;
     setBusy("delete");
     try {
-      await api.deleteModel(deleteTarget.engine.id, deleteTarget.model.id);
-      toast("success", "权重目录已删除");
+      if (deleteTarget.model.shared) {
+        await api.deleteSharedModel(deleteTarget.model.id);
+        toast("success", "共享副本与授权已删除");
+      } else {
+        await api.deleteModel(deleteTarget.engine.id, deleteTarget.model.id);
+        toast("success", "权重目录已删除");
+      }
       setDeleteTarget(null);
       await refresh();
     } catch (error) {
@@ -331,10 +337,15 @@ export function ModelsPage() {
         onClose={() => setDownloadOpen(false)}
         engines={installed}
         initialEngine={tab !== "all" ? tab : selectedEngineId ?? installed[0]?.id ?? ""}
-        onStart={async (engine, repo, variant) => {
+        onStart={async (engines, repo, variant, shared) => {
           try {
-            await api.downloadModel(engine, repo, variant || null);
-            toast("info", `开始下载 ${repo}`);
+            if (shared) {
+              await api.downloadSharedModel(engines, repo, variant || null);
+              toast("info", `开始共享下载 ${repo}，授权 ${engines.length} 个引擎`);
+            } else {
+              await api.downloadModel(engines[0], repo, variant || null);
+              toast("info", `开始下载 ${repo}`);
+            }
             setDownloadOpen(false);
           } catch (error) {
             toast("error", errorMessage(error));
@@ -356,6 +367,7 @@ export function ModelsPage() {
               <DownloadTaskCard
                 key={task.id}
                 task={task}
+                engines={engines}
                 onPause={() => void api.pauseDownload(task.id)}
                 onResume={() => void api.resumeDownload(task.id)}
                 onCancel={() => void api.cancelDownload(task.id)}
@@ -369,7 +381,7 @@ export function ModelsPage() {
       <Modal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        title="删除权重"
+        title={deleteTarget?.model.shared ? "删除共享副本" : "删除权重"}
         width={440}
         footer={
           <>
@@ -377,13 +389,15 @@ export function ModelsPage() {
               取消
             </Button>
             <Button variant="danger" loading={busy === "delete"} onClick={() => void removeModel()}>
-              删除
+              {deleteTarget?.model.shared ? "删除共享副本" : "删除"}
             </Button>
           </>
         }
       >
         <p className="text-[12.5px] leading-5 text-ink2">
-          这会直接删除磁盘上的权重目录，无法撤销。如果它正被引擎常驻，请先切换或停止引擎。
+          {deleteTarget?.model.shared
+            ? "这会删除 shared-models 里的唯一一份权重，并解除所有引擎的授权，无法撤销。"
+            : "这会直接删除磁盘上的权重目录，无法撤销。如果它正被引擎常驻，请先切换或停止引擎。"}
         </p>
         <div className="mt-2 space-y-1 rounded-lg bg-well px-2.5 py-2">
           <div className="font-mono text-[11px] text-ink">{deleteTarget?.model.id}</div>
@@ -639,12 +653,14 @@ function RecommendationRow({
 
 function DownloadTaskCard({
   task,
+  engines,
   onPause,
   onResume,
   onCancel,
   onRemove,
 }: {
   task: DownloadTask;
+  engines: EngineView[];
   onPause: () => void;
   onResume: () => void;
   onCancel: () => void;
@@ -656,6 +672,15 @@ function DownloadTaskCard({
     <div className="rounded-[10px] border border-line px-3 py-2.5">
       <div className="flex items-center gap-2">
         <span className="truncate text-[11.5px] font-medium text-ink">{task.model}</span>
+        {task.shared?.length ? (
+          <Pill tone="neutral" className="h-[17px] px-1.5 text-[8.5px]">
+            {task.shared.length === engines.length
+              ? "共享给全部引擎"
+              : `共享给 ${task.shared
+                  .map((id) => engines.find((engine) => engine.id === id)?.name ?? id)
+                  .join("/")}`}
+          </Pill>
+        ) : null}
         <Pill
           tone={
             task.state === "done"
@@ -713,15 +738,24 @@ function CustomDownloadModal({
   onClose: () => void;
   engines: EngineView[];
   initialEngine: string;
-  onStart: (engine: string, repo: string, variant: string) => Promise<void>;
+  onStart: (
+    engines: string[],
+    repo: string,
+    variant: string,
+    shared: boolean,
+  ) => Promise<void>;
 }) {
   const [engine, setEngine] = useState(initialEngine);
+  const [shared, setShared] = useState(false);
+  const [sharedTargets, setSharedTargets] = useState<string[]>([]);
   const [repo, setRepo] = useState("");
   const [variant, setVariant] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (open) {
       setEngine(initialEngine);
+      setShared(false);
+      setSharedTargets(initialEngine ? [initialEngine] : []);
       setRepo("");
       setVariant("");
     }
@@ -742,11 +776,16 @@ function CustomDownloadModal({
             variant="primary"
             icon="download"
             loading={busy}
-            disabled={!valid || !engine}
+            disabled={!valid || (shared ? sharedTargets.length === 0 : !engine)}
             onClick={async () => {
               setBusy(true);
               try {
-                await onStart(engine, repo.trim(), variant.trim());
+                await onStart(
+                  shared ? sharedTargets : [engine],
+                  repo.trim(),
+                  variant.trim(),
+                  shared,
+                );
               } finally {
                 setBusy(false);
               }
@@ -758,13 +797,66 @@ function CustomDownloadModal({
       }
     >
       <div className="space-y-3">
-        <Field label="下载到哪个引擎">
-          <Segmented
-            value={engine}
-            onChange={setEngine}
-            options={engines.map((row) => ({ value: row.id, label: row.name }))}
+        <div className="flex items-center justify-between gap-3 rounded-[10px] border border-line bg-well/30 px-3 py-2.5">
+          <div>
+            <div className="text-[11.5px] font-medium text-ink">多个引擎共享这份权重</div>
+            <div className="mt-0.5 text-[10px] leading-4 text-ink3">
+              只下载一份到 shared-models，授权引擎用软链读取。
+            </div>
+          </div>
+          <Switch
+            checked={shared}
+            onChange={(next) => {
+              setShared(next);
+              if (next && sharedTargets.length === 0 && engine) {
+                setSharedTargets([engine]);
+              }
+            }}
+            label="共享下载"
           />
-        </Field>
+        </div>
+        {shared ? (
+          <Field label="授权给哪些引擎">
+            <div className="flex flex-wrap gap-1.5">
+              {engines.map((row) => {
+                const selected = sharedTargets.includes(row.id);
+                return (
+                  <button
+                    key={row.id}
+                    type="button"
+                    onClick={() =>
+                      setSharedTargets((current) =>
+                        current.includes(row.id)
+                          ? current.filter((id) => id !== row.id)
+                          : [...current, row.id],
+                      )
+                    }
+                    className={cx(
+                      "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium",
+                      selected
+                        ? "border-accent-line bg-accent-soft text-ink"
+                        : "border-line text-ink2 hover:border-line-strong",
+                    )}
+                  >
+                    <EngineMark engine={row.id} accent={row.accent} size={16} />
+                    {row.name}
+                    {selected ? (
+                      <Icon name="check" size={10} strokeWidth={3} className="text-accent" />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+        ) : (
+          <Field label="下载到哪个引擎">
+            <Segmented
+              value={engine}
+              onChange={setEngine}
+              options={engines.map((row) => ({ value: row.id, label: row.name }))}
+            />
+          </Field>
+        )}
         <Field label="Hugging Face 仓库" hint={valid || !repo ? "owner/name" : "格式应为 owner/name"}>
           <Input
             autoFocus
@@ -777,8 +869,9 @@ function CustomDownloadModal({
           <Input value={variant} placeholder="UD-Q4_K_M" onChange={(event) => setVariant(event.target.value)} />
         </Field>
         <p className="text-[10.5px] leading-4 text-ink3">
-          权重会落在所选引擎自己的模型目录。Splash 的仓库由 pack 自带的安装器装配，视觉投影与
-          DFlash2 draft 会一起准备。
+          {shared
+            ? "权重只下载一份，落到 shared-models 后按授权表给引擎建软链；Splash 直接读共享路径。"
+            : "权重会落在所选引擎自己的模型目录。Splash 的仓库由 pack 自带的安装器装配，视觉投影与 DFlash2 draft 会一起准备。"}
         </p>
       </div>
     </Modal>

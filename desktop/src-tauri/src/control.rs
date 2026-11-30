@@ -9,9 +9,9 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use tauri::Manager;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tauri::Manager;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
@@ -180,7 +180,10 @@ fn engine_rows(state: &AppState) -> Vec<Value> {
         .map(|id| {
             let pack = packs.latest(id);
             let entry = config.config(id);
-            let view = runtime.get(id).cloned().unwrap_or_else(crate::engine::runtime::EngineRuntimeView::stopped);
+            let view = runtime
+                .get(id)
+                .cloned()
+                .unwrap_or_else(crate::engine::runtime::EngineRuntimeView::stopped);
             let versions: Vec<String> = packs
                 .by_engine
                 .get(id)
@@ -215,7 +218,11 @@ fn status_document(state: &AppState, control_port: u16) -> Value {
     let rows = engine_rows(state);
     let active = rows
         .iter()
-        .find(|row| row.get("isActive").and_then(Value::as_bool).unwrap_or(false))
+        .find(|row| {
+            row.get("isActive")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        })
         .cloned();
     let gateway = state.gateway.read().clone();
     let downloads: Vec<Value> = state
@@ -227,6 +234,7 @@ fn status_document(state: &AppState, control_port: u16) -> Value {
                 "engine": task.engine,
                 "model": task.model,
                 "status": task.state,
+                "shared": task.shared,
                 "downloadedBytes": task.received,
                 "totalBytes": task.total,
                 "fraction": if task.total > 0 { Some(task.received as f64 / task.total as f64) } else { None },
@@ -293,7 +301,10 @@ async fn hub_search(
         body.source.as_deref().unwrap_or("huggingFace"),
     )
     .await;
-    json_response(StatusCode::OK, serde_json::to_value(page).unwrap_or(Value::Null))
+    json_response(
+        StatusCode::OK,
+        serde_json::to_value(page).unwrap_or(Value::Null),
+    )
 }
 
 #[derive(Debug, Deserialize)]
@@ -310,7 +321,10 @@ async fn hub_repo(
         return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
     }
     let repo = crate::hub::repo(&state.app, &body.repo).await;
-    json_response(StatusCode::OK, serde_json::to_value(repo).unwrap_or(Value::Null))
+    json_response(
+        StatusCode::OK,
+        serde_json::to_value(repo).unwrap_or(Value::Null),
+    )
 }
 
 #[derive(Debug, Deserialize)]
@@ -589,7 +603,10 @@ async fn engine_action(
     if !authorized(&state, &headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
     }
-    if crate::engine::catalog_ids().iter().all(|known| *known != id) {
+    if crate::engine::catalog_ids()
+        .iter()
+        .all(|known| *known != id)
+    {
         return error(StatusCode::NOT_FOUND, "not_found", "没有这个引擎");
     }
     let result = match action.as_str() {
@@ -612,9 +629,7 @@ async fn engine_action(
                 .await
                 .map(|_| ())
         }
-        "use" => {
-            state.app.config.write().set_active(&id).map(|_| ())
-        }
+        "use" => state.app.config.write().set_active(&id).map(|_| ()),
         _ => return error(StatusCode::NOT_FOUND, "not_found", "没有这个动作"),
     };
     match result {
@@ -634,9 +649,7 @@ async fn models(State(state): State<ControlState>, headers: HeaderMap) -> Respon
     let mut rows: Vec<Value> = Vec::new();
     for engine in crate::engine::catalog_ids() {
         let layout = crate::models::pack_layout(&state.app.paths, engine);
-        let loaded_model = runtime
-            .get(engine)
-            .and_then(|view| view.model.clone());
+        let loaded_model = runtime.get(engine).and_then(|view| view.model.clone());
         for model in crate::models::installed_models(&state.app.paths, engine, layout) {
             rows.push(json!({
                 "id": model.id,
@@ -649,7 +662,7 @@ async fn models(State(state): State<ControlState>, headers: HeaderMap) -> Respon
                 "hidden": false,
                 "helper": model.id.to_ascii_lowercase().contains("dflash"),
                 "recommended": false,
-                "source": "local",
+                "source": if model.shared { "shared" } else { "local" },
             }));
         }
         for recommendation in state.app.recommendations_for(engine) {
@@ -753,18 +766,44 @@ async fn download_model(
             }
         })
         .unwrap_or_else(|| "omlx".into());
-    if body.mode.as_deref() == Some("shared") {
-        return error(
-            StatusCode::NOT_IMPLEMENTED,
-            "unsupported",
-            "桌面重写版暂不支持共享下载；请指定 engine",
-        );
-    }
-    match state.app.downloads.start(&state.app, &engine, base, variant) {
+    // Same default as the native control server: an explicit engines array
+    // means shared; an empty one falls back to the resolved lead engine.
+    let mode = body.mode.clone().unwrap_or_else(|| {
+        if body.engines.is_some() {
+            "shared".into()
+        } else {
+            "engine".into()
+        }
+    });
+    let started = if mode == "shared" {
+        let mut targets = body.engines.clone().unwrap_or_default();
+        if targets.is_empty() {
+            targets.push(engine.clone());
+        }
+        if crate::sharing::is_shared(&state.app.paths, base) {
+            return error(
+                StatusCode::CONFLICT,
+                "conflict",
+                &format!("「{base}」已经在本机的共享目录里，不用重复下载"),
+            );
+        }
+        state
+            .app
+            .downloads
+            .start_shared(&state.app, &targets, base, variant)
+    } else {
+        state
+            .app
+            .downloads
+            .start(&state.app, &engine, base, variant)
+    };
+    match started {
         Ok(task) => json_response(
             StatusCode::OK,
             json!({
                 "engine": task.engine,
+                "mode": if task.shared.is_some() { "shared" } else { "engine" },
+                "shared": task.shared,
                 "model": task.model,
                 "status": task.state,
                 "downloadedBytes": task.received,
@@ -793,12 +832,11 @@ async fn delete_model(
     if !authorized(&state, &headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
     }
-    if body.shared == Some(true) {
-        return error(
-            StatusCode::NOT_IMPLEMENTED,
-            "unsupported",
-            "桌面重写版暂不支持共享目录",
-        );
+    if body.shared == Some(true) || crate::sharing::is_shared(&state.app.paths, &body.model) {
+        return match crate::sharing::delete_shared(&state.app, &body.model) {
+            Ok(()) => status(State(state), headers).await,
+            Err(message) => error(StatusCode::BAD_REQUEST, "bad_request", &message),
+        };
     }
     let active = state.app.config.read().active_id();
     let engine = body.engine.clone().or_else(|| {
@@ -839,19 +877,39 @@ async fn download_action(
         "pause" => state.app.downloads.pause(&id),
         "cancel" => state.app.downloads.cancel(&id),
         "resume" => {
-            let task = state.app.downloads.list().into_iter().find(|task| task.id == id);
+            let task = state
+                .app
+                .downloads
+                .list()
+                .into_iter()
+                .find(|task| task.id == id);
             if let Some(task) = task {
-                let _ = state.app.downloads.start(
-                    &state.app,
-                    &task.engine,
-                    &task.repo,
-                    task.variant.clone(),
-                );
+                match task.shared.as_ref() {
+                    Some(engines) => {
+                        let _ = state.app.downloads.start_shared(
+                            &state.app,
+                            engines,
+                            &task.repo,
+                            task.variant.clone(),
+                        );
+                    }
+                    None => {
+                        let _ = state.app.downloads.start(
+                            &state.app,
+                            &task.engine,
+                            &task.repo,
+                            task.variant.clone(),
+                        );
+                    }
+                }
             }
         }
         _ => return error(StatusCode::NOT_FOUND, "not_found", "没有这个动作"),
     }
-    json_response(StatusCode::OK, json!({"ok": true, "message": "已更新下载任务"}))
+    json_response(
+        StatusCode::OK,
+        json!({"ok": true, "message": "已更新下载任务"}),
+    )
 }
 
 async fn downloads(State(state): State<ControlState>, headers: HeaderMap) -> Response {
@@ -868,6 +926,7 @@ async fn downloads(State(state): State<ControlState>, headers: HeaderMap) -> Res
                 "engine": task.engine,
                 "model": task.model,
                 "status": task.state,
+                "shared": task.shared,
                 "downloadedBytes": task.received,
                 "totalBytes": task.total,
                 "fraction": if task.total > 0 { Some(task.received as f64 / task.total as f64) } else { None },
@@ -961,7 +1020,10 @@ async fn config(State(state): State<ControlState>, headers: HeaderMap) -> Respon
     if !authorized(&state, &headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
     }
-    json_response(StatusCode::OK, json!({"entries": config_entries(&state.app)}))
+    json_response(
+        StatusCode::OK,
+        json!({"entries": config_entries(&state.app)}),
+    )
 }
 
 #[derive(Debug, Deserialize)]
@@ -1028,7 +1090,10 @@ async fn set_config(
         other => Err(format!("未知设置项：{other}")),
     };
     match result.and_then(|_| store.update(next).map(|_| ())) {
-        Ok(()) => json_response(StatusCode::OK, json!({"entries": config_entries(&state.app)})),
+        Ok(()) => json_response(
+            StatusCode::OK,
+            json!({"entries": config_entries(&state.app)}),
+        ),
         Err(message) => error(StatusCode::BAD_REQUEST, "bad_request", &message),
     }
 }
@@ -1057,7 +1122,10 @@ async fn doctor(State(state): State<ControlState>, headers: HeaderMap) -> Respon
         json!({"status": if models > 0 {"ok"} else {"warn"}, "id": "models", "title": "本地模型", "detail": format!("{models} 个权重目录")}),
         json!({"status": if gateway.running {"ok"} else {"fail"}, "id": "gateway", "title": "API 网关", "detail": if gateway.running { gateway.base_url.clone() } else { gateway.failure.clone().unwrap_or_else(|| "未运行".into()) }}),
     ];
-    json_response(StatusCode::OK, json!({"generatedAt": iso_now(), "checks": checks}))
+    json_response(
+        StatusCode::OK,
+        json!({"generatedAt": iso_now(), "checks": checks}),
+    )
 }
 
 async fn gateway_action(

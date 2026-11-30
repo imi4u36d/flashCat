@@ -76,6 +76,7 @@ export interface ModelRow {
   quantization: string | null;
   family: string | null;
   capabilities: string[];
+  shared: boolean;
 }
 
 export interface PackRelease {
@@ -325,6 +326,7 @@ export interface DownloadTask {
   filesTotal: number;
   destination: string;
   error: string | null;
+  shared: string[] | null;
   startedAt: number;
   updatedAt: number;
 }

@@ -81,9 +81,8 @@ pub struct AppState {
     pub http: reqwest::Client,
     pub gateway: RwLock<GatewayView>,
     pub gateway_cancel: parking_lot::Mutex<Option<tokio_util::sync::CancellationToken>>,
-    pub approvals: parking_lot::Mutex<
-        std::collections::HashMap<String, tokio::sync::oneshot::Sender<bool>>,
-    >,
+    pub approvals:
+        parking_lot::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
     pub approval_requests:
         parking_lot::Mutex<std::collections::BTreeMap<String, crate::tools::ApprovalRequest>>,
     pub downloads: Arc<DownloadManager>,
@@ -135,6 +134,7 @@ impl AppState {
             started_at: now_seconds(),
         });
         meter.spawn_sampler();
+        crate::sharing::synchronize(&state.paths);
         state
     }
 
@@ -180,6 +180,7 @@ impl AppState {
     pub fn refresh_packs(&self) {
         let packs = InstalledPacks::scan(&self.paths);
         *self.packs.write() = packs;
+        crate::sharing::synchronize(&self.paths);
     }
 
     pub fn engine_views(&self) -> Vec<EngineView> {
@@ -228,7 +229,10 @@ impl AppState {
                     configured_port: config_entry.port,
                     tuning: config.tuning(&engine.id),
                     active: active.as_deref() == Some(engine.id.as_str()),
-                    runtime: runtime.get(&engine.id).cloned().unwrap_or_else(EngineRuntimeView::stopped),
+                    runtime: runtime
+                        .get(&engine.id)
+                        .cloned()
+                        .unwrap_or_else(EngineRuntimeView::stopped),
                     models,
                 }
             })
@@ -241,7 +245,11 @@ impl AppState {
         crate::models::recommendations(&self.paths, &packs, engine)
     }
 
-    pub fn update_engine_config(&self, id: &str, change: impl FnOnce(&mut EngineConfig)) -> Result<(), String> {
+    pub fn update_engine_config(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut EngineConfig),
+    ) -> Result<(), String> {
         let mut config = self.config.write();
         let mut entry = config.config(id);
         change(&mut entry);
@@ -256,7 +264,15 @@ impl AppState {
         let downloads = self.downloads.list();
         let gateway = self.gateway.read().clone();
         let metrics = self.meter.snapshot();
-        let logs = self.logs.read().lines.iter().rev().take(400).cloned().collect::<Vec<_>>();
+        let logs = self
+            .logs
+            .read()
+            .lines
+            .iter()
+            .rev()
+            .take(400)
+            .cloned()
+            .collect::<Vec<_>>();
         let logs = logs.into_iter().rev().collect();
         let issues = {
             let packs = self.packs.read();
@@ -321,5 +337,4 @@ impl AppState {
         }
         result
     }
-
 }

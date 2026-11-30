@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
+import Combine
 import FlashCatCore
 import FlashCatKit
 import SwiftUI
@@ -99,15 +100,21 @@ enum ChatThinkingLevel {
 }
 
 /// 输入卡底排的思考级别：脑图标 + 当前档位，点开切换。
-/// 六档和生成参数面板里的模式 / 等级一一对应：
-/// 自动、关闭，以及开启后的低 / 中 / 高 / 极高。
+/// 五档和生成参数面板里的模式 / 等级对应：
+/// 关闭，以及开启后的低 / 中 / 高 / 极高。
 struct ChatThinkingControl: View {
     let settings: AppSettings
 
     @AppStorage("thinkingMode") private var storedMode = ThinkingMode.automatic.rawValue
     @AppStorage("reasoningEffort") private var storedEffort = ReasoningEffort.medium.rawValue
     @State private var hovering = false
+    @State private var lastPulseTick: Int = 0
+    @State private var haloOpacity: Double = 0
+    @State private var haloExpansion: CGFloat = 0
+    @State private var labelScale: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.thinkingSkyController) private var thinkingSky
+    @Environment(\.colorScheme) private var colorScheme
 
     private var mode: ThinkingMode {
         ThinkingMode(rawValue: storedMode) ?? .automatic
@@ -118,45 +125,72 @@ struct ChatThinkingControl: View {
     }
 
     private var choice: ChatThinkingChoice {
-        switch mode {
-        case .automatic: return .automatic
-        case .off: return .off
-        case .on: return ChatThinkingChoice(effort: effort)
-        }
+        ChatThinkingChoice.current(mode: mode, effort: effort)
     }
 
-    private var ink: Color {
-        hovering ? DS.text : choice.tint
+    private var rampColors: [Color] {
+        ThinkingSkyPalette.rampColors(
+            at: Double(choice.levelIndex),
+            isDark: colorScheme == .dark
+        )
+    }
+
+    private var iconInk: Color {
+        if hovering { return DS.text }
+        if choice.levelIndex >= 1, rampColors.count >= 3 {
+            return rampColors[2]
+        }
+        return choice.tint
+    }
+
+    private var pulsePublisher: AnyPublisher<Int, Never> {
+        thinkingSky?.$commitPulseTick.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()
     }
 
     var body: some View {
-        Menu {
-            ForEach(ChatThinkingChoice.allCases) { option in
-                Button {
-                    apply(option)
-                } label: {
-                    if option == choice {
-                        Label(option.title, systemImage: "checkmark")
-                    } else {
-                        Text(option.title)
-                    }
-                }
-            }
+        Button {
+            thinkingSky?.open(settings: settings, reduceMotion: reduceMotion)
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "brain")
                     .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(iconInk)
                 Text(choice.title)
                     .font(DS.Font.prose(12, weight: .medium))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: rampColors,
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
                     .lineLimit(1)
+                    .scaleEffect(labelScale)
+                    .background {
+                        GeometryReader { geo in
+                            let frame = geo.frame(in: .named(ThinkingSkySpace.name))
+                            Color.clear.preference(
+                                key: ThinkingChipOriginKey.self,
+                                value: CGPoint(x: frame.midX, y: frame.midY)
+                            )
+                        }
+                    }
             }
-            .foregroundStyle(ink)
             .padding(.horizontal, 5)
             .frame(height: 26)
             .contentShape(Rectangle())
+            .overlay {
+                if haloOpacity > 0.001 {
+                    RoundedRectangle(cornerRadius: 7 + haloExpansion * 0.4, style: .continuous)
+                        .stroke(
+                            RGBColor(255, 132, 56).swiftUIColor(alpha: haloOpacity),
+                            lineWidth: max(1.0, 2.5 - haloExpansion * 0.15)
+                        )
+                        .padding(-haloExpansion)
+                        .allowsHitTesting(false)
+                }
+            }
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .fixedSize()
         .onHover { value in
@@ -166,33 +200,41 @@ struct ChatThinkingControl: View {
                 withAnimation(DS.Motion.snappy) { hovering = value }
             }
         }
-        .help("切换思考级别")
+        .onReceive(pulsePublisher) { tick in
+            guard tick > lastPulseTick else { return }
+            lastPulseTick = tick
+            triggerCommitPulse()
+        }
+        .help(L10n.t("切换思考级别"))
         .accessibilityLabel(L10n.t("思考级别"))
         .accessibilityValue(choice.title)
     }
 
-    private func apply(_ option: ChatThinkingChoice) {
-        switch option {
-        case .automatic:
-            storedMode = ThinkingMode.automatic.rawValue
-            settings.setThinkingMode(.automatic)
-        case .off:
-            storedMode = ThinkingMode.off.rawValue
-            settings.setThinkingMode(.off)
-        case .low, .medium, .high, .xhigh:
-            let target = option.effort ?? .medium
-            storedMode = ThinkingMode.on.rawValue
-            storedEffort = target.rawValue
-            settings.setThinkingMode(.on)
-            settings.setReasoningEffort(target)
+    private func triggerCommitPulse() {
+        guard !reduceMotion else { return }
+        haloExpansion = 0
+        haloOpacity = 0.55
+        labelScale = 1.0
+
+        withAnimation(.timingCurve(0.2, 0, 0, 1, duration: 0.78)) {
+            haloExpansion = 9
+            haloOpacity = 0
+        }
+        withAnimation(.timingCurve(0.2, 0, 0, 1, duration: 0.23)) {
+            labelScale = 1.16
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 230_000_000)
+            withAnimation(.timingCurve(0.2, 0, 0, 1, duration: 0.55)) {
+                labelScale = 1.0
+            }
         }
     }
 }
 
-/// 底排的六档思考级别。文案用短中文，和「自动 / 关闭」并排时不至于
-/// 把 id 挤掉；设置页仍保留 Low / Medium / High / XHigh。
+/// 底排的五档思考级别。文案用短中文，以免把模型名挤掉；
+/// 设置页仍保留 Low / Medium / High / XHigh。
 enum ChatThinkingChoice: String, CaseIterable, Identifiable {
-    case automatic
     case off
     case low
     case medium
@@ -212,7 +254,7 @@ enum ChatThinkingChoice: String, CaseIterable, Identifiable {
 
     var effort: ReasoningEffort? {
         switch self {
-        case .automatic, .off: return nil
+        case .off: return nil
         case .low: return .low
         case .medium: return .medium
         case .high: return .high
@@ -222,7 +264,6 @@ enum ChatThinkingChoice: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .automatic: return L10n.t("自动")
         case .off: return L10n.t("关闭")
         case .low: return L10n.t("低")
         case .medium: return L10n.t("中")
@@ -234,7 +275,7 @@ enum ChatThinkingChoice: String, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .off: return DS.text4
-        case .automatic, .low: return DS.text3
+        case .low: return DS.text3
         case .medium, .high: return DS.text2
         case .xhigh: return DS.accent
         }

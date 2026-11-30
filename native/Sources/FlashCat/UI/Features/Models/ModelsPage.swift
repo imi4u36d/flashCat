@@ -6,7 +6,7 @@ import FlashCatCore
 import FlashCatKit
 import SwiftUI
 
-/// 模型库：按引擎切换并浏览已安装与推荐的模型权重。
+/// 模型页：按引擎切换并浏览已安装与推荐的模型权重。
 struct ModelsPage: View {
     @ObservedObject var state: AppState
     @Binding var showingHub: Bool
@@ -76,7 +76,7 @@ struct ModelsPage: View {
         .toolbar {
             ToolbarItem(id: DSToolbarSlot.title, placement: .navigation) {
                 DSToolbarPageTitle(
-                    title: "模型库"
+                    title: "模型"
                 )
                 .padding(.leading, 15)
             }

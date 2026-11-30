@@ -12,6 +12,7 @@ import SwiftUI
 /// 排成同一张两列长表。
 enum SettingsSection: String, CaseIterable, Identifiable {
     case general
+    case typography
     case models
     case api
     case chat
@@ -23,6 +24,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "通用"
+        case .typography: return "字体"
         case .models: return "模型来源"
         case .api: return "接口"
         case .chat: return "对话"
@@ -34,6 +36,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: return "gearshape"
+        case .typography: return "textformat.size"
         case .models: return "square.stack.3d.up"
         case .api: return "network"
         case .chat: return "bubble.left.and.bubble.right"

@@ -17,7 +17,7 @@ import SwiftUI
 /// 行内样式（粗体、斜体、行内代码、链接）由 Foundation 的 Markdown
 /// 解析器产出，这里只负责补上块级字体、颜色与块之间的间距。
 enum MarkdownComposer {
-    private static let inlineCodeBackground = Color.adaptive(dark: 0x26262E, light: 0xEEF0F4)
+    private static let inlineCodeBackground = Color.adaptive(dark: 0x2E2E2E, light: 0xEEF0F4)
 
     private struct TableCellKey: Hashable {
         let text: String

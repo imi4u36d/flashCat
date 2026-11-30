@@ -205,7 +205,7 @@ extension NSColor {
 
     /// 控制台正文与强调色，供 AppKit 文本宿主（对话输入框）使用。
     /// 正文保持中性；强调色每次都从运行时 palette 取，换主题后新输入框即生效。
-    static let consoleText = adaptive(dark: 0xF8FAFC, light: 0x0F172A)
+    static let consoleText = adaptive(dark: 0xF2F2F2, light: 0x0F172A)
     static var consoleAccent: NSColor { ThemeRuntime.palette.accent.nsColor }
 }
 

@@ -161,7 +161,8 @@ final class NativeUITests: XCTestCase {
                 isLive: true,
                 animateStreaming: false,
                 liveStartedAt: nil,
-                open: .constant(false))
+                isOpen: false,
+                onToggle: {})
             let host = NSHostingView(rootView: row.frame(width: 640))
             host.frame = NSRect(x: 0, y: 0, width: 640, height: 1200)
             host.layoutSubtreeIfNeeded()

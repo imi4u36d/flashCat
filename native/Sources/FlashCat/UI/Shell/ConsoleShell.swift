@@ -24,6 +24,7 @@ struct ConsoleView: View {
     /// 重命名弹窗里的输入。线程本身挂在 `pendingThreadRename` 上，壳层只负责
     /// 把输入框和落点接起来。
     @State private var renameText = ""
+    @StateObject private var thinkingSky = ThinkingSkyController()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Agent 写盘审批：挂在壳层而不是对话页，切到别的页面也能看到并处理，
@@ -55,6 +56,17 @@ struct ConsoleView: View {
             // 纠正就表现为内容整体上下弹一下。
             GeometryReader { proxy in
                 detailContent(pageSize: proxy.size)
+                    // 右侧顶栏自己垫一条不透明页面底色：工具栏背景交给系统时，
+                    // 它会按采到的内容调明度；完全透明时，自定义布局的页面
+                    //（对话页）又会把正文画进标题栏。高度取运行时安全区，
+                    // 不写死 44/48，换系统或全屏都跟得上。
+                    .overlay(alignment: .top) {
+                        DS.pageFill
+                            .frame(height: proxy.safeAreaInsets.top)
+                            .ignoresSafeArea(edges: .top)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
             }
             // 标题栏与内容之间只画一条发丝线；七个页面共用，不再各写一套。
             .overlay(alignment: .top) {
@@ -78,6 +90,38 @@ struct ConsoleView: View {
             }
         }
         .animation(reduceMotion ? nil : DS.Motion.smooth, value: state.islandNotice?.id)
+        .overlay {
+            if thinkingSky.isVisible {
+                ThinkingSkyOverlay(controller: thinkingSky)
+                    .transition(reduceMotion ? .opacity : .identity)
+            }
+        }
+        .background {
+            TitlebarImmersionBridge(
+                isImmersed: thinkingSky.isImmersed,
+                reduceMotion: reduceMotion
+            )
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.16) : nil, value: thinkingSky.isVisible)
+        .coordinateSpace(name: ThinkingSkySpace.name)
+        .environment(\.thinkingSkyController, thinkingSky)
+        .onPreferenceChange(ThinkingChipOriginKey.self) { point in
+            if let point {
+                thinkingSky.chipOrigin = point
+            }
+        }
+        .onChange(of: state.section) { _, _ in
+            if thinkingSky.isVisible {
+                thinkingSky.cancel(reduceMotion: true)
+            }
+        }
+        .onChange(of: isShowingOnboarding) { _, shown in
+            if shown, thinkingSky.isVisible {
+                thinkingSky.cancel(reduceMotion: true)
+            }
+        }
         .sheet(isPresented: downloadsShown) { DownloadCenterSheet(state: state) }
         .sheet(isPresented: $showHub) {
             HubSheet(state: state, hub: state.hub, engine: state.libraryEngine)

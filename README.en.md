@@ -55,8 +55,8 @@ are bundled with the app.
 
 Download from [Releases](https://github.com/imi4u36d/flashCat/releases/latest):
 
-- `flashCat-2.0.0.dmg` — open it and drag flashCat into Applications.
-- `flashCat-2.0.0.pkg` — double-click and follow the installer; it can link
+- `flashCat-2.0.1.dmg` — open it and drag flashCat into Applications.
+- `flashCat-2.0.1.pkg` — double-click and follow the installer; it can link
   `flashcat` into `/usr/local/bin`.
 
 The app is ad-hoc signed and not notarized by Apple. On first launch, if
@@ -66,7 +66,7 @@ it under System Settings → Privacy & Security.
 ## Quick start
 
 1. On the launch page, pick an engine, download, and install it.
-2. Download a model from the Model Library, or search any Hugging Face /
+2. Download a model from the Models page, or search any Hugging Face /
    ModelScope repository in the Model Hub.
 3. Start the engine from Overview, then verify in Chat. Point other clients at
    `http://127.0.0.1:9000/v1`.

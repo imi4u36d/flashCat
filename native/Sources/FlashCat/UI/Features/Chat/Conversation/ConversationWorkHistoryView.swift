@@ -126,7 +126,8 @@ struct ConversationWorkHistoryView: View {
                         isLive: false,
                         animateStreaming: animateStreaming,
                         liveStartedAt: nil,
-                        open: reasoningBinding(step.id)
+                        isOpen: openReasoning.contains(step.id),
+                        onToggle: { toggleReasoning(step.id) }
                     )
                     .equatable()
                 case .tools(let batch):
@@ -134,8 +135,10 @@ struct ConversationWorkHistoryView: View {
                         ConversationToolBatchRow(
                             batch: batch,
                             turnRunning: turn.isRunning,
-                            open: batchBinding(batch.id),
-                            toolOpen: toolBinding
+                            isOpen: openBatches.contains(batch.id),
+                            onToggle: { toggleBatch(batch.id) },
+                            openTools: openTools,
+                            onToolToggle: { toggleTool($0) }
                         )
                         .equatable()
                     } else {
@@ -144,7 +147,8 @@ struct ConversationWorkHistoryView: View {
                                 ConversationToolCallRow(
                                     step: call,
                                     turnRunning: turn.isRunning,
-                                    open: toolBinding(call.id)
+                                    isOpen: openTools.contains(call.id),
+                                    onToggle: { toggleTool(call.id) }
                                 )
                                 .equatable()
                             }
@@ -162,47 +166,36 @@ struct ConversationWorkHistoryView: View {
                     isLive: true,
                     animateStreaming: animateStreaming,
                     liveStartedAt: turn.startedAt,
-                    open: reasoningBinding("\(turn.id)-live-reasoning")
+                    isOpen: openReasoning.contains("\(turn.id)-live-reasoning"),
+                    onToggle: { toggleReasoning("\(turn.id)-live-reasoning") }
                 )
                 .equatable()
             }
         }
     }
 
-    private func reasoningBinding(_ id: String) -> Binding<Bool> {
-        Binding(
-            get: { openReasoning.contains(id) },
-            set: { open in
-                if open {
-                    openReasoning.insert(id)
-                } else {
-                    openReasoning.remove(id)
-                }
-            })
+    private func toggleReasoning(_ id: String) {
+        if openReasoning.contains(id) {
+            openReasoning.remove(id)
+        } else {
+            openReasoning.insert(id)
+        }
     }
 
-    private func batchBinding(_ id: String) -> Binding<Bool> {
-        Binding(
-            get: { openBatches.contains(id) },
-            set: { open in
-                if open {
-                    openBatches.insert(id)
-                } else {
-                    openBatches.remove(id)
-                }
-            })
+    private func toggleBatch(_ id: String) {
+        if openBatches.contains(id) {
+            openBatches.remove(id)
+        } else {
+            openBatches.insert(id)
+        }
     }
 
-    private func toolBinding(_ id: String) -> Binding<Bool> {
-        Binding(
-            get: { openTools.contains(id) },
-            set: { open in
-                if open {
-                    openTools.insert(id)
-                } else {
-                    openTools.remove(id)
-                }
-            })
+    private func toggleTool(_ id: String) {
+        if openTools.contains(id) {
+            openTools.remove(id)
+        } else {
+            openTools.insert(id)
+        }
     }
 }
 

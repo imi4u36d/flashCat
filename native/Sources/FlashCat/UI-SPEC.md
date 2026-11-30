@@ -14,7 +14,7 @@ parent: flashcat-app
 SwiftUI / AppKit 视图，直接读取 `AppState` 的 `@Published` 状态，用户动作直接调用
 `AppState` 的方法。没有 `WKWebView`、没有 HTML/CSS/JS、没有序列化桥、没有打包产物。
 
-页面：概览、对话、模型库、引擎、日志、设置、画廊，以及首次启动的硬件推荐 / 引擎安装页。
+页面：概览、对话、模型、引擎、日志、设置、画廊，以及首次启动的硬件推荐 / 引擎安装页。
 
 ## 目录
 
@@ -22,12 +22,13 @@ SwiftUI / AppKit 视图，直接读取 `AppState` 的 `@Published` 状态，用�
 | --- | --- |
 | `UI/Shell/ConsoleShell.swift` | 窗口根视图、原生 `NavigationSplitView` 边栏、页路由与全局确认弹窗 |
 | `UI/Shell/StatusPill.swift` | 窗口左下角的阻塞通知浮层（仅错误/警告）与引擎图标 `EngineMark` |
-| `UI/Shell/PageToolbar.swift` | 原生 toolbar 的页名 / 胶囊、页面动作行与全局状态簇（引擎 / 下载 / 通知）及其弹层 |
+| `UI/Shell/PageToolbar.swift` | 原生 toolbar 的页名、页面动作行与全局状态簇（引擎电源 / 下载进度 / 通知）及其弹层 |
 | `App/State/IslandNotice.swift` | 通知的数据模型与信息 / 成功 / 警告 / 错误分类 |
 | `UI/Components/ModelFamily.swift` | 模型家族识别与家族徽标 |
 | `UI/Features/Models/ModelCardText.swift` | Hugging Face 模型卡的 Markdown 清洗 |
 | `UI/Features/Overview/OverviewPage.swift` | 当前模型条、三项实时指标、60 秒解码曲线、接口与运行状态卡、最近请求 |
 | `UI/Features/Chat/ChatPage.swift` | 对话页编排：转录、新会话空态、输入卡、生成参数与顶栏标题 |
+| `UI/Features/Chat/ChatWelcomeView.swift` | 新会话空态：品牌呼吸、按时段问候、3.8s 轮换示例与按模型能力过滤的文字入口 |
 | `UI/Features/Chat/ChatTranscriptView.swift` | 轮次时间线：懒加载、贴底跟随、按会话的记忆、左侧轮次导航与「回到最新」 |
 | `UI/Features/Chat/Conversation/ConversationTurn.swift` | `ChatMessage[]` → 轮 / 工作历史 / 工作状态的纯投影与单测入口 |
 | `UI/Features/Chat/Conversation/ConversationTurnView.swift` | 单轮：用户气泡、工作历史、最终正文、附件 / 图片 / 视频与操作行 |
@@ -77,9 +78,10 @@ SwiftUI / AppKit 视图，直接读取 `AppState` 的 `@Published` 状态，用�
 ## 窗口 chrome
 
 - **标题栏与红绿灯适配。** 使用 macOS 原生统一标题栏（`.windowStyle(.titleBar)` + `.windowToolbarStyle(.unified)`）与 `NavigationSplitView`，红绿灯完全由 AppKit 原生管理，不再手动计算坐标偏移；侧栏折叠按钮沿用系统 toolbar item 的位置与收起动画，只把 item 的内容换成设计系统的图标按钮。
-- **侧栏与窗口 chrome。** 使用 macOS 原生统一标题栏（`.windowStyle(.titleBar)` + `.windowToolbarStyle(.unified)`）与 `NavigationSplitView`，红绿灯由 AppKit 原生管理，侧栏折叠（状态落盘到 `sidebarVisible`）仍是原生 toolbar item，内容换成和顶栏其余动作同一档的 `28pt` 幽灵图标按钮：`DS.text2` 图标、悬停才给 `DS.hover` 浅底、提示写「隐藏 / 显示边栏  ⌃⌘S」。macOS 26 默认那圈玻璃胶囊与设计系统不是一套语言，而 `.toolbar(removing: .sidebarToggle)` 在这个系统版本上是空操作，所以保留 item、只替换视图；点击走 `NSSplitViewController.toggleSidebar(_:)`，沿用系统那一段折叠动画，SwiftUI 的 `columnVisibility` 绑定随后同步回 `showsSidebar` 并落盘；SwiftUI 内部标识匹配不到时原样退回系统按钮（`UI/Shell/SidebarToggleChrome.swift`）。侧栏是「固定头 + 可滚动会话 + 固定底栏」：头部按菜单顺序平铺 6 个导航页（对话 / 画廊 / 概览 / 模型库 / 引擎 / 日志），下面是「工作区」标题（新对话 ⌘N 与搜索 ⌘F 两颗 `22pt` 图标按钮）与一条 `DS.line` 分隔线；会话列表按置顶 / 今天 / 昨天 / 最近 7 天 / 最近 30 天 / 更早分组，分组名直接画出来（`10.5pt` semibold `DS.text3`），不再用裸细线暗示分组。导航行 `32pt`、会话行 `30pt`；行尾是 `10.5pt` 紧凑时间（今天 `12m` / `3h`，昨天 `14:20`，更早 `11-18`），悬停时时间淡出、同一位置淡入「…」菜单，宽度不变。选中分两层：导航用 `accentSoft` + 强调色图标（页面级），会话用 `DS.rowSelected` 中性底 + 左侧 `2.5 × 14pt` 强调竖条（条目级）。搜索在「工作区」这一行原地展开（`28pt`，不向列表插行），Esc 或失焦还原。左缘统一 `18pt`（导航图标 / 会话标题 / 分组名 / 工作区），右缘统一 `210pt`（行尾读数 / 标题栏按钮）。底部固定中性单色的「设置」（⌘, 悬停显形）。成功 / 信息回执不弹浮层：动作控件用自己的图标短暂变成对勾或感叹号（`ActionFlash`，约 1.4 秒后还原），复制类动作用 `ActionFlashIcon` 原地替换 `doc.on.doc`；后台生成完成在会话行尾点一颗未读圆点。只有错误与「现在不能做」的阻塞警告仍由窗口左下角的 `FloatingNoticeToast` 承担。
-- **顶栏与版面语法。** 七个控制台页面的页头都收进 macOS 原生 unified toolbar：页名 + `24pt` 玻璃状态胶囊作为 principal 槽（原生在 detail 列居中），页面动作与全局状态簇在 trailing；状态簇只保留文字、圆点与分隔线，不加底色或描边。概览/模型库/引擎/日志/设置/画廊共用顶部留白 `16pt`、左右留白 `20pt`（窄窗口 `< 900pt` 收紧至 `16pt`）、底部留白 `20pt`、区块垂直间距 `14pt`、卡片圆角 `16pt`（`DS.Radius.card`），宽屏内容统一收在 `1180pt`（`dsPageColumn()`）内。模型库、引擎、日志、画廊这类右端动作多的页面把低频动作收进「…」，保证 toolbar 在窄窗口仍只有一条。
-- **动效与外观。** 外观统一收敛为「跟随系统 / 日间 / 夜间」三档原生实色分层表面与 1px 描边，不再使用材质模糊或双套皮肤分支；侧栏展开/收起交由系统 `NSSplitViewController` 原生驱动，`accessibilityReduceMotion` 下关闭位移动画。
+- **顶栏底色与页面同值。** 标题栏由 AppKit 设成透明（`titlebarAppearsTransparent = true`，写在 `AppDelegate.configure`）：左栏由侧栏自己的底色一路铺到窗口顶，红绿灯直接落在侧栏色上；右栏在详情列顶部垫一条 `DS.pageFill` 实底（高度取运行时安全区，不写死 44/48），对话页这类自定义布局的正文不会再画进标题栏。不要用 SwiftUI 的 `toolbarBackgroundVisibility` 做这件事——它会把窗口标题重新显示出来，还会让导航位的会话名左右漂移。窗口 `backgroundColor`、详情页底色与启动页底色共用同一对原色（`DS.windowBaseHex`：夜间 `#1E1E1E`、日间 `#FFFFFF`），所以右侧顶栏与下方页面永远同一档颜色，切页、滚动、浅色 / 夜间切换都不变。对话页顶栏的会话名是纯文本（无下拉、无按钮底），宽度固定成占位宽（宽版 `360pt` / 窄版 `220pt`），不随名字长短变化——弹性宽度在长名切短名时会保留旧宽度、把文字居中，看起来就是不靠左。
+- **侧栏与窗口 chrome。** 使用 macOS 原生统一标题栏（`.windowStyle(.titleBar)` + `.windowToolbarStyle(.unified)`）与 `NavigationSplitView`，红绿灯由 AppKit 原生管理，侧栏折叠（状态落盘到 `sidebarVisible`）仍是原生 toolbar item，内容换成和顶栏其余动作同一档的 `28pt` 幽灵图标按钮：`DS.text2` 图标、悬停才给 `DS.hover` 浅底、提示写「隐藏 / 显示边栏  ⌃⌘S」。macOS 26 默认那圈玻璃胶囊与设计系统不是一套语言，而 `.toolbar(removing: .sidebarToggle)` 在这个系统版本上是空操作，所以保留 item、只替换视图；点击走 `NSSplitViewController.toggleSidebar(_:)`，沿用系统那一段折叠动画，SwiftUI 的 `columnVisibility` 绑定随后同步回 `showsSidebar` 并落盘；SwiftUI 内部标识匹配不到时原样退回系统按钮（`UI/Shell/SidebarToggleChrome.swift`）。侧栏是「固定头 + 可滚动会话 + 固定底栏」：头部按菜单顺序平铺 6 个导航页（对话 / 画廊 / 概览 / 模型 / 引擎 / 日志），下面是「工作区」标题（新对话 ⌘N 与搜索 ⌘F 两颗 `22pt` 图标按钮）与一条 `DS.line` 分隔线；会话列表按置顶 / 今天 / 昨天 / 最近 7 天 / 最近 30 天 / 更早分组，分组名直接画出来（`10.5pt` semibold `DS.text3`），不再用裸细线暗示分组。导航行 `32pt`、会话行 `30pt`；行尾是 `10.5pt` 紧凑时间（今天 `12m` / `3h`，昨天 `14:20`，更早 `11-18`），悬停时时间淡出、同一位置淡入「…」菜单，宽度不变。选中分两层：导航用 `accentSoft` + 强调色图标（页面级），会话用 `DS.rowSelected` 中性底 + 左侧 `2.5 × 14pt` 强调竖条（条目级）。搜索在「工作区」这一行原地展开（`28pt`，不向列表插行），Esc 或失焦还原。左缘统一 `18pt`（导航图标 / 会话标题 / 分组名 / 工作区），右缘统一 `210pt`（行尾读数 / 标题栏按钮）。底部固定中性单色的「设置」（⌘, 悬停显形）。成功 / 信息回执不弹浮层：动作控件用自己的图标短暂变成对勾或感叹号（`ActionFlash`，约 1.4 秒后还原），复制类动作用 `ActionFlashIcon` 原地替换 `doc.on.doc`；后台生成完成在会话行尾点一颗未读圆点。只有错误与「现在不能做」的阻塞警告仍由窗口左下角的 `FloatingNoticeToast` 承担。
+- **顶栏与版面语法。** 七个控制台页面的页头都收进 macOS 原生 unified toolbar：页名 + `24pt` 玻璃状态胶囊作为 principal 槽（原生在 detail 列居中），页面动作与全局状态簇在 trailing；状态簇没有胶囊外壳：引擎电源、下载进度圈与铃铛静止时只留状态图形，悬停才浮出操作或摆动。概览/模型/引擎/日志/设置/画廊共用顶部留白 `16pt`、左右留白 `20pt`（窄窗口 `< 900pt` 收紧至 `16pt`）、底部留白 `20pt`、区块垂直间距 `14pt`、卡片圆角 `16pt`（`DS.Radius.card`），宽屏内容统一收在 `1180pt`（`dsPageColumn()`）内。模型、引擎、日志、画廊这类右端动作多的页面把低频动作收进「…」，保证 toolbar 在窄窗口仍只有一条。
+- **动效与外观。** 外观统一收敛为「跟随系统 / 日间 / 夜间」三档原生实色分层表面与 1px 描边，不再使用材质模糊或双套皮肤分支；侧栏展开/收起交由系统 `NSSplitViewController` 原生驱动，`accessibilityReduceMotion` 下关闭位移动画。顶栏里的连续动效（引擎呼吸点、启动转圈、下载环游、未读铃铛）一律按时间取相位重画，不用 `repeatForever`：无限 SwiftUI 动画会把 AppKit 的 toolbar item 布局一起带上同一条曲线，整组状态图形会沿对角线持续漂移。
 - **边框预算。** 每个屏幕只有页面级卡片带容器描边（1px `DS.line`），并且每张卡最多一处强调描边（选中 / 错误）。卡片内部的分组用底色（`dsWell`）、留白和 `DSDivider` 表达，不再使用带描边的子卡；状态 chip、Tag、图标砖、缩略图不加描边，只有输入框、分段控件与页面级按钮等「可操作边界」保留 1px。嵌套表面遵循同心圆角：内层 = 外层 − 内缩（例如 16 的卡内缩 7 后取 9）。
 
 ## 控件
@@ -106,7 +108,7 @@ SwiftUI / AppKit 视图，直接读取 `AppState` 的 `@Published` 状态，用�
     （宽屏 6 条）的最近请求表（可按 chat / openai 筛选，行内一键复制摘要）；36% 右栏是
     接口卡（两行 endpoint 用发丝线分隔）与引擎 2×2 发丝分隔实时读数。垂直留白只随视口
     高度变化，侧栏显隐不改页面上下位置。
-  - **无引擎启动（待机启动台）：** 页头保持轻量（页名 + 状态胶囊 + 模型库 / 引擎快捷入口，
+  - **无引擎启动（待机启动台）：** 页头保持轻量（页名 + 状态胶囊 + 模型 / 引擎快捷入口，
     不再与下方重复摆两颗启动键）→ 顶部待机主卡（引擎官方图标、待机状态、当前选中模型与
     量化 / 体积 / 上下文上限 / 推理特性 + 唯一主操作「启动引擎」与「切换模型」，异常时附
     错误条与查看日志）→ 60% / 40% 双栏 bento：左栏为独立紧凑的「上次运行」摘要卡与可直接
@@ -117,7 +119,7 @@ SwiftUI / AppKit 视图，直接读取 `AppState` 的 `@Published` 状态，用�
     聚合，内置对话登记为 `flashCat`。首次使用（缺引擎或缺本地权重）时页头下出现三步清单：
     装引擎 → 下模型 → 启动，可关闭。曲线、上下文进度与引擎徽标统一取激活引擎的识别色，
     换引擎时数据色跟着换。皮肤切换在设置 → 通用里，不占页头。
-- **模型库。** 页头下面是横向排列的引擎切换按钮与当前引擎模型目录路径（可复制 / 在 Finder 中打开）；
+- **模型。** 页头下面是横向排列的引擎切换按钮与当前引擎模型目录路径（可复制 / 在 Finder 中打开）；
   切换引擎只换下方列表内容，选中的引擎不随活动引擎变化。内容分「已安装」与「推荐」两段
   （无推荐时不展示推荐段），已安装行给「使用 / 使用中」，推荐行给「下载」，两者都带量化 · 体积 · 内存下限。
   超宽窗口内容列仍由 `dsPageColumn()` 收在 1180pt。
@@ -168,8 +170,11 @@ SwiftUI / AppKit 视图，直接读取 `AppState` 的 `@Published` 状态，用�
   交给滚动视口原生裁剪。
 - **布局。** 内容列仍由 `ChatColumn` 控制（默认 744pt，可拖宽），每轮间距 28pt，列内左右
   32pt，底部 44pt 让最后一行不贴输入卡。输入卡、文件变更胶囊和转录共用同一条列。
-- **新会话。** 保持居中品牌徽章与「有什么可以帮你的？」，第一条消息发出后输入卡移到页脚、
-  转录在它上方淡入。
+- **新会话。** 空态是品牌呼吸 + 时段问候 + 一句 3.8s 轮换的示例 + 三个按模型能力过滤的
+  文字入口（点击只填草稿，不发送）。空态内容与输入卡作为一组在页面居中；首条消息发出后
+  欢迎块淡出、输入卡移到页脚。轮换与光晕只动 opacity / transform，reduceMotion 下静止。
+- **输入卡正文。** 固定使用 `DS.text`，不随思考等级换色；思考等级只染自己的图标与文字，
+  插入点保持主题强调色。
 
 ## 插件侧栏与 Agent
 
@@ -234,14 +239,14 @@ SwiftUI / AppKit 视图，直接读取 `AppState` 的 `@Published` 状态，用�
 ## 键盘策略
 
 应用采用**声明式 SwiftUI 快捷键 + 命令行互补**的策略，保留安全、无侵入的系统菜单与焦点内键盘操作：
-- **允许的声明式快捷键**：系统菜单栏命令（`⌘K` 命令面板、`⌘1`–`⌘6` 切换对话/画廊/概览/模型库/引擎/日志、`⌘,` 设置、`⌘N` 新建对话、`⌃⌘S` 折叠边栏）、命令面板的方向键/回车/Esc、以及搜索框和弹窗的 Esc/回车提交。
+- **允许的声明式快捷键**：系统菜单栏命令（`⌘K` 命令面板、`⌘1`–`⌘6` 切换对话/画廊/概览/模型/引擎/日志、`⌘,` 设置、`⌘N` 新建对话、`⌃⌘S` 折叠边栏）、命令面板的方向键/回车/Esc、以及搜索框和弹窗的 Esc/回车提交。
 - **仍然禁止的做法**：不允许在 `Sources/FlashCat` 注册全局或局部 `NSEvent` 键盘监听（`addGlobalMonitorForEvents` / `addLocalMonitorForEvents`），避免干扰系统输入法或全局快捷键管理器；`override func keyDown(with:)` 依然只允许出现在 `UI/Features/Chat/ChatComposerField.swift`（负责回车发送、⇧回车换行、Escape 停止生成，并在 `hasMarkedText()` 组字期间交回 AppKit）。
 - 这两项边界由 `LocalizationTests.testNoInAppKeyboardShortcutsRemain` 与 `testReturnKeyIsOnlyHandledByComposer` 持续守卫；批量自动化与脚本效率继续由 `flashcat` 命令行承担。
 
 ## 状态与数据流
 
 - **单一状态源。** `AppState`（`@MainActor`，`ObservableObject`）持有全部可变状态：
-  引擎、模型库、会话、下载、设置、外观、侧栏。视图只读，不缓存副本。
+  引擎、模型、会话、下载、设置、外观、侧栏。视图只读，不缓存副本。
 - **没有快照协议。** 页面直接订阅 `@Published`；引擎指标统一按 1 秒轮询，预填充
   不再提速到 0.4 秒——概览里的解码曲线、预填充格、hero 平均都只每秒变一次。
   只是普通状态变化，不经过 JSON 序列化，也不存在「快照与实时流谁领先」的问题。

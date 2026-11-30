@@ -16,7 +16,6 @@ import Foundation
 final class WorkspaceCoordinator: ObservableObject {
     @Published private(set) var isEnabled: Bool
     @Published private(set) var workspaces: [Workspace]
-    @Published private(set) var sortByName: Bool
     /// 当前项目。新任务默认落在这里；nil = 普通对话（APP 对话根）。
     @Published private(set) var activeWorkspaceID: String?
 
@@ -44,7 +43,6 @@ final class WorkspaceCoordinator: ObservableObject {
 
         self.workspaces = store.workspaces
         self.isEnabled = host.activeSidebarPackage != nil
-        self.sortByName = settings.sortByName
         self.activeWorkspaceID = nil
         // 插件中心启停、重新扫描都会推进 host.revision；这里跟着刷新开关，
         // 不把插件状态复制成第二份真相。能力由清单声明，不认具体插件 id。
@@ -104,11 +102,6 @@ final class WorkspaceCoordinator: ObservableObject {
         activeWorkspaceID = workspaceID
     }
 
-    func toggleSort() {
-        sortByName.toggle()
-        settings.sortByName = sortByName
-    }
-
     var activeWorkspaceName: String {
         guard let activeWorkspaceID,
             let workspace = workspaces.first(where: { $0.path == activeWorkspaceID })
@@ -128,6 +121,6 @@ final class WorkspaceCoordinator: ObservableObject {
             workspaces: workspaces,
             query: SidebarQuery(
                 search: search, filter: filter,
-                currentWorkspaceID: activeWorkspaceID, sortByName: sortByName))
+                currentWorkspaceID: activeWorkspaceID))
     }
 }

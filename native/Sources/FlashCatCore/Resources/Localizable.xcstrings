@@ -751,6 +751,16 @@
         }
       }
     },
+    "1天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 day"
+          }
+        }
+      }
+    },
     "2 秒": {
       "localizations": {
         "en": {
@@ -1401,6 +1411,16 @@
         }
       }
     },
+    "一条任务的标题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A task title"
+          }
+        }
+      }
+    },
     "一键安装 %@": {
       "localizations": {
         "en": {
@@ -1547,6 +1567,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Next"
+          }
+        }
+      }
+    },
+    "下午好。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Good afternoon."
           }
         }
       }
@@ -1817,6 +1847,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Medium"
+          }
+        }
+      }
+    },
+    "中午好。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Good afternoon."
           }
         }
       }
@@ -2241,6 +2281,16 @@
         }
       }
     },
+    "侧栏字号": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidebar Text Size"
+          }
+        }
+      }
+    },
     "侧边栏": {
       "localizations": {
         "en": {
@@ -2447,6 +2497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Download a model from the library first. Once the engine starts, this page aggregates token usage, models and time from saved messages — all computed locally, nothing is uploaded."
+          }
+        }
+      }
+    },
+    "先在模型页下载一个模型；启动引擎后，这里会按消息落盘的 Token 用量、模型与时间聚合出整页统计。全部在本机计算，不上传任何内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download a model on the Models page first. Once the engine starts, this page aggregates token usage, models and time from saved messages — all computed locally, nothing is uploaded."
           }
         }
       }
@@ -2937,6 +2997,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Write"
+          }
+        }
+      }
+    },
+    "写脚本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write a script"
           }
         }
       }
@@ -3491,6 +3561,16 @@
         }
       }
     },
+    "半成品目录带 .flashcat-incomplete 标记，不会混进模型列表": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial downloads are marked .flashcat-incomplete and never appear in the model list"
+          }
+        }
+      }
+    },
     "半成品目录带 .flashcat-incomplete 标记，不会混进模型库": {
       "localizations": {
         "en": {
@@ -3567,6 +3647,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open Model Library"
+          }
+        }
+      }
+    },
+    "去模型页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Models"
           }
         }
       }
@@ -3697,6 +3787,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Up to 3 reference videos."
+          }
+        }
+      }
+    },
+    "参考这张图，再画一张：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use this as a reference and draw:"
+          }
+        }
+      }
+    },
+    "参考这段素材，生成一段视频：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use this clip as a reference and generate a video:"
           }
         }
       }
@@ -3877,6 +3987,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reads only inside the current working directory; opening a folder grants access."
+          }
+        }
+      }
+    },
+    "只填入输入框，不会发送": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fills the composer without sending"
           }
         }
       }
@@ -4261,6 +4381,16 @@
         }
       }
     },
+    "回到标准档位": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return to the standard size"
+          }
+        }
+      }
+    },
     "回答前是否输出推理过程": {
       "localizations": {
         "en": {
@@ -4421,6 +4551,16 @@
         }
       }
     },
+    "图生视频": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Animate an image"
+          }
+        }
+      }
+    },
     "在 %@ 中搜索模型": {
       "localizations": {
         "en": {
@@ -4527,6 +4667,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Download weights that fit this Mac from the Model Library"
+          }
+        }
+      }
+    },
+    "在模型页下载一个能跑的权重": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download weights that fit this Mac on the Models page"
           }
         }
       }
@@ -4911,6 +5061,16 @@
         }
       }
     },
+    "外观、字体、启动、接口端口与默认对话参数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance, typography, launch, interface ports, and default chat parameters"
+          }
+        }
+      }
+    },
     "外观、服务与默认参数": {
       "localizations": {
         "en": {
@@ -4961,12 +5121,32 @@
         }
       }
     },
+    "夜深了。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Still up?"
+          }
+        }
+      }
+    },
     "夜间": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Dark"
+          }
+        }
+      }
+    },
+    "大": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large"
           }
         }
       }
@@ -5027,6 +5207,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Always on"
+          }
+        }
+      }
+    },
+    "字体": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Typography"
           }
         }
       }
@@ -5301,12 +5491,32 @@
         }
       }
     },
+    "导航、项目与会话同步缩放；对话正文不受影响": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navigation, projects, and chats scale together; chat body text is unchanged"
+          }
+        }
+      }
+    },
     "将停止 %@ 并加载 %@，切换期间引擎暂时无法应答。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "This will stop %@ and load %@. The engine will not respond during the switch."
+          }
+        }
+      }
+    },
+    "将恢复外观、字体、随应用启动、端口及默认对话参数，自定义系统提示也会清空。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resets appearance, typography, launch behavior, ports, and default chat parameters, and clears your custom system prompt."
           }
         }
       }
@@ -5337,6 +5547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clears the in-memory log view for %@ without deleting log files on disk."
+          }
+        }
+      }
+    },
+    "小": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Small"
           }
         }
       }
@@ -6261,6 +6481,16 @@
         }
       }
     },
+    "帮我写一个 Shell 脚本，把重复的步骤自动化：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write a shell script that automates the repetitive steps:"
+          }
+        }
+      }
+    },
     "帮我写一个 SwiftUI 面板卡片组件，带悬停微动效": {
       "localizations": {
         "en": {
@@ -6271,12 +6501,52 @@
         }
       }
     },
+    "帮我把这段 SQL 读一遍": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walk me through this SQL"
+          }
+        }
+      }
+    },
     "帮我提炼下面这段文字的核心观点与行动项": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Extract key takeaways and action items from the following text"
+          }
+        }
+      }
+    },
+    "帮我改一下这段文字，保持原意，但更自然一点：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rewrite this text so it reads more naturally, keeping the meaning:"
+          }
+        }
+      }
+    },
+    "帮我看看这张截图，把界面上的问题列出来：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look at this screenshot and list the interface problems:"
+          }
+        }
+      }
+    },
+    "帮我读一下这段代码，说说它在做什么、哪里有坑：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walk me through this code — what it does and where it might break:"
           }
         }
       }
@@ -7001,6 +7271,16 @@
         }
       }
     },
+    "恢复标准字号": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore standard text size"
+          }
+        }
+      }
+    },
     "恢复默认": {
       "localizations": {
         "en": {
@@ -7331,6 +7611,16 @@
         }
       }
     },
+    "把傍晚的巷子画成水彩": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paint an evening alley in watercolor"
+          }
+        }
+      }
+    },
     "把宽高限制在引擎支持的范围内并应用": {
       "localizations": {
         "en": {
@@ -7361,6 +7651,16 @@
         }
       }
     },
+    "把白天改成黄昏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change daytime to dusk"
+          }
+        }
+      }
+    },
     "把范围切回「全部」，就能看到更早的本机用量。": {
       "localizations": {
         "en": {
@@ -7381,12 +7681,42 @@
         }
       }
     },
+    "把这个角色换成像素风": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn this character into pixel art"
+          }
+        }
+      }
+    },
+    "把这张图改成：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change this image to:"
+          }
+        }
+      }
+    },
     "把这段技术说明改写得更精炼、清晰且有条理": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Rewrite this technical note to be tighter, clearer, and well-structured"
+          }
+        }
+      }
+    },
+    "把这段话说得再短一点": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make this paragraph shorter"
           }
         }
       }
@@ -8101,6 +8431,26 @@
         }
       }
     },
+    "改一张图": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit an image"
+          }
+        }
+      }
+    },
+    "改文案": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rewrite copy"
+          }
+        }
+      }
+    },
     "数值越高图片越清晰；会自动柔化以保证可读性": {
       "localizations": {
         "en": {
@@ -8217,6 +8567,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Polish Writing"
+          }
+        }
+      }
+    },
+    "文生图": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text to image"
+          }
+        }
+      }
+    },
+    "文生视频": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text to video"
           }
         }
       }
@@ -8401,6 +8771,16 @@
         }
       }
     },
+    "早上好。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Good morning."
+          }
+        }
+      }
+    },
     "时长（24fps）": {
       "localizations": {
         "en": {
@@ -8457,6 +8837,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show Sidebar"
+          }
+        }
+      }
+    },
+    "晚上好。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Good evening."
           }
         }
       }
@@ -9051,6 +9441,16 @@
         }
       }
     },
+    "本机已有这份权重，可直接在模型页使用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These weights are already on this Mac; use them from the Models page"
+          }
+        }
+      }
+    },
     "本机接口": {
       "localizations": {
         "en": {
@@ -9077,6 +9477,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apple Silicon"
+          }
+        }
+      }
+    },
+    "本机运行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On this Mac"
           }
         }
       }
@@ -9337,6 +9747,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Explore"
+          }
+        }
+      }
+    },
+    "标准": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard"
           }
         }
       }
@@ -10551,6 +10971,16 @@
         }
       }
     },
+    "特大": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extra Large"
+          }
+        }
+      }
+    },
     "状态": {
       "localizations": {
         "en": {
@@ -10597,6 +11027,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Glass pairs with the floating sidebar; Pure pairs with the flush solid sidebar"
+          }
+        }
+      }
+    },
+    "生成一段视频：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generate a video:"
           }
         }
       }
@@ -10727,6 +11167,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cinema Shot"
+          }
+        }
+      }
+    },
+    "画一张：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draw:"
           }
         }
       }
@@ -10881,12 +11331,32 @@
         }
       }
     },
+    "直接打字也行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Or just start typing"
+          }
+        }
+      }
+    },
     "直接进入控制台，稍后再装引擎": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Enter the console and install an engine later"
+          }
+        }
+      }
+    },
+    "看截图": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read a screenshot"
           }
         }
       }
@@ -11407,6 +11877,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Give “%@” a new name."
+          }
+        }
+      }
+    },
+    "给这张图换个赛博风格": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restyle this image as cyberpunk"
+          }
+        }
+      }
+    },
+    "给这张照片加一层胶片颗粒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a film-grain look to this photo"
+          }
+        }
+      }
+    },
+    "给这段镜头一个缓慢推进": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a slow push-in to this shot"
           }
         }
       }
@@ -11951,6 +12451,26 @@
         }
       }
     },
+    "让这张图动起来：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Animate this image:"
+          }
+        }
+      }
+    },
+    "让这条街的雨再大一点": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make the rain on this street heavier"
+          }
+        }
+      }
+    },
     "设置": {
       "localizations": {
         "en": {
@@ -12057,6 +12577,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Select a model first"
+          }
+        }
+      }
+    },
+    "读代码": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read code"
           }
         }
       }
@@ -12491,6 +13021,16 @@
         }
       }
     },
+    "还没有安装推理引擎": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No inference engine installed"
+          }
+        }
+      }
+    },
     "还没有安装推理引擎，请先在启动页选择一个": {
       "localizations": {
         "en": {
@@ -12757,6 +13297,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No token usage has been recorded for these sessions yet."
+          }
+        }
+      }
+    },
+    "这段报错到底在说什么": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is this error actually saying?"
           }
         }
       }
@@ -13527,6 +14077,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Warming up"
+          }
+        }
+      }
+    },
+    "预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview"
           }
         }
       }

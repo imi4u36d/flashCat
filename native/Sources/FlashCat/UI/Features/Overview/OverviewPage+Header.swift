@@ -9,25 +9,6 @@ import SwiftUI
 extension OverviewPage {
     // MARK: Header actions
 
-    var modelPickerButton: some View {
-        ModelPickerButton(state: state, kind: .secondary) { isOpen in
-            HStack(spacing: 6) {
-                Image(systemName: "square.stack.3d.up.fill")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(DS.accent)
-                Text(L10n.t("切换模型"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(isOpen ? DS.accent : DS.text)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(isOpen ? DS.accent : DS.text3)
-                    .rotationEffect(.degrees(isOpen ? 180 : 0))
-            }
-            .animation(DS.Motion.snappy, value: isOpen)
-        }
-        .disabled(state.isSwitchingModel)
-    }
-
     var engineButton: some View {
         Button {
             state.toggleService()
@@ -172,7 +153,7 @@ extension OverviewPage {
                 ) { state.section = .engines }
                 checklistArrow
                 checklistStep(
-                    index: 2, title: "下载模型", detail: "在模型库下载一个能跑的权重",
+                    index: 2, title: "下载模型", detail: "在模型页下载一个能跑的权重",
                     done: activeEngineHasLocalModels
                 ) { state.section = .models }
                 checklistArrow
@@ -199,7 +180,7 @@ extension OverviewPage {
                     done: state.runtimeMissing == nil
                 ) { state.section = .engines }
                 checklistStep(
-                    index: 2, title: "下载模型", detail: "在模型库下载一个能跑的权重",
+                    index: 2, title: "下载模型", detail: "在模型页下载一个能跑的权重",
                     done: activeEngineHasLocalModels
                 ) { state.section = .models }
                 checklistStep(
@@ -276,7 +257,7 @@ extension OverviewPage {
             if let quant = info.quantization, !quant.isEmpty { parts.append(quant) }
             if info.bytes > 0 { parts.append(Format.size(info.bytes)) }
         }
-        if state.selectedModel.isEmpty { parts.append(L10n.t("从模型库选择一个模型")) }
+        if state.selectedModel.isEmpty { parts.append(L10n.t("从模型页选择一个模型")) }
         return parts.joined(separator: " · ")
     }
 

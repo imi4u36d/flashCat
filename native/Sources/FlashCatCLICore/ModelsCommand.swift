@@ -233,7 +233,7 @@ public enum ModelsCommand {
             if missingSince == nil { missingSince = Date() }
             if let missingSince, Date().timeIntervalSince(missingSince) > 15 {
                 throw CLIError(
-                    "下载已结束，但模型没有出现在模型库里：\(task.model)", exit: .conflict,
+                    "下载已结束，但模型没有出现在模型列表里：\(task.model)", exit: .conflict,
                     hint: "运行 flashcat logs --engine \(task.engine) 查看下载器输出")
             }
             try? await Task.sleep(nanoseconds: 500_000_000)

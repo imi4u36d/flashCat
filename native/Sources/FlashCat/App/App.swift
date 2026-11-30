@@ -83,7 +83,7 @@ struct FlashCatApp: App {
                     .keyboardShortcut("2", modifiers: .command)
                 Button("概览") { state.section = .overview }
                     .keyboardShortcut("3", modifiers: .command)
-                Button("模型库") { state.section = .models }
+                Button("模型") { state.section = .models }
                     .keyboardShortcut("4", modifiers: .command)
                 Button("引擎") { state.section = .engines }
                     .keyboardShortcut("5", modifiers: .command)
@@ -170,6 +170,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         target.title = "flashCat"
         target.titleVisibility = .hidden
+        // 标题栏透明：左栏侧栏底色一路铺到窗口顶，右栏由页面自己垫底。
+        // 必须在 AppKit 侧设：SwiftUI 的 `toolbarBackgroundVisibility` 会把
+        // 这两个属性改成「透明标题栏 + 显示标题」，窗口名会重新出现在工具栏里，
+        // 还会把导航位的会话名挤得忽左忽右。
+        target.titlebarAppearsTransparent = true
         AppState.shared.theme.apply(to: target)
         SidebarToggleChrome.restyle(in: target)
         let minimumWindowSize = MainWindowGeometry.minimumSize

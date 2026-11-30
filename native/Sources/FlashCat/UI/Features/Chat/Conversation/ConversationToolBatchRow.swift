@@ -11,8 +11,10 @@ import SwiftUI
 struct ConversationToolBatchRow: View, Equatable {
     let batch: ConversationToolBatch
     let turnRunning: Bool
-    @Binding var open: Bool
-    let toolOpen: (String) -> Binding<Bool>
+    let isOpen: Bool
+    let onToggle: () -> Void
+    let openTools: Set<String>
+    let onToolToggle: (String) -> Void
 
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,7 +22,8 @@ struct ConversationToolBatchRow: View, Equatable {
     nonisolated static func == (lhs: ConversationToolBatchRow, rhs: ConversationToolBatchRow) -> Bool {
         lhs.batch == rhs.batch
             && lhs.turnRunning == rhs.turnRunning
-            && lhs.open == rhs.open
+            && lhs.isOpen == rhs.isOpen
+            && lhs.openTools == rhs.openTools
     }
 
     private var running: Bool {
@@ -55,13 +58,14 @@ struct ConversationToolBatchRow: View, Equatable {
         VStack(alignment: .leading, spacing: 0) {
             header
 
-            if open {
+            if isOpen {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(batch.calls) { call in
                         ConversationToolCallRow(
                             step: call,
                             turnRunning: turnRunning,
-                            open: toolOpen(call.id)
+                            isOpen: openTools.contains(call.id),
+                            onToggle: { onToolToggle(call.id) }
                         )
                         .equatable()
                     }
@@ -71,12 +75,12 @@ struct ConversationToolBatchRow: View, Equatable {
                 .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : Motion.settle, value: open)
+        .animation(reduceMotion ? nil : Motion.settle, value: isOpen)
     }
 
     private var header: some View {
         Button {
-            withAnimation(reduceMotion ? nil : Motion.settle) { open.toggle() }
+            withAnimation(reduceMotion ? nil : Motion.settle) { onToggle() }
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "binoculars")
@@ -111,8 +115,8 @@ struct ConversationToolBatchRow: View, Equatable {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(DS.text3)
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .opacity(open || hovering ? 1 : 0)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .opacity(isOpen || hovering ? 1 : 0)
                     .frame(width: 10)
             }
             .frame(height: 22)
@@ -124,7 +128,7 @@ struct ConversationToolBatchRow: View, Equatable {
         }
         .help(toolTip)
         .accessibilityLabel("\(L10n.t("查阅")) \(summary)")
-        .accessibilityValue(open ? L10n.t("已展开") : L10n.t("已收起"))
+        .accessibilityValue(isOpen ? L10n.t("已展开") : L10n.t("已收起"))
     }
 
     private var toolTip: String {

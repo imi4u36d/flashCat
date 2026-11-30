@@ -645,8 +645,6 @@ final class AppState: ObservableObject {
         modelOps.libraryRecommendations(for: engine)
     }
 
-    var installedModelCount: Int { modelOps.installedModelCount }
-
     func libraryEntries(for engine: EngineID) -> [ModelLibraryEntry] {
         modelOps.libraryEntries(for: engine)
     }

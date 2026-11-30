@@ -183,47 +183,12 @@ struct OverviewPage: View {
             ToolbarItem(id: DSToolbarSlot.actions, placement: .primaryAction) {
                 DSToolbarActionRow(
                     state: state,
-                    compact: layoutKey.isCompact,
-                    showsSpeed: false
+                    compact: layoutKey.isCompact
                 ) {
-                    overviewToolbarActions
+                    EmptyView()
                 }
             }
             .sharedBackgroundVisibility(.hidden)
-        }
-    }
-
-    @ViewBuilder
-    private var overviewToolbarActions: some View {
-        if layoutKey.isCompact {
-            ModelPickerButton(state: state, kind: .secondary) { _ in
-                Image(systemName: "square.stack.3d.up.fill")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(DS.accent)
-            }
-            .disabled(state.isSwitchingModel)
-            .help(L10n.t("切换模型"))
-
-            Button {
-                state.toggleService()
-            } label: {
-                if state.isRunning {
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(DS.dangerText)
-                        .frame(width: 7, height: 7)
-                } else {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 8.5, weight: .bold))
-                }
-            }
-            .buttonStyle(
-                OverviewTintActionStyle(tint: state.isRunning ? DS.dangerText : DS.ok)
-            )
-            .disabled(engineToggleDisabled)
-            .help(engineToggleHelp)
-        } else {
-            modelPickerButton
-            engineButton
         }
     }
 

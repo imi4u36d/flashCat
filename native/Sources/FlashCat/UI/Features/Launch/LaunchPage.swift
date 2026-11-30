@@ -26,7 +26,7 @@ struct LaunchPage: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
+            DS.pageFill.ignoresSafeArea()
             VStack(spacing: 0) {
                 Color.clear
                     .frame(height: DS.Layout.titlebarHeight)

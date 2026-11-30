@@ -462,7 +462,7 @@ extension OverviewPage {
     func usageEmptyCard(compact: Bool) -> some View {
         let copy: String =
             state.selectedModel.isEmpty
-            ? L10n.t("先在模型库下载一个模型；启动引擎后，这里会按消息落盘的 Token 用量、模型与时间聚合出整页统计。全部在本机计算，不上传任何内容。")
+            ? L10n.t("先在模型页下载一个模型；启动引擎后，这里会按消息落盘的 Token 用量、模型与时间聚合出整页统计。全部在本机计算，不上传任何内容。")
             : L10n.t("启动引擎后，这里会按消息落盘的 Token 用量、模型与时间聚合出整页统计。全部在本机计算，不上传任何内容。")
 
         let actions = HStack(spacing: 8) {
@@ -473,7 +473,7 @@ extension OverviewPage {
                     Image(systemName: "square.stack.3d.up.fill")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(DS.accent)
-                    Text(L10n.t("去模型库"))
+                    Text(L10n.t("去模型页"))
                 }
             }
             .buttonStyle(.dsSecondary)

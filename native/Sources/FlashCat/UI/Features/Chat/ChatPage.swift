@@ -99,16 +99,6 @@ struct ChatPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // 统一工具栏浮在内容之上；这一条实底把滚到标题栏下面的正文盖住。
-        // 必须用页面底色：工具栏是半透明的，换成别的色会把右侧标题栏
-        // 染成和其余六页不同的颜色。转录另外加了同高的内容内边距，
-        // 滚到顶部时第一行仍然完整可见。
-        .overlay(alignment: .top) {
-            DS.pageFill
-                .frame(height: ChatChrome.topBarHeight)
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
-        }
         .toolbar {
             ToolbarItem(id: DSToolbarSlot.title, placement: .navigation) {
                 chatToolbarTitle
@@ -201,29 +191,26 @@ struct ChatPage: View {
         return ChatHistory.autoTitle(messages: chat.messages)
     }
 
-    @ViewBuilder
+    /// 顶栏会话名：纯文本，和其余页面的页名同一档样式，不再挂下拉菜单。
+    /// 宽度固定成占位宽，不随标题长短变化：弹性宽度会让工具栏 item 在
+    /// 长名切短名时保留旧宽度、把文字居中，看起来就是不靠左。
     private var chatToolbarTitle: some View {
+        Text(chatToolbarTitleText)
+            .font(DS.Font.prose(15, weight: .semibold))
+            .tracking(-0.2)
+            .foregroundStyle(DS.text)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(width: isWide ? 360 : 220, alignment: .leading)
+            .padding(.leading, 15)
+            .help(chatToolbarTitleText)
+    }
+
+    private var chatToolbarTitleText: String {
         if let thread = currentThread, hasMessages {
-            ChatTitleMenu(state: state, thread: thread)
-                .frame(maxWidth: isWide ? 360 : 220, alignment: .leading)
-                .padding(.leading, 11)
-        } else if let title = restoredTitle {
-            Text(title)
-                .font(DS.Font.prose(15, weight: .semibold))
-                .tracking(-0.2)
-                .foregroundStyle(DS.text)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: isWide ? 360 : 220, alignment: .leading)
-                .padding(.leading, 15)
-        } else {
-            Text(L10n.t("对话"))
-                .font(DS.Font.prose(15, weight: .semibold))
-                .tracking(-0.2)
-                .foregroundStyle(DS.text)
-                .frame(maxWidth: isWide ? 360 : 220, alignment: .leading)
-                .padding(.leading, 15)
+            return thread.title.isEmpty ? L10n.t("新对话") : thread.title
         }
+        return restoredTitle ?? L10n.t("对话")
     }
 
     @ViewBuilder
@@ -231,30 +218,14 @@ struct ChatPage: View {
         if !state.showsSidebar {
             ChatHistoryButton(state: state, chat: chat)
 
-            if isWide {
-                Button {
-                    state.newConversation()
-                    state.section = .chat
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(DS.accent)
-                        Text(L10n.t("新对话"))
-                    }
-                }
-                .buttonStyle(.ds(.secondary, size: .regular))
-                .help(L10n.t("新对话"))
-            } else {
-                DSIconButton(
-                    systemName: "square.and.pencil",
-                    help: "新对话",
-                    size: 28,
-                    style: .outlined
-                ) {
-                    state.newConversation()
-                    state.section = .chat
-                }
+            DSIconButton(
+                systemName: "square.and.pencil",
+                help: "新对话",
+                size: 28,
+                style: .outlined
+            ) {
+                state.newConversation()
+                state.section = .chat
             }
         }
     }
@@ -295,15 +266,42 @@ struct ChatPage: View {
     // MARK: Empty
 
     var emptyState: some View {
-        VStack(spacing: 14) {
-            BrandMark(size: 46)
-                .frame(width: 64, height: 64)
-                .dsSurface(radius: 18)
+        ChatWelcomeView(
+            statusLine: welcomeStatusLine,
+            mode: welcomeMode,
+            isActive: isActive,
+            onPick: fillFromWelcome
+        )
+        .padding(.horizontal, ChatColumn.contentInset)
+    }
 
-            Text(L10n.t("有什么可以帮你的？"))
-                .font(DS.Font.prose(22, weight: .semibold))
-                .tracking(-0.4)
-                .foregroundStyle(DS.text)
+    /// 空态的入口按模型能力换：视频 / 图像模型给生成类入口，视觉模型才有
+    /// 「看截图」，纯文本模型落到「写脚本」。
+    private var welcomeMode: ChatWelcomeMode {
+        ChatWelcomeMode.resolve(
+            vision: state.activeModelSupportsVision,
+            image: state.activeModelSupportsImage,
+            video: state.activeModelSupportsVideo)
+    }
+
+    private var welcomeStatusLine: String {
+        if state.needsEngineSetup { return L10n.t("还没有安装推理引擎") }
+        let engine = state.activeEngine.displayName
+        let model = state.shortModelName(state.selectedModel)
+        guard !model.isEmpty else { return "\(L10n.t("本机运行")) · \(engine)" }
+        return "\(L10n.t("本机运行")) · \(engine) · \(model)"
+    }
+
+    /// 空态入口只写草稿，不发送。已经敲过字就不覆盖，避免把用户的草稿吞掉。
+    private func fillFromWelcome(_ prompt: String) {
+        var draft = state.chatDrafts.drafts[state.currentThreadID] ?? ChatDraft()
+        guard draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            composerFocused = true
+            return
         }
+        draft.text = prompt
+        draft.notice = nil
+        state.chatDrafts.drafts[state.currentThreadID] = draft
+        composerFocused = true
     }
 }

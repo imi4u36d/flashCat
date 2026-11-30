@@ -81,10 +81,11 @@ struct ChatStageView<Content: View, Composer: View>: View {
 
 /// 转录区与输入卡的布局，对齐 Splash 的 `ChatColumn`：
 /// - 有对话时，转录区占满输入卡上方的空间，输入卡贴在页脚上方 24pt；
-/// - 新会话时，品牌标记与输入卡作为一组放在剩余空间约 1/3 处，下留 2/3。
+/// - 新会话时，空态内容与输入卡作为一组在页面居中；首条消息发出后输入卡
+///   移到页脚，欢迎块淡出——只动 composer 槽的位置，不碰卡片内部。
 ///
-/// 两种状态共用同一个输入卡视图，所以首条消息发出后它只是「移动」，不会
-/// 重建——文本视图、输入法组字和光标都能原样保留。
+/// 两种状态共用同一个输入卡视图，所以首条消息发出后它不会重建——文本视图、
+/// 输入法组字和光标都能原样保留。
 struct ChatStageLayout: Layout {
     let newChat: Bool
     /// 列宽（含左右 32pt 内边距）。输入卡与转录区都按这个宽度居中。
@@ -111,14 +112,13 @@ struct ChatStageLayout: Layout {
             let contentSize = content.sizeThatFits(ProposedViewSize(width: width, height: nil))
             let gap: CGFloat = 24
             let group = contentSize.height + gap + composerSize.height
-            let room = bounds.height - group - bottom
-            let top = max(0, min(room / 3, bounds.height - bottom - group))
+            let top = max(bounds.minY, bounds.minY + (bounds.height - group) / 2)
             content.place(
-                at: CGPoint(x: bounds.midX, y: bounds.minY + top),
+                at: CGPoint(x: bounds.midX, y: top),
                 anchor: .top,
                 proposal: ProposedViewSize(width: width, height: contentSize.height))
             composer.place(
-                at: CGPoint(x: bounds.midX, y: bounds.minY + top + contentSize.height + gap),
+                at: CGPoint(x: bounds.midX, y: top + contentSize.height + gap),
                 anchor: .top,
                 proposal: ProposedViewSize(width: width, height: composerSize.height))
         } else {
@@ -132,61 +132,6 @@ struct ChatStageLayout: Layout {
                 anchor: .top,
                 proposal: ProposedViewSize(width: width, height: composerSize.height))
         }
-    }
-}
-
-// MARK: - Chat title
-
-/// 顶栏的会话标题：文字 + 下拉箭头，悬停高亮，点开是置顶 / 重命名 / 删除。
-/// 新会话没有标题，Splash 的工具栏也是这样留白。
-struct ChatTitleMenu: View {
-    @ObservedObject var state: AppState
-    let thread: ChatThread
-    @State private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Menu {
-            Button(thread.pinned ? L10n.t("取消置顶") : L10n.t("置顶")) {
-                state.setThreadPinned(thread, !thread.pinned)
-            }
-            Button(L10n.t("重命名…")) {
-                state.requestThreadRename(thread)
-            }
-            Divider()
-            Button(L10n.t("删除…"), role: .destructive) {
-                state.requestThreadDelete(thread)
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Text(thread.title.isEmpty ? L10n.t("新对话") : thread.title)
-                    .font(DS.Font.prose(15, weight: .semibold))
-                    .tracking(-0.2)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(DS.text3)
-            }
-            .foregroundStyle(DS.text)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 5)
-            .background(DS.rect(9).fill(hovering ? DS.surface : .clear))
-            .overlay(DS.rect(9).strokeBorder(hovering ? DS.line : .clear, lineWidth: 1))
-            .contentShape(DS.rect(9))
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .onHover { value in
-            if reduceMotion {
-                hovering = value
-            } else {
-                withAnimation(DS.Motion.snappy) { hovering = value }
-            }
-        }
-        .help(L10n.t("置顶、重命名或删除这段对话"))
-        .accessibilityLabel(thread.title.isEmpty ? L10n.t("新对话") : thread.title)
     }
 }
 

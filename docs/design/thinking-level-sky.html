@@ -1,0 +1,2055 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>flashCat · 思考等级</title>
+<style>
+:root{
+  --paper:#ECE8DF;
+  --ink:#161412;
+  --ink-2:#3D3833;
+  --ink-3:#4E4942;
+  --ink-4:#6A645B;
+  --rule:rgba(22,20,18,.12);
+  --rule-2:rgba(22,20,18,.18);
+  --accent:#C23608;
+  --hue:255,132,56;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
+  --mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:24px;background:var(--paper);color:var(--ink);font:14.5px/1.75 var(--sans);
+  -webkit-font-smoothing:antialiased;transition:background .35s ease,color .35s ease;
+}
+body[data-theme="dark"]{background:#0B0A0E;color:#F0E9DF}
+button{font:inherit;color:inherit}
+::selection{background:rgba(194,54,8,.16)}
+
+/* ---------- stage ---------- */
+.stage-block{width:100%;max-width:1120px}
+.stage-head{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding-bottom:12px}
+.motion-toggle{
+  display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;
+  border:1px solid var(--rule-2);border-radius:8px;background:transparent;
+  font:12px/1 var(--sans);color:var(--ink-3);cursor:pointer;transition:border-color .15s,color .15s;
+}
+.motion-toggle .led{width:5px;height:5px;border-radius:50%;background:var(--ink-4)}
+.motion-toggle[aria-pressed="true"] .led{background:var(--accent)}
+.seg{display:flex;gap:2px;padding:2px;border:1px solid var(--rule-2);border-radius:8px}
+.seg button{height:24px;padding:0 11px;border:0;border-radius:6px;background:transparent;font-size:12px;color:var(--ink-3);cursor:pointer;transition:background .15s,color .15s}
+.seg button[aria-pressed="true"]{background:var(--ink);color:#F7F4EE}
+.seg button:disabled{opacity:.45;cursor:default}
+
+body[data-theme="dark"] .motion-toggle{border-color:rgba(255,255,255,.14);color:#B7ADA2}
+body[data-theme="dark"] .motion-toggle .led{background:#7A7168}
+body[data-theme="dark"] .motion-toggle[aria-pressed="true"] .led{background:#FF8A3D}
+body[data-theme="dark"] .seg{border-color:rgba(255,255,255,.14)}
+body[data-theme="dark"] .seg button{color:#A69C90}
+body[data-theme="dark"] .seg button[aria-pressed="true"]{background:#F0E9DF;color:#121110}
+
+.app{
+  position:relative;width:1120px;max-width:100%;height:720px;margin:0 auto;
+  border-radius:18px;overflow:hidden;background:var(--win);color:var(--tx);
+  border:1px solid var(--wbd);
+  box-shadow:0 1px 2px rgba(22,20,18,.08),0 40px 80px -56px rgba(22,20,18,.55);
+  transition:background .2s,color .2s,box-shadow .35s;
+}
+.app[data-theme="light"]{
+  --win:#F7F4EE;--bar:#F3F0E9;--side:#F0ECE4;--card:#FFFFFF;--bubble:#E9E4D9;
+  --sel:rgba(22,20,18,.06);--tx:#17140F;--tx2:#4E4942;--tx3:#6B645A;
+  --line:rgba(22,20,18,.08);--wbd:rgba(22,20,18,.13);
+  --send:#FF862F;--send-ink:#2A1A12;
+}
+.app[data-theme="dark"]{
+  --win:#121110;--bar:#181615;--side:#161413;--card:#1C1916;--bubble:#24211D;
+  --sel:rgba(255,255,255,.07);--tx:#F0E9DF;--tx2:#B7ADA2;--tx3:#8E8579;
+  --line:rgba(255,255,255,.08);--wbd:rgba(255,255,255,.10);
+  --send:#FF8A3D;--send-ink:#1B130E;
+  box-shadow:0 1px 2px rgba(0,0,0,.45),0 44px 90px -48px rgba(0,0,0,.85);
+}
+.app-bar{height:42px;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--bar);border-bottom:1px solid var(--line);transition:background .35s ease,border-color .35s ease}
+.app[data-theme="dark"].immersed .app-bar{background:#0C0B0F;border-bottom-color:rgba(255,255,255,.05)}
+.app[data-theme="light"].immersed .app-bar{background:#F4EFE4;border-bottom-color:rgba(22,20,18,.06)}
+.app.immersed .app-title{color:#8B8175}
+.app[data-theme="dark"].immersed .app-title b{color:#C9BEB0}
+.app[data-theme="light"].immersed .app-title{color:#797268}
+.app[data-theme="light"].immersed .app-title b{color:#4E4942}
+.app-title{transition:color .35s ease}
+.tl{display:flex;gap:6px;flex:none}
+.tl i{width:11px;height:11px;border-radius:50%;background:#FF5F57}
+.tl i:nth-child(2){background:#FEBC2E}
+.tl i:nth-child(3){background:#28C840}
+.app-title{font-size:12px;color:var(--tx3);margin-left:4px;letter-spacing:.02em}
+.app-title b{font-weight:500;color:var(--tx2)}
+.app-body{position:relative;display:flex;height:calc(100% - 42px)}
+.app-content{display:flex;flex:1;min-width:0}
+
+.side{width:208px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:12px 10px;display:flex;flex-direction:column;min-width:0}
+.snew{height:30px;border-radius:7px;border:1px solid var(--line);display:flex;align-items:center;gap:7px;padding:0 9px;font-size:12.5px;color:var(--tx2)}
+.sh{font:12px/1.4 var(--mono);letter-spacing:.08em;color:var(--tx3);margin:16px 8px 5px}
+.nav-row{height:30px;border-radius:7px;padding:0 8px;font-size:12.5px;color:var(--tx2);display:flex;align-items:center;gap:7px;white-space:nowrap}
+.nav-row.on{background:var(--sel);color:var(--tx)}
+.sfoot{margin-top:auto;height:30px;border-radius:7px;padding:0 8px;font-size:12.5px;color:var(--tx2);display:flex;align-items:center;gap:7px}
+
+.chat{flex:1;position:relative;display:flex;flex-direction:column;min-width:0}
+.chat-h{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 24px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--tx3)}
+.chat-h b{font-weight:500;color:var(--tx2);font-size:12.5px}
+.msgs{flex:1;padding:22px 24px 150px;overflow:hidden}
+.msgs-in{width:720px;max-width:100%;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.msg{max-width:74%;padding:9px 12px;border-radius:14px;font-size:14px;line-height:1.6;background:var(--bubble);color:var(--tx2);align-self:flex-end;border-bottom-right-radius:5px}
+.msg.ai{align-self:flex-start;background:transparent;padding:2px 2px;border-radius:0;color:var(--tx2)}
+
+.composer{
+  position:absolute;left:50%;bottom:22px;transform:translateX(-50%);
+  width:720px;max-width:calc(100% - 48px);background:var(--card);
+  border:1px solid var(--line);border-radius:22px;padding:13px 16px 9px;color:var(--tx);
+  box-shadow:0 1px 2px rgba(22,20,18,.05),0 24px 50px -36px rgba(22,20,18,.45);
+}
+.input-text{display:inline-block;vertical-align:top;max-width:100%;margin:0 0 9px;font-size:14px;line-height:1.65;min-height:23px}
+.composer-row{display:flex;align-items:center;gap:4px;height:30px}
+.plus{width:22px;height:22px;flex:none;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;color:var(--tx3)}
+.plus svg{width:10px;height:10px}
+.model{margin-left:auto;display:flex;align-items:center;gap:3px;height:26px;padding:0 4px;font-size:12px;color:var(--tx2);white-space:nowrap}
+.model svg{width:8px;height:8px;opacity:.45}
+.chip{position:relative;display:flex;align-items:center;gap:5px;height:26px;padding:0 6px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--tx);cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+.chip:hover{background:var(--sel)}
+.chip svg{width:11px;height:11px;flex:none;color:var(--tx3)}
+.chip-label{font-size:12px;font-weight:500;display:inline-block}
+.chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chip.echo{animation:chipEcho .78s cubic-bezier(.2,0,0,1)}
+@keyframes chipEcho{0%{box-shadow:0 0 0 0 rgba(var(--hue),.55)}55%{box-shadow:0 0 0 9px rgba(var(--hue),0)}100%{box-shadow:0 0 0 0 rgba(var(--hue),0)}}
+.chip.echo .chip-label{animation:labelEcho .78s cubic-bezier(.2,0,0,1)}
+@keyframes labelEcho{0%{transform:scale(1)}30%{transform:scale(1.16)}100%{transform:scale(1)}}
+.send{width:30px;height:30px;flex:none;margin-left:2px;border-radius:50%;background:var(--send);color:var(--send-ink);display:grid;place-items:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.28)}
+.send svg{width:13px;height:13px}
+
+/* ---------- veil & background-integrated slider ---------- */
+.veil{
+  position:absolute;inset:0;z-index:40;visibility:hidden;overflow:hidden;background:transparent;
+  --vfg:#F6EEE4;--vmut:#9A8F82;--thumb-rgb:255,148,88;
+}
+.veil[data-mode="day"]{--vfg:#2E2824;--vmut:#6B6358;}
+.veil.is-on{visibility:visible}
+.veil canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.veil-slider{position:absolute;inset:0;z-index:1;cursor:grab;touch-action:none;outline:none}
+.veil.is-drag .veil-slider{cursor:grabbing}
+
+.v-bar{
+  position:absolute;left:50%;bottom:18px;z-index:3;
+  width:min(820px,calc(100% - 72px));
+  display:flex;align-items:flex-end;gap:22px;
+  opacity:0;pointer-events:none;transform:translate(-50%,10px);
+  transition:opacity .28s cubic-bezier(.2,0,0,1),transform .32s cubic-bezier(.2,0,0,1);
+}
+.veil.is-ui .v-bar{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
+
+.v-track-wrap{flex:1;min-width:0;display:flex;flex-direction:column}
+.v-track{
+  position:relative;height:96px;display:flex;align-items:flex-end;padding-bottom:14px;
+  cursor:grab;touch-action:none;
+}
+.veil.is-drag .v-track{cursor:grabbing}
+.v-groove{
+  position:relative;width:100%;height:3px;border-radius:999px;
+  background:rgba(255,255,255,.18);
+  transition:background .25s ease;
+}
+.veil[data-mode="day"]:not(.is-dusk) .v-groove{
+  background:rgba(34,28,22,.16);
+}
+.v-groove .fill{
+  position:absolute;left:0;top:0;height:100%;width:0;border-radius:999px;
+}
+.v-rail-nodes{position:absolute;inset:0;pointer-events:none}
+.v-rail-nodes .node{
+  position:absolute;left:calc(var(--i) * 100%);top:50%;
+  width:5px;height:5px;border-radius:50%;transform:translate(-50%,-50%);
+  background:rgba(255,255,255,.30);transition:background .22s,opacity .15s,transform .18s;
+}
+.v-rail-nodes .node.on{background:rgba(255,255,255,.90)}
+.v-rail-nodes .node.near{opacity:0;transform:translate(-50%,-50%) scale(.6)}
+.veil[data-mode="day"]:not(.is-dusk) .v-rail-nodes .node{background:rgba(34,28,22,.24)}
+.veil[data-mode="day"]:not(.is-dusk) .v-rail-nodes .node.on{background:rgba(34,28,22,.72)}
+
+.v-thumb{
+  position:absolute;top:calc(100% - 15.5px);left:100%;width:16px;height:16px;border-radius:50%;
+  transform:translate(-50%,-50%);pointer-events:none;
+  background:radial-gradient(circle at 38% 35%,#FFFFFF 0%,#FBF3E6 65%,#E9D9C4 100%);
+  box-shadow:0 0 0 3px rgba(var(--thumb-rgb),.24),0 0 18px rgba(var(--thumb-rgb),.58),0 3px 10px rgba(0,0,0,.48);
+  transition:transform .16s cubic-bezier(.2,0,0,1),box-shadow .16s ease;
+}
+.veil[data-mode="day"]:not(.is-dusk) .v-thumb{
+  background:radial-gradient(circle at 38% 35%,#FFFFFF 0%,#FFFDF9 72%,#F1E6D6 100%);
+  box-shadow:0 0 0 1px rgba(140,98,46,.38),0 0 0 4px rgba(var(--thumb-rgb),.18),0 3px 10px rgba(48,34,16,.24);
+}
+.v-track:hover .v-thumb,.veil.is-drag .v-thumb{
+  transform:translate(-50%,-50%) scale(1.22);
+  box-shadow:0 0 0 5px rgba(var(--thumb-rgb),.30),0 0 24px rgba(var(--thumb-rgb),.75),0 4px 14px rgba(0,0,0,.55);
+}
+.veil[data-mode="day"]:not(.is-dusk) .v-track:hover .v-thumb,.veil[data-mode="day"]:not(.is-dusk).is-drag .v-thumb{
+  box-shadow:0 0 0 1px rgba(140,98,46,.48),0 0 0 6px rgba(var(--thumb-rgb),.24),0 4px 14px rgba(48,34,16,.28);
+}
+
+.v-labels{position:relative;height:22px;margin-top:2px}
+.v-labels button{
+  position:absolute;left:calc(var(--i) * 100%);top:0;transform:translateX(-50%);
+  padding:2px 6px;border:0;border-radius:6px;background:transparent;
+  font-size:12px;line-height:1.3;color:rgba(246,238,228,.58);white-space:nowrap;cursor:pointer;
+  text-shadow:0 1px 6px rgba(0,0,0,.45);
+  transition:color .2s;
+}
+.v-labels button:hover{color:rgba(246,238,228,.92)}
+.v-labels button.on{color:#FFF8EC;font-weight:600}
+.veil[data-mode="day"]:not(.is-dusk) .v-labels button{
+  color:rgba(36,30,24,.58);text-shadow:0 1px 6px rgba(255,250,240,.55);
+}
+.veil[data-mode="day"]:not(.is-dusk) .v-labels button:hover{color:rgba(28,24,20,.92)}
+.veil[data-mode="day"]:not(.is-dusk) .v-labels button.on{color:#181410;font-weight:600}
+.v-labels button:focus-visible{outline:2px solid rgba(var(--thumb-rgb),.75);outline-offset:1px}
+
+.v-done{
+  flex:none;height:34px;padding:0 18px;margin-bottom:18px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.10);
+  color:#FAF3EA;font-size:13px;font-weight:500;cursor:pointer;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  transition:background .15s,border-color .15s,color .2s,transform .15s;
+}
+.v-done:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.36)}
+.v-done:active{transform:scale(.97)}
+.veil[data-mode="day"]:not(.is-dusk) .v-done{
+  border-color:rgba(28,24,20,.20);background:rgba(255,252,246,.52);color:#1C1814;
+}
+.veil[data-mode="day"]:not(.is-dusk) .v-done:hover{background:rgba(255,255,255,.82);border-color:rgba(28,24,20,.34)}
+.v-done:focus-visible{outline:2px solid rgba(var(--thumb-rgb),.8);outline-offset:2px}
+
+/* ---------- tint ---------- */
+@property --tint-angle{syntax:'<angle>';inherits:false;initial-value:100deg}
+.tinted{
+  background-image:linear-gradient(var(--tint-angle,100deg),var(--c1),var(--c2),var(--c3),var(--c4),var(--c5));
+  background-size:100% 100%;background-repeat:no-repeat;
+  -webkit-background-clip:text;background-clip:text;
+  -webkit-text-fill-color:transparent;color:transparent;
+}
+.is-flow .tinted.flow{animation:tintTilt 19s ease-in-out infinite alternate}
+@keyframes tintTilt{from{--tint-angle:94deg}to{--tint-angle:106deg}}
+
+/* ---------- responsive ---------- */
+@media (max-width:1120px){
+  .app{height:680px}
+}
+@media (max-width:1040px){
+  .app{height:660px}
+}
+@media (max-width:920px){
+  .app{height:620px}
+  .side{display:none}
+  .v-bar{bottom:16px;width:calc(100% - 48px);gap:16px}
+}
+@media (max-width:760px){
+  body{padding:14px}
+  .app{height:560px;border-radius:14px;box-shadow:0 24px 60px -50px rgba(22,20,18,.5)}
+  .app-bar{height:36px}
+  .app-body{height:calc(100% - 36px)}
+  .chat-h{display:none}
+  .msgs{padding:16px 16px 132px}
+  .msg{font-size:14px;max-width:86%}
+  .composer{bottom:14px;width:calc(100% - 24px);padding:11px 12px 7px}
+  .v-bar{bottom:14px;width:calc(100% - 32px);gap:12px}
+  .v-track{height:82px}
+  .v-done{height:32px;padding:0 14px;font-size:12px}
+}
+@media (max-width:520px){
+  .app{height:500px}
+  .model{display:none}
+  .composer-row .chip{margin-left:auto}
+  .v-bar{flex-direction:column;align-items:stretch;gap:8px;bottom:12px}
+  .v-track{height:70px}
+  .v-done{width:100%;height:34px;margin-bottom:0}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition-duration:.01ms !important;animation-duration:.01ms !important}
+}
+
+</style>
+</head>
+<body data-theme="light">
+<main class="stage-block" id="stage">
+  <div class="stage-head">
+    <button class="motion-toggle" id="motionToggle" type="button" aria-pressed="true">
+      <span class="led"></span><span>动效</span>
+    </button>
+    <div class="seg" role="group" aria-label="外观">
+      <button type="button" data-theme="light" aria-pressed="true">日间</button>
+      <button type="button" data-theme="dark" aria-pressed="false">夜间</button>
+    </div>
+  </div>
+
+  <div class="app" id="app" data-theme="light">
+    <div class="app-bar">
+      <span class="tl" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="app-title"><b>flashCat</b> · 对话</span>
+    </div>
+    <div class="app-body" id="appBody">
+      <div class="app-content" id="appContent">
+        <aside class="side">
+          <div class="snew">＋ 新对话</div>
+          <div class="sh">最近</div>
+          <div class="nav-row on">同步逻辑改造</div>
+          <div class="nav-row">插件目录</div>
+          <div class="nav-row">用量统计</div>
+          <div class="sfoot">设置</div>
+        </aside>
+        <main class="chat">
+          <div class="chat-h"><b>同步逻辑改造</b><span>Sonnet 4.5</span></div>
+          <div class="msgs">
+            <div class="msgs-in">
+              <div class="msg">先别动结构，只把 await 补齐。</div>
+              <div class="msg ai">补上了 await；写盘失败时还不会回滚，取消路径也还空着。</div>
+            </div>
+          </div>
+          <div class="composer">
+            <p class="input-text flow" id="inputText">帮我把这段同步逻辑改成 async/await，并补一个取消路径。</p>
+            <div class="composer-row">
+              <span class="plus" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+              <span class="model">Sonnet 4.5 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></span>
+              <button class="chip" id="chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="veil">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.4c.45 5.7 3.9 9.15 9.6 9.6-5.7.45-9.15 3.9-9.6 9.6-.45-5.7-3.9-9.15-9.6-9.6 5.7-.45 9.15-3.9 9.6-9.6Z" fill="currentColor"/></svg>
+                <span class="chip-label flow" id="chipLabel">极高</span>
+              </button>
+              <span class="send" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <div class="veil" id="veil" role="dialog" aria-modal="true" aria-label="思考等级">
+      <canvas id="veilSky" aria-hidden="true"></canvas>
+      <div class="veil-slider" id="veilSlider" role="slider" tabindex="0"
+           aria-label="思考等级" aria-valuemin="0" aria-valuemax="4" aria-valuenow="4" aria-valuetext="极高，第 5 档，共 5 档"></div>
+      <div class="v-bar" id="vBar">
+        <div class="v-track-wrap">
+          <div class="v-track" id="vTrack">
+            <div class="v-groove">
+              <div class="fill" id="vFill"></div>
+              <div class="v-rail-nodes" id="vRail">
+                <span class="node" style="--i:0"></span><span class="node" style="--i:.25"></span><span class="node" style="--i:.5"></span>
+                <span class="node" style="--i:.75"></span><span class="node" style="--i:1"></span>
+              </div>
+            </div>
+            <span class="v-thumb" id="vThumb" aria-hidden="true"></span>
+          </div>
+          <div class="v-labels" id="vLabels">
+            <button type="button" data-lv="0" style="--i:0">关闭</button>
+            <button type="button" data-lv="1" style="--i:.25">低</button>
+            <button type="button" data-lv="2" style="--i:.5">中</button>
+            <button type="button" data-lv="3" style="--i:.75">高</button>
+            <button type="button" data-lv="4" style="--i:1">极高</button>
+          </div>
+        </div>
+        <button class="v-done" id="vDone" type="button">完成</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+
+<script>
+(() => {
+  'use strict';
+  const MAX = 4;
+  const LEVELS = ['关闭', '低', '中', '高', '极高'];
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const reduceMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const easeOutQuint = t => 1 - Math.pow(1 - t, 5);
+  const easeInCubic = t => t * t * t;
+  const easeInOutCubic = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+  const PALS = {
+    ember: {
+      cn: '琥珀', en: 'EMBER', effect: '余烬上升',
+      note: '琥珀：橙红 → 玫瑰 → 紫罗兰。余烬从底部慢慢升起；最贴 DS.accent，推荐。',
+      neb: { p: [255, 132, 56], s: [255, 200, 150], c: [120, 150, 200], mode: 'ember', hue: '255,132,56', star: '#FFF2DE', starRgb: '255,242,222' },
+      a: {
+        light: { dim: '#6A645B', ink: '#2E2824', A: '#8A3618', B: '#9A3468', C: '#4A3468', D: '#25606A' },
+        dark:  { dim: '#8A8178', ink: '#FFF6E8', A: '#FFB86B', B: '#FF98A8', C: '#C9A6FF', D: '#7FE3E8' }
+      }
+    },
+    aurora: {
+      cn: '极光', en: 'AURORA', effect: '光帘摆动',
+      note: '极光：薄荷 → 湖蓝 → 紫。垂直光帘缓慢摆动、细尘下落；最「新鲜」，但会引入第二个色系。',
+      neb: { p: [64, 220, 178], s: [140, 160, 255], c: [80, 120, 180], mode: 'curtain', hue: '64,220,178', star: '#E8FFF8', starRgb: '255,242,222' },
+      a: {
+        light: { dim: '#5E6A64', ink: '#1C2622', A: '#175E4A', B: '#1F7284', C: '#3A3AA6', D: '#6E2E92' },
+        dark:  { dim: '#7F8F88', ink: '#F2FFF8', A: '#7FE8BA', B: '#6FE0E6', C: '#9E9EFF', D: '#E0A6FF' }
+      }
+    },
+    cold: {
+      cn: '冷焰', en: 'COLD', effect: '霜晶绕核',
+      note: '冷焰：冰蓝 → 靛 → 青。霜晶绕核缓行、星芒锐利；最克制的一版。',
+      neb: { p: [108, 164, 255], s: [190, 150, 255], c: [90, 140, 200], mode: 'frost', hue: '108,164,255', star: '#EAF4FF', starRgb: '255,242,222' },
+      a: {
+        light: { dim: '#5E6672', ink: '#1C2030', A: '#1A4A80', B: '#2A55AE', C: '#4434A8', D: '#1F5C7E' },
+        dark:  { dim: '#8590A0', ink: '#F0F8FF', A: '#8AC8FF', B: '#84A6FF', C: '#A6A6FF', D: '#7FE3E8' }
+      }
+    },
+    tide: {
+      cn: '星潮', en: 'TIDE', effect: '星空涡流',
+      note: '星潮：深青 → 蓝 → 紫。整片星空绕核旋转、粒子向内螺旋；最像「活的星云」。',
+      neb: { p: [76, 200, 190], s: [110, 140, 255], c: [160, 120, 220], mode: 'vortex', hue: '76,200,190', star: '#EEFFFB', starRgb: '255,242,222' },
+      a: {
+        light: { dim: '#5A6A6A', ink: '#16262A', A: '#1F5E5A', B: '#2A4A8A', C: '#4A3A8A', D: '#7A3A6A' },
+        dark:  { dim: '#7F9490', ink: '#F0FFFB', A: '#7FE0D0', B: '#8FB8FF', C: '#C0A6FF', D: '#F0A6D8' }
+      }
+    },
+    meteor: {
+      cn: '星雨', en: 'METEOR', effect: '流星斜切',
+      note: '星雨：蓝 → 靛 → 紫。每几秒一道流星斜切过去；最安静，动效最省。',
+      neb: { p: [120, 170, 255], s: [170, 140, 255], c: [90, 120, 180], mode: 'meteor', hue: '120,170,255', star: '#F0F6FF', starRgb: '255,242,222' },
+      a: {
+        light: { dim: '#5E6472', ink: '#1A2030', A: '#1E4E7A', B: '#3A4AA0', C: '#6A3A8A', D: '#2A6A7A' },
+        dark:  { dim: '#8590A0', ink: '#F2F8FF', A: '#8FC8FF', B: '#A6B0FF', C: '#D8A6FF', D: '#8FE8F0' }
+      }
+    },
+    corona: {
+      cn: '日冕', en: 'CORONA', effect: '日冕外抛',
+      note: '日冕：橙 → 绯 → 金。日冕丝从拇指向外抽出、火星外抛；最暖、最亮。',
+      neb: { p: [255, 150, 60], s: [255, 210, 140], c: [200, 120, 120], mode: 'corona', hue: '255,150,60', star: '#FFF6E8', starRgb: '255,242,222' },
+      a: {
+        light: { dim: '#6A6055', ink: '#241C18', A: '#A03A0E', B: '#B02A4A', C: '#7A3A6A', D: '#8A5A1E' },
+        dark:  { dim: '#8E857A', ink: '#FFF8EE', A: '#FFC27A', B: '#FF9AA0', C: '#D8A0FF', D: '#FFE0A0' }
+      }
+    }
+  };
+
+  const hex = h => {
+    h = h.replace('#', '');
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  };
+  const toHex = a => '#' + a.map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
+  const mix = (a, b, t) => toHex(hex(a).map((v, i) => v + (hex(b)[i] - v) * t));
+
+  function buildRamps(a) {
+    const { dim, ink, A, B, C, D } = a;
+    return [
+      [dim, dim, dim, dim, dim],
+      [ink, mix(ink, A, .34), mix(ink, A, .5), mix(ink, A, .34), ink],
+      [mix(ink, A, .55), A, mix(A, B, .7), A, mix(ink, A, .55)],
+      [mix(ink, A, .6), A, mix(A, B, .55), mix(B, C, .6), mix(ink, C, .3)],
+      [A, mix(A, B, .35), B, C, D]
+    ];
+  }
+  for (const k in PALS) {
+    PALS[k].ramp = { light: buildRamps(PALS[k].a.light), dark: buildRamps(PALS[k].a.dark) };
+  }
+
+
+  const state = {
+    level: MAX, pos: MAX, pal: 'ember', theme: 'light',
+    motion: !reduceMQ.matches, open: false, drag: false, phase: 'closed',
+    pointer: null
+  };
+
+  const $ = id => document.getElementById(id);
+  const app = $('app'), appContent = $('appContent');
+  const chip = $('chip'), chipLabel = $('chipLabel'), inputText = $('inputText');
+  const veil = $('veil'), veilSlider = $('veilSlider');
+  const vTrack = $('vTrack'), vFill = $('vFill'), vThumb = $('vThumb');
+  const vLabels = Array.from($('vLabels').children);
+  const vNodes = Array.from(document.querySelectorAll('#vRail .node'));
+  const vDone = $('vDone'), motionBtn = $('motionToggle');
+
+  function rampAt(pos, theme) {
+    const table = PALS[state.pal].ramp[theme];
+    const i = clamp(Math.floor(pos), 0, MAX);
+    const j = Math.min(MAX, i + 1);
+    const t = pos - i;
+    return table[i].map((c, k) => mix(c, table[j][k], t));
+  }
+  function applyTint(el, colors) {
+    if (!el) return;
+    el.classList.add('tinted');
+    colors.forEach((c, i) => el.style.setProperty('--c' + (i + 1), c));
+  }
+
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const mixRgb = (a, b, t) => [
+    Math.round(lerp(a[0], b[0], t)),
+    Math.round(lerp(a[1], b[1], t)),
+    Math.round(lerp(a[2], b[2], t))
+  ];
+  const rgbStr = (c, a) => a === undefined
+    ? 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')'
+    : 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
+  const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+
+  /* 日间六个时辰大气与山水色板：清晨破晓 → 晨光 → 晴岚 → 日中 → 午后斜阳 → 傍晚日暮 */
+  const DAY_STAGES = [
+    {
+      skyTop: [176, 200, 218], skyMid: [226, 232, 232], skyHor: [245, 218, 196],
+      mFar: [148, 174, 188], mMid: [104, 138, 146], mNear: [58, 84, 88],
+      waterTop: [220, 224, 224], waterBot: [188, 202, 210],
+      sunGlow: [255, 224, 184], cloudHi: [255, 248, 240], cloudLo: [176, 192, 210],
+      rim: [255, 228, 188], mistA: .74, starA: .14
+    },
+    {
+      skyTop: [138, 186, 224], skyMid: [216, 232, 238], skyHor: [250, 234, 210],
+      mFar: [130, 168, 186], mMid: [86, 132, 140], mNear: [48, 82, 80],
+      waterTop: [212, 228, 234], waterBot: [178, 202, 214],
+      sunGlow: [255, 236, 196], cloudHi: [255, 253, 248], cloudLo: [182, 200, 220],
+      rim: [255, 240, 206], mistA: .48, starA: 0
+    },
+    {
+      skyTop: [110, 172, 224], skyMid: [202, 228, 242], skyHor: [250, 240, 220],
+      mFar: [120, 160, 186], mMid: [74, 124, 136], mNear: [42, 76, 74],
+      waterTop: [198, 222, 238], waterBot: [162, 194, 218],
+      sunGlow: [255, 244, 208], cloudHi: [255, 255, 252], cloudLo: [176, 196, 222],
+      rim: [255, 246, 218], mistA: .30, starA: 0
+    },
+    {
+      skyTop: [96, 158, 214], skyMid: [194, 222, 240], skyHor: [248, 236, 212],
+      mFar: [118, 152, 182], mMid: [74, 116, 130], mNear: [42, 70, 70],
+      waterTop: [188, 216, 236], waterBot: [152, 186, 214],
+      sunGlow: [255, 246, 212], cloudHi: [255, 255, 255], cloudLo: [170, 190, 216],
+      rim: [255, 248, 222], mistA: .22, starA: 0
+    },
+    {
+      skyTop: [88, 124, 176], skyMid: [218, 184, 156], skyHor: [248, 182, 118],
+      mFar: [130, 118, 148], mMid: [92, 84, 106], mNear: [52, 46, 60],
+      waterTop: [210, 176, 152], waterBot: [130, 112, 120],
+      sunGlow: [255, 204, 132], cloudHi: [255, 224, 182], cloudLo: [162, 130, 144],
+      rim: [255, 206, 136], mistA: .34, starA: .05
+    },
+    {
+      skyTop: [34, 48, 92], skyMid: [148, 86, 108], skyHor: [238, 126, 74],
+      mFar: [94, 72, 106], mMid: [60, 46, 72], mNear: [28, 22, 38],
+      waterTop: [144, 84, 92], waterBot: [34, 28, 48],
+      sunGlow: [255, 166, 92], cloudHi: [255, 186, 128], cloudLo: [106, 68, 96],
+      rim: [255, 178, 102], mistA: .44, starA: .58
+    }
+  ];
+
+  function sampleDayStage(pos) {
+    const t = clamp(pos / MAX, 0, 1);
+    const scaled = t * (DAY_STAGES.length - 1);
+    const i0 = Math.min(DAY_STAGES.length - 1, Math.floor(scaled));
+    const i1 = Math.min(DAY_STAGES.length - 1, i0 + 1);
+    const f = scaled - i0;
+    const a = DAY_STAGES[i0], b = DAY_STAGES[i1];
+    return {
+      skyTop: mixRgb(a.skyTop, b.skyTop, f),
+      skyMid: mixRgb(a.skyMid, b.skyMid, f),
+      skyHor: mixRgb(a.skyHor, b.skyHor, f),
+      mFar: mixRgb(a.mFar, b.mFar, f),
+      mMid: mixRgb(a.mMid, b.mMid, f),
+      mNear: mixRgb(a.mNear, b.mNear, f),
+      waterTop: mixRgb(a.waterTop, b.waterTop, f),
+      waterBot: mixRgb(a.waterBot, b.waterBot, f),
+      sunGlow: mixRgb(a.sunGlow, b.sunGlow, f),
+      cloudHi: mixRgb(a.cloudHi, b.cloudHi, f),
+      cloudLo: mixRgb(a.cloudLo, b.cloudLo, f),
+      rim: mixRgb(a.rim, b.rim, f),
+      mistA: lerp(a.mistA, b.mistA, f),
+      starA: lerp(a.starA, b.starA, f)
+    };
+  }
+
+  /* ---------- 整窗天空：日间山水晨暮 · 夜间地球至银河 ---------- */
+  class Sky {
+    constructor(cv) {
+      this.cv = cv;
+      this.ctx = cv.getContext('2d');
+      this.w = 0; this.h = 0; this.dpr = 1;
+      this.phase = 'closed'; this.t0 = 0; this.prevNow = 0; this.raf = 0;
+      this.origin = { x: 0, y: 0 };
+      this.onClosed = null;
+
+      this.visPos = state.pos;
+      this.bodyX = 0; this.bodyY = 0; this.bodyInit = false;
+      this.pointerWeight = 0; this.lastPointer = null;
+      this.frozenPos = null;
+      this.meteors = [];
+      this.nextMeteorAt = 0;
+
+      let seed = 20261130;
+      this.rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+
+      this.buildSprites();
+      this.initSceneData();
+
+      new ResizeObserver(() => this.resize()).observe(cv.parentElement);
+      this.resize();
+    }
+
+    makeCanvas(w, h) {
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      return { cv, ctx: cv.getContext('2d') };
+    }
+
+    makePuffSprite(coreRgb, edgeRgb) {
+      const { cv, ctx } = this.makeCanvas(128, 128);
+      const lobes = [
+        [64, 64, 46, .58],
+        [46, 58, 34, .48],
+        [82, 58, 32, .45],
+        [52, 74, 34, .42],
+        [78, 72, 30, .38]
+      ];
+      for (const [x, y, r, a] of lobes) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, rgbStr(coreRgb, a));
+        g.addColorStop(.52, rgbStr(edgeRgb, a * .48));
+        g.addColorStop(1, rgbStr(edgeRgb, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+      }
+      return cv;
+    }
+
+    buildSprites() {
+      /* 1. 五种恒星黑体光谱精灵 */
+      const specs = [
+        [198, 221, 255],
+        [235, 241, 255],
+        [255, 241, 210],
+        [255, 203, 138],
+        [255, 159, 122]
+      ];
+      this.starSprites = specs.map(rgb => {
+        const { cv, ctx } = this.makeCanvas(48, 48);
+        const halo = ctx.createRadialGradient(24, 24, 0, 24, 24, 24);
+        halo.addColorStop(0, rgbStr(rgb, .92));
+        halo.addColorStop(.18, rgbStr(rgb, .44));
+        halo.addColorStop(.48, rgbStr(rgb, .11));
+        halo.addColorStop(1, rgbStr(rgb, 0));
+        ctx.fillStyle = halo;
+        ctx.fillRect(0, 0, 48, 48);
+
+        const core = ctx.createRadialGradient(24, 24, 0, 24, 24, 4.8);
+        core.addColorStop(0, 'rgba(255,255,255,1)');
+        core.addColorStop(.45, rgbStr(rgb, .85));
+        core.addColorStop(1, rgbStr(rgb, 0));
+        ctx.fillStyle = core;
+        ctx.beginPath(); ctx.arc(24, 24, 4.8, 0, 6.2832); ctx.fill();
+        return cv;
+      });
+
+      /* 2. 十字衍射星芒精灵 */
+      {
+        const { cv, ctx } = this.makeCanvas(96, 96);
+        const cx = 48, cy = 48;
+        const drawSpike = (len, width, rot, alpha) => {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(rot);
+          const g = ctx.createRadialGradient(0, 0, 0, 0, 0, len);
+          g.addColorStop(0, 'rgba(255,252,244,' + alpha + ')');
+          g.addColorStop(.28, 'rgba(222,236,255,' + (alpha * .34) + ')');
+          g.addColorStop(1, 'rgba(222,236,255,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(0, -len);
+          ctx.quadraticCurveTo(width, -width, len, 0);
+          ctx.quadraticCurveTo(width, width, 0, len);
+          ctx.quadraticCurveTo(-width, width, -len, 0);
+          ctx.quadraticCurveTo(-width, -width, 0, -len);
+          ctx.fill();
+          ctx.restore();
+        };
+        drawSpike(44, 1.55, 0, .95);
+        drawSpike(12.5, 1.0, Math.PI / 4, .45);
+        const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, 10);
+        cg.addColorStop(0, 'rgba(255,255,255,.9)');
+        cg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath(); ctx.arc(cx, cy, 10, 0, 6.2832); ctx.fill();
+        this.spikeSprite = cv;
+      }
+
+      /* 3. 山水云雾与银河星云精灵 */
+      this.puffs = {
+        white: this.makePuffSprite([255, 255, 255], [255, 250, 242]),
+        warm: this.makePuffSprite([255, 238, 208], [255, 214, 174]),
+        sunset: this.makePuffSprite([255, 174, 120], [228, 106, 98]),
+        duskShadow: this.makePuffSprite([98, 70, 104], [68, 48, 78]),
+        cool: this.makePuffSprite([216, 230, 248], [176, 198, 232]),
+        shadow: this.makePuffSprite([168, 174, 200], [142, 148, 176]),
+        galCool: this.makePuffSprite([138, 182, 250], [96, 140, 218]),
+        galWarm: this.makePuffSprite([255, 212, 168], [222, 152, 128]),
+        galViolet: this.makePuffSprite([192, 148, 238], [140, 104, 198]),
+        dustDark: this.makePuffSprite([6, 6, 14], [10, 9, 20])
+      };
+
+      /* 4. 日间昼月 / 夜间残月 */
+      {
+        const { cv, ctx } = this.makeCanvas(96, 96);
+        ctx.fillStyle = 'rgba(255,253,248,0.95)';
+        ctx.beginPath(); ctx.arc(48, 48, 28, 0, 6.2832); ctx.fill();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(0,0,0,1)';
+        ctx.beginPath(); ctx.arc(36, 42, 25, 0, 6.2832); ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+        this.dayMoonCanvas = cv;
+      }
+    }
+
+    initSceneData() {
+      const r = this.rnd;
+
+      /* --- A. 山水画卷预计算山脊线 --- */
+      const buildRidge = (count, fn) => {
+        const pts = [];
+        for (let i = 0; i <= count; i++) {
+          const x = -.04 + (i / count) * 1.08;
+          pts.push({ x, y: fn(x) });
+        }
+        return pts;
+      };
+      const peak = x => 1 - Math.abs(Math.sin(x));
+      this.ridges = {
+        far: buildRidge(140, x =>
+          .105 + .075 * peak(x * 4.4 + .5) + .045 * peak(x * 9.8 + 1.4) + .022 * Math.sin(x * 18)
+        ),
+        mid: buildRidge(140, x => {
+          const valleyDip = 1 - .42 * Math.exp(-Math.pow((x - .58) / .22, 2));
+          return (.065 + .095 * peak(x * 5.6 + 2.1) + .038 * peak(x * 13.2 + .7)) * valleyDip;
+        }),
+        near: buildRidge(150, x => {
+          const leftMass = Math.exp(-Math.pow((x - .11) / .18, 2)) * (.165 + .055 * peak(x * 14 + 1.2) + .025 * peak(x * 29));
+          const rightMass = Math.exp(-Math.pow((x - .90) / .16, 2)) * (.125 + .042 * peak(x * 16 + .3) + .02 * peak(x * 31));
+          const shore = -.012 + .006 * Math.sin(x * 11);
+          return Math.max(shore, leftMass + rightMass - .01);
+        })
+      };
+
+      /* 近岸松林剪影点 */
+      this.pines = [
+        { x: .06, h: 16 }, { x: .082, h: 22 }, { x: .105, h: 19 }, { x: .132, h: 25 },
+        { x: .156, h: 17 }, { x: .18, h: 14 },
+        { x: .845, h: 15 }, { x: .87, h: 20 }, { x: .895, h: 18 }, { x: .922, h: 14 }
+      ];
+
+      /* 远山飞鸟 */
+      this.birds = Array.from({ length: 5 }, (_, i) => ({
+        x: .26 + i * .032 + r() * .01,
+        y: .38 + Math.abs(i - 2) * .014 + r() * .01,
+        sz: 4.5 + (i === 2 ? 1.5 : r() * 1.2),
+        ph: r() * 6.283
+      }));
+
+      /* 日间云团与卷云 */
+      const cloudDefs = [
+        { x: .16, y: .22, w: .22, h: .09, depth: .45, sp: .0022 },
+        { x: .52, y: .16, w: .26, h: .09, depth: .45, sp: .0018 },
+        { x: .82, y: .24, w: .22, h: .09, depth: .45, sp: .0020 },
+        { x: .30, y: .35, w: .25, h: .10, depth: 1.0, sp: .0034 },
+        { x: .68, y: .32, w: .27, h: .11, depth: 1.0, sp: .0030 }
+      ];
+      this.clouds = cloudDefs.map(c => ({
+        ...c,
+        luffs: Array.from({ length: 5 }, (_, k) => ({
+          dx: (k - 2) * .22 + (r() - .5) * .08,
+          dy: (r() - .5) * .24 - (k === 2 ? .10 : 0),
+          rx: .42 + (k === 2 ? .18 : r() * .16),
+          ry: .52 + (k === 2 ? .18 : r() * .16)
+        }))
+      }));
+      this.cirrus = Array.from({ length: 4 }, (_, i) => ({
+        x: .10 + i * .24, y: .10 + (i % 2) * .06,
+        w: .18 + r() * .10, amp: 8 + r() * 10, ph: r() * 6.283, sp: .0014 + r() * .001
+      }));
+
+      /* 山谷流动薄雾 */
+      this.mists = Array.from({ length: 9 }, (_, i) => ({
+        x: i / 8, yOff: (r() - .5) * .03, w: .26 + r() * .16, h: .07 + r() * .03, sp: .0024 + r() * .0015
+      }));
+
+      /* --- B. 夜间：华灯初上 · 街道夜景数据 --- */
+      this.stars = Array.from({ length: 220 }, () => {
+        const l = 1 + Math.floor(r() * 3);
+        const spRoll = r();
+        const spec = spRoll < .24 ? 0 : spRoll < .56 ? 1 : spRoll < .82 ? 2 : 3;
+        return {
+          dx: r() - .5, dy: r() - .5,
+          r: .25 + Math.pow(r(), 1.8) * .95,
+          l, spec, ph: r() * 6.283, ph2: r() * 6.283,
+          a: .22 + r() * .66
+        };
+      });
+
+      const winPalette = [
+        [255, 210, 138],
+        [255, 240, 204],
+        [255, 178, 114],
+        [170, 214, 255]
+      ];
+      const shopPalette = [
+        [255, 196, 118],
+        [255, 224, 158],
+        [255, 156, 110],
+        [124, 216, 204]
+      ];
+      const signPalette = [
+        [255, 126, 76],
+        [255, 206, 112],
+        [114, 220, 208]
+      ];
+
+      /* 远景天际线剪影 */
+      const skyline = Array.from({ length: 18 }, (_, i) => {
+        const x = .30 + (i / 17) * .40 + (r() - .5) * .018;
+        const w = .022 + r() * .028;
+        const h = .028 + r() * .078;
+        const wins = Array.from({ length: 2 + Math.floor(r() * 4) }, () => ({
+          rx: .2 + r() * .6, ry: .18 + r() * .65,
+          onAt: .04 + r() * .82, c: winPalette[Math.floor(r() * 3)]
+        }));
+        return { x, w, h, wins, beacon: i === 5 || i === 12 };
+      });
+
+      /* 左右透视街区建筑（每侧 7 栋，从远 z=0.16 到近 z=0.95） */
+      const zStops = [.16, .27, .38, .50, .63, .78, .94, 1.08];
+      const bays = [];
+      for (const side of [-1, 1]) {
+        for (let b = 0; b < 7; b++) {
+          const z0 = zStops[b], z1 = zStops[b + 1];
+          const bh = .25 + (b % 3) * .055 + r() * .05;
+          const cols = 2 + (b % 2);
+          const rows = 2 + (b % 2);
+          const windows = [];
+          for (let row = 0; row < rows; row++) {
+            for (let col = 0; col < cols; col++) {
+              if (r() < .12) continue;
+              const u0 = .14 + (col / cols) * .72;
+              const u1 = u0 + .46 / cols;
+              const v0 = .34 + (row / rows) * .52;
+              const v1 = v0 + .28 / rows;
+              /* 少量零星窗户在自动/关闭就亮起，其余随档位陆续亮起 */
+              const onAt = (b === 1 && row === 0 && col === 0) ? .01 : (.08 + r() * .82);
+              const ci = r() < .86 ? Math.floor(r() * 3) : 3;
+              windows.push({ u0, u1, v0, v1, onAt, c: winPalette[ci] });
+            }
+          }
+          const shopColor = shopPalette[(b + (side > 0 ? 1 : 0)) % shopPalette.length];
+          const hasSign = b >= 1 && b <= 5 && ((b + (side > 0 ? 1 : 0)) % 2 === 0);
+          bays.push({
+            side, z0, z1, bh,
+            shade: 11 + (b % 3) * 2,
+            windows,
+            shop: {
+              u0: .12, u1: .86, v0: .02, v1: .23,
+              onAt: .18 + (b / 6) * .58 + r() * .10,
+              c: shopColor
+            },
+            sign: hasSign ? {
+              u: .48, v0: .26, v1: .46,
+              onAt: .30 + (b / 6) * .56,
+              c: signPalette[(b + (side > 0 ? 2 : 0)) % signPalette.length],
+              ph: r() * 6.283
+            } : null
+          });
+        }
+      }
+
+      /* 5 对透视路灯（从远到近依次亮起） */
+      const lampZs = [.20, .35, .52, .70, .88];
+      const lamps = [];
+      for (let i = 0; i < lampZs.length; i++) {
+        for (const side of [-1, 1]) {
+          lamps.push({
+            side, z: lampZs[i],
+            onAt: .10 + (i / (lampZs.length - 1)) * .70 + (side > 0 ? .04 : 0)
+          });
+        }
+      }
+
+      /* 湿润路面反光横纹 */
+      const ripples = Array.from({ length: 42 }, (_, i) => ({
+        z: .18 + (i / 41) * .80,
+        ox: (r() - .5) * .65,
+        w: .10 + r() * .24,
+        ph: r() * 6.283
+      }));
+
+      this.street = {
+        skyline, bays, lamps,
+        wires: [.30, .48, .66, .84],
+        ripples,
+        bokeh: Array.from({ length: 8 }, () => ({
+          x: .28 + r() * .44, y: .42 + r() * .22, r: 8 + r() * 14,
+          c: shopPalette[Math.floor(r() * 3)], onAt: .38 + r() * .50, ph: r() * 6.283
+        }))
+      };
+
+      /* 浮尘 */
+      this.motes = Array.from({ length: 90 }, () => ({
+        x: r(), y: .08 + r() * .74, r: .5 + r() * 1.1,
+        ph: r() * 6.283, sp: .35 + r() * .75, warm: r() < .75
+      }));
+    }
+
+    pad() { return this.w >= 1000 ? 56 : this.w >= 700 ? 36 : 20; }
+
+    arcPoint(tNorm, W, H, day) {
+      if (!day) {
+        return { x: W * .50, y: H * .46 };
+      }
+      const pad = this.pad();
+      const x = pad + (W - 2 * pad) * (.10 + .80 * tNorm);
+      const y = H * (.47 - .29 * Math.sin(tNorm * Math.PI));
+      return { x, y };
+    }
+
+    resize() {
+      const r = this.cv.parentElement.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.w = r.width; this.h = r.height;
+      this.cv.width = Math.round(this.w * this.dpr);
+      this.cv.height = Math.round(this.h * this.dpr);
+      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      if (this.phase === 'idle') this.paint(performance.now(), 1);
+    }
+
+    setPhase(phase) {
+      this.phase = phase;
+      this.t0 = performance.now();
+      this.prevNow = 0;
+      if (phase === 'open') {
+        this.visPos = state.pos;
+        this.bodyInit = false;
+        this.pointerWeight = 0;
+        this.lastPointer = null;
+        this.frozenPos = null;
+      }
+      this.start();
+    }
+
+    start() { if (this.raf) return; this.raf = requestAnimationFrame(() => this.loop()); }
+    stop() { if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; this.prevNow = 0; }
+
+    updatePhysics(now, dt) {
+      if (!this.w || !this.h) return;
+      const day = state.theme === 'light';
+      const targetPos = (this.phase === 'close' && this.frozenPos !== null) ? this.frozenPos : state.pos;
+      if (!state.motion) {
+        this.visPos = targetPos;
+      } else {
+        const alpha = state.drag ? 1 - Math.exp(-28 * dt) : 1 - Math.exp(-22 * dt);
+        this.visPos += (targetPos - this.visPos) * alpha;
+      }
+
+      if (state.pointer) this.lastPointer = state.pointer;
+      if (!state.motion) {
+        this.pointerWeight = state.pointer ? 1 : 0;
+      } else {
+        const wTarget = state.pointer ? 1 : 0;
+        const wAlpha = state.pointer ? (1 - Math.exp(-12 * dt)) : (1 - Math.exp(-6.5 * dt));
+        this.pointerWeight += (wTarget - this.pointerWeight) * wAlpha;
+      }
+
+      const arc = this.arcPoint(clamp(this.visPos / MAX, 0, 1), this.w, this.h, day);
+      let tx = arc.x, ty = arc.y;
+      if (this.lastPointer && this.pointerWeight > .001) {
+        tx = lerp(arc.x, this.lastPointer.x, (day ? .35 : .65) * this.pointerWeight);
+        ty = lerp(arc.y, clamp(this.lastPointer.y, this.h * .14, this.h * .56), (day ? .30 : .55) * this.pointerWeight);
+      }
+      if (!this.bodyInit || !state.motion) {
+        this.bodyX = tx; this.bodyY = ty; this.bodyInit = true;
+      } else {
+        const bAlpha = 1 - Math.exp(-(state.drag ? 20 : 11) * dt);
+        this.bodyX += (tx - this.bodyX) * bAlpha;
+        this.bodyY += (ty - this.bodyY) * bAlpha;
+      }
+    }
+
+    loop() {
+      this.raf = requestAnimationFrame(() => this.loop());
+      const now = performance.now();
+      const dt = this.prevNow ? clamp((now - this.prevNow) / 1000, .001, .05) : .016;
+      this.prevNow = now;
+
+      let k = 1;
+      if (this.phase === 'open') {
+        const p = clamp((now - this.t0) / 640, 0, 1);
+        k = easeOutQuint(p);
+        if (p >= 1) this.phase = 'idle';
+      } else if (this.phase === 'close') {
+        const p = clamp((now - this.t0) / 720, 0, 1);
+        k = 1 - easeInCubic(p);
+        if (p >= 1) {
+          this.phase = 'closed';
+          this.updatePhysics(now, dt);
+          this.paint(now, .02);
+          this.stop();
+          const cb = this.onClosed; this.onClosed = null;
+          if (cb) cb();
+          return;
+        }
+      }
+
+      this.updatePhysics(now, dt);
+      this.paint(now, k);
+    }
+
+    bloom(x, y, r, rgb, a) {
+      if (a <= .001 || r <= 1) return;
+      const ctx = this.ctx;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, rgbStr(rgb, a));
+      g.addColorStop(.44, rgbStr(rgb, a * .42));
+      g.addColorStop(1, rgbStr(rgb, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+    }
+
+    drawRidge(ctx, pts, W, H, waterY, topRgb, botRgb, rimRgb, rimAlpha, sunX) {
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const px = pts[i].x * W;
+        const py = waterY - pts[i].y * H;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.lineTo(W * 1.04, waterY + 6);
+      ctx.lineTo(-W * .04, waterY + 6);
+      ctx.closePath();
+      const g = ctx.createLinearGradient(0, waterY - .26 * H, 0, waterY + 6);
+      g.addColorStop(0, rgbStr(topRgb));
+      g.addColorStop(1, rgbStr(botRgb));
+      ctx.fillStyle = g;
+      ctx.fill();
+
+      if (rimAlpha > .01) {
+        const rg = ctx.createLinearGradient(sunX - W * .45, 0, sunX + W * .45, 0);
+        rg.addColorStop(0, rgbStr(rimRgb, 0));
+        rg.addColorStop(.5, rgbStr(rimRgb, rimAlpha));
+        rg.addColorStop(1, rgbStr(rimRgb, 0));
+        ctx.strokeStyle = rg;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          const px = pts[i].x * W;
+          const py = waterY - pts[i].y * H;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    paintDay(ctx, W, H, now, pos, breath, fx, fy, scale) {
+      const tNorm = clamp(pos / MAX, 0, 1);
+      const st = sampleDayStage(pos);
+      const waterY = H * .685;
+      const duskT = clamp((tNorm - .58) / .42, 0, 1);
+      const dawnT = clamp(1 - tNorm / .28, 0, 1);
+      const noonT = Math.sin(tNorm * Math.PI);
+
+      /* 1. 晨昏天幕渐变 */
+      const skyG = ctx.createLinearGradient(0, 0, 0, waterY + 2);
+      skyG.addColorStop(0, rgbStr(st.skyTop));
+      skyG.addColorStop(.54, rgbStr(st.skyMid));
+      skyG.addColorStop(1, rgbStr(st.skyHor));
+      ctx.fillStyle = skyG;
+      ctx.fillRect(0, 0, W, waterY + 4);
+
+      /* 2. 晨星 / 暮星 与 晓月 / 弯月 */
+      if (st.starA > .01) {
+        ctx.save();
+        for (let i = 0; i < 42; i++) {
+          const s = this.stars[i];
+          const sx = (s.dx + .5) * W;
+          const sy = ((s.dy + .5) * .45) * H;
+          const tw = .65 + .35 * Math.sin(now / 1500 + s.ph);
+          ctx.globalAlpha = st.starA * s.a * tw;
+          ctx.fillStyle = '#FFF8EE';
+          ctx.beginPath(); ctx.arc(sx, sy, s.r * .85, 0, 6.2832); ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      const moonAlpha = Math.max(dawnT * .22, duskT * .42);
+      if (moonAlpha > .01) {
+        const mx = W * (.82 - .64 * tNorm);
+        const my = H * (.16 + .04 * (1 - noonT));
+        ctx.save();
+        ctx.globalAlpha = moonAlpha;
+        ctx.translate(mx, my);
+        ctx.rotate(tNorm > .5 ? .34 : -.34);
+        ctx.drawImage(this.dayMoonCanvas, -20, -20, 40, 40);
+        ctx.restore();
+      }
+
+      /* 3. 高空卷云丝与流云（清晨柔白 → 晴空雪白 → 傍晚火烧云） */
+      ctx.save();
+      for (const c of this.cirrus) {
+        const cx = ((c.x + (now / 1000) * c.sp) % 1.25 - .12) * W;
+        const cy = c.y * H;
+        const cw = c.w * W;
+        const cg = ctx.createLinearGradient(cx, cy, cx + cw, cy);
+        cg.addColorStop(0, rgbStr(st.cloudHi, 0));
+        cg.addColorStop(.5, rgbStr(st.cloudHi, .24 + .16 * duskT));
+        cg.addColorStop(1, rgbStr(st.cloudHi, 0));
+        ctx.strokeStyle = cg;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.bezierCurveTo(
+          cx + cw * .33, cy - c.amp + Math.sin(now / 6500 + c.ph) * 4,
+          cx + cw * .66, cy + c.amp * .6,
+          cx + cw, cy - 3
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      for (const c of this.clouds) {
+        const cx = ((c.x + (now / 1000) * c.sp + (pos - 2.0) * .006 * c.depth) % 1.32 - .16) * W;
+        const cy = c.y * H;
+        const cw = c.w * W;
+        const ch = c.h * H;
+        const lx = fx - cx, ly = fy - cy;
+        const ld = Math.max(1, Math.hypot(lx, ly));
+        const ux = lx / ld, uy = ly / ld;
+        const alphaBase = c.depth < .7 ? .36 : .46;
+
+        for (const l of c.luffs) {
+          const px = cx + l.dx * cw;
+          const py = cy + l.dy * ch;
+          const pw = l.rx * cw;
+          const ph = l.ry * ch * 1.45;
+          ctx.globalAlpha = alphaBase * (.36 + .24 * duskT) * breath;
+          ctx.drawImage(duskT > .45 ? this.puffs.duskShadow : this.puffs.shadow, px - ux * 8 - pw * .5, py - uy * 6 + 5 - ph * .5, pw, ph);
+          ctx.globalAlpha = alphaBase * .70 * breath;
+          ctx.drawImage(duskT > .5 ? this.puffs.sunset : (c.depth < .7 ? this.puffs.cool : this.puffs.white), px - pw * .5, py - ph * .5, pw, ph);
+          ctx.globalAlpha = (.28 + .42 * Math.max(noonT, duskT)) * alphaBase * breath;
+          ctx.drawImage(duskT > .35 ? this.puffs.sunset : this.puffs.warm, px + ux * 9 - pw * .42, py + uy * 7 - ph * .42, pw * .84, ph * .84);
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      /* 4. 曜阳、日晕与体积丁达尔光束（位于中近山峦之后，晨暮穿峰而出） */
+      const coreR = 11 + 6 * Math.max(noonT * .5, duskT);
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      this.bloom(fx, fy, 320 + 180 * duskT, st.sunGlow, (.28 + .26 * Math.max(noonT, duskT)) * breath);
+      this.bloom(fx, fy, 130 + 90 * duskT, st.sunGlow, (.46 + .28 * duskT) * breath);
+
+      const rayStrength = .25 + .55 * Math.max(noonT, duskT);
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * 6.2832 + now * .000016 * (i % 2 ? 1 : -1) + Math.sin(now / 8000 + i) * .04;
+        const spread = .055 + .035 * Math.sin(now / 5200 + i * 1.4);
+        const len = (240 + 280 * Math.max(noonT, duskT));
+        const rg = ctx.createRadialGradient(fx, fy, 10, fx, fy, len);
+        rg.addColorStop(0, rgbStr(st.sunGlow, .18 * rayStrength));
+        rg.addColorStop(.5, rgbStr(st.sunGlow, .06 * rayStrength));
+        rg.addColorStop(1, rgbStr(st.sunGlow, 0));
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx + Math.cos(ang - spread) * len, fy + Math.sin(ang - spread) * len);
+        ctx.lineTo(fx + Math.cos(ang + spread) * len, fy + Math.sin(ang + spread) * len);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      const haloR = (88 + 42 * noonT) * scale;
+      const hg = ctx.createRadialGradient(fx, fy, haloR * .86, fx, fy, haloR * 1.14);
+      hg.addColorStop(0, rgbStr(st.sunGlow, 0));
+      hg.addColorStop(.45, rgbStr(st.sunGlow, .12));
+      hg.addColorStop(.72, 'rgba(196,232,255,' + (.07 * noonT) + ')');
+      hg.addColorStop(1, 'rgba(196,232,255,0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath(); ctx.arc(fx, fy, haloR * 1.14, 0, 6.2832); ctx.fill();
+
+      const sunCore = ctx.createRadialGradient(fx, fy, 0, fx, fy, coreR * 3.1);
+      sunCore.addColorStop(0, 'rgba(255,255,250,1)');
+      sunCore.addColorStop(.28, rgbStr(st.sunGlow, .92));
+      sunCore.addColorStop(.62, rgbStr(st.sunGlow, .34));
+      sunCore.addColorStop(1, rgbStr(st.sunGlow, 0));
+      ctx.fillStyle = sunCore;
+      ctx.beginPath(); ctx.arc(fx, fy, coreR * 3.1, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = '#FFFEFA';
+      ctx.beginPath(); ctx.arc(fx, fy, coreR * .65, 0, 6.2832); ctx.fill();
+
+      /* 5. 远山 → 山谷晨暮薄雾 → 中峰 → 近岸青绿/暮色山峦与松林 */
+      this.drawRidge(ctx, this.ridges.far, W, H, waterY, st.mFar, mixRgb(st.mFar, st.skyHor, .52), st.rim, .14 + .22 * duskT, fx);
+
+      ctx.save();
+      for (const m of this.mists) {
+        const mx = ((m.x + (now / 1000) * m.sp) % 1.3 - .15) * W;
+        const my = waterY - (.055 + m.yOff) * H;
+        const mw = m.w * W, mh = m.h * H * 1.8;
+        ctx.globalAlpha = st.mistA * .52 * breath;
+        ctx.drawImage(duskT > .5 ? this.puffs.warm : this.puffs.white, mx - mw / 2, my - mh / 2, mw, mh);
+      }
+      ctx.restore();
+
+      this.drawRidge(ctx, this.ridges.mid, W, H, waterY, st.mMid, mixRgb(st.mMid, st.skyHor, .26), st.rim, .18 + .32 * duskT, fx);
+
+      ctx.save();
+      for (let i = 0; i < this.mists.length; i += 2) {
+        const m = this.mists[i];
+        const mx = ((1 - m.x + (now / 1000) * m.sp * .8) % 1.3 - .15) * W;
+        const my = waterY - (.015 + m.yOff) * H;
+        const mw = m.w * W * .9, mh = m.h * H * 1.5;
+        ctx.globalAlpha = st.mistA * .40 * breath;
+        ctx.drawImage(duskT > .45 ? this.puffs.warm : this.puffs.white, mx - mw / 2, my - mh / 2, mw, mh);
+      }
+      ctx.restore();
+
+      this.drawRidge(ctx, this.ridges.near, W, H, waterY, st.mNear, mixRgb(st.mNear, st.waterBot, .18), st.rim, .12 + .24 * duskT, fx);
+
+      /* 近岸松树剪影点缀 */
+      ctx.save();
+      ctx.fillStyle = rgbStr(st.mNear);
+      for (const p of this.pines) {
+        const idx = Math.round(((p.x + .04) / 1.08) * (this.ridges.near.length - 1));
+        const pt = this.ridges.near[clamp(idx, 0, this.ridges.near.length - 1)];
+        const px = p.x * W;
+        const py = waterY - pt.y * H + 3;
+        const ph = p.h * scale;
+        ctx.beginPath();
+        ctx.moveTo(px, py - ph);
+        ctx.lineTo(px - ph * .34, py);
+        ctx.lineTo(px + ph * .34, py);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      /* 远山飞鸟 */
+      ctx.save();
+      ctx.strokeStyle = rgbStr(st.mNear, .55);
+      ctx.lineWidth = 1.1;
+      for (const b of this.birds) {
+        const bx = ((b.x + (now / 1000) * .0035) % 1.12 - .06) * W;
+        const by = b.y * H + Math.sin(now / 1400 + b.ph) * 5;
+        const flap = Math.sin(now / 260 + b.ph) * b.sz * .42;
+        ctx.beginPath();
+        ctx.moveTo(bx - b.sz, by + flap);
+        ctx.quadraticCurveTo(bx - b.sz * .4, by - b.sz * .4, bx, by);
+        ctx.quadraticCurveTo(bx + b.sz * .4, by - b.sz * .4, bx + b.sz, by + flap);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      /* 6. 镜湖水天倒影与金色粼粼水波 */
+      const waterG = ctx.createLinearGradient(0, waterY, 0, H);
+      waterG.addColorStop(0, rgbStr(st.waterTop));
+      waterG.addColorStop(1, rgbStr(st.waterBot));
+      ctx.fillStyle = waterG;
+      ctx.fillRect(0, waterY, W, H - waterY);
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, waterY, W, H - waterY); ctx.clip();
+      ctx.save();
+      ctx.translate(0, waterY * 2);
+      ctx.scale(1, -.56);
+      ctx.globalAlpha = .24;
+      this.drawRidge(ctx, this.ridges.far, W, H, waterY, st.mFar, st.mFar, st.rim, 0, fx);
+      this.drawRidge(ctx, this.ridges.mid, W, H, waterY, st.mMid, st.mMid, st.rim, 0, fx);
+      this.drawRidge(ctx, this.ridges.near, W, H, waterY, st.mNear, st.mNear, st.rim, 0, fx);
+      ctx.restore();
+
+      /* 日光水柱倒影与波光 */
+      ctx.globalCompositeOperation = 'screen';
+      const refG = ctx.createRadialGradient(fx, waterY + 20, 6, fx, waterY + (H - waterY) * .45, (H - waterY) * .95);
+      refG.addColorStop(0, rgbStr(st.sunGlow, .42 + .22 * duskT));
+      refG.addColorStop(.45, rgbStr(st.sunGlow, .14 + .12 * duskT));
+      refG.addColorStop(1, rgbStr(st.sunGlow, 0));
+      ctx.fillStyle = refG;
+      ctx.fillRect(0, waterY, W, H - waterY);
+
+      for (let i = 0; i < 48; i++) {
+        const k = i / 47;
+        const ry = waterY + 5 + Math.pow(k, 1.35) * (H - waterY - 12);
+        const halfW = (12 + k * 76) * (.55 + .45 * Math.sin(now / 1100 + i * 1.9));
+        const rx = fx + Math.sin(now / 1800 + i * 2.3) * (6 + k * 24);
+        const ra = (1 - k * .65) * (.18 + .26 * Math.max(noonT * .5, duskT)) * (.6 + .4 * Math.sin(now / 700 + i * 3.1));
+        ctx.strokeStyle = rgbStr(st.sunGlow, ra);
+        ctx.lineWidth = 1 + k * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(rx - halfW, ry);
+        ctx.lineTo(rx + halfW, ry);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      /* 水岸分界薄雾 */
+      const shoreMist = ctx.createLinearGradient(0, waterY - 10, 0, waterY + 14);
+      shoreMist.addColorStop(0, rgbStr(st.skyHor, 0));
+      shoreMist.addColorStop(.5, rgbStr(st.skyHor, .26 + .16 * st.mistA));
+      shoreMist.addColorStop(1, rgbStr(st.skyHor, 0));
+      ctx.fillStyle = shoreMist;
+      ctx.fillRect(0, waterY - 10, W, 24);
+
+      /* 逆光金尘与拖动光点 */
+      const moteCnt = Math.round(52 * scale);
+      for (let i = 0; i < moteCnt; i++) {
+        const m = this.motes[i];
+        const ph = (now / 18000 * m.sp + m.ph / 6.283) % 1;
+        const env = Math.sin(ph * Math.PI);
+        const mx = ((m.x + ph * .03) % 1) * W + Math.sin(now / 3200 + i) * 10;
+        const my = H * .86 - ph * H * .68;
+        const a = env * (.08 + .20 * Math.max(noonT * .6, duskT));
+        ctx.globalAlpha = a;
+        ctx.fillStyle = rgbStr(st.sunGlow);
+        ctx.beginPath(); ctx.arc(mx, my, m.r * .85, 0, 6.2832); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      /* 底部微弱衬底渐变，确保无边框滑块字迹在晨/午/暮水面上都清晰 */
+      const botScrim = ctx.createLinearGradient(0, H * .76, 0, H);
+      botScrim.addColorStop(0, duskT > .35 ? 'rgba(18,14,28,0)' : 'rgba(248,244,236,0)');
+      botScrim.addColorStop(1, duskT > .35 ? ('rgba(18,14,28,' + (.36 + .28 * duskT) + ')') : 'rgba(244,240,232,.28)');
+      ctx.fillStyle = botScrim;
+      ctx.fillRect(0, H * .76, W, H * .24);
+    }
+
+    paintNight(ctx, W, H, now, pos, breath, fx, fy, scale) {
+      const tNorm = clamp(pos / MAX, 0, 1);
+      const pxOff = (fx - W * .50) * .055;
+      const pyOff = (fy - H * .46) * .045;
+      const vpX = W * .50 + pxOff;
+      const vpY = H * .44 + pyOff;
+      const smooth = (a, b, x) => {
+        const t = clamp((x - a) / Math.max(.001, b - a), 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+      const groundY = z => vpY + (H - vpY) * Math.pow(z, 1.25);
+      const roadHalf = z => W * (.042 + .44 * Math.pow(z, 1.25));
+      const sideHalf = z => W * (.056 + .54 * Math.pow(z, 1.25));
+      const roofY = (z, bh) => vpY - H * bh * (.14 + .86 * Math.pow(z, 1.15));
+      const proj = (side, z, bh, v) => ({
+        x: vpX + side * sideHalf(z),
+        y: lerp(groundY(z), roofY(z, bh), v)
+      });
+
+      /* 1. 夜晚蓝调天幕与渐起的城市暖光天晕 */
+      const skyG = ctx.createLinearGradient(0, 0, 0, vpY + 12);
+      skyG.addColorStop(0, rgbStr(mixRgb([5, 8, 18], [9, 12, 26], tNorm)));
+      skyG.addColorStop(.55, rgbStr(mixRgb([10, 15, 32], [20, 22, 42], tNorm)));
+      skyG.addColorStop(1, rgbStr(mixRgb([18, 24, 44], [54, 38, 48], tNorm)));
+      ctx.fillStyle = skyG;
+      ctx.fillRect(0, 0, W, vpY + 16);
+
+      /* 城市地平线暖辉 */
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      this.bloom(vpX, vpY, W * .42, [255, 146, 86], (.06 + .28 * tNorm) * breath);
+      this.bloom(vpX, vpY - H * .04, W * .24, [196, 118, 146], .04 + .12 * tNorm);
+      ctx.restore();
+
+      /* 夜空微星与残月 */
+      ctx.save();
+      for (let i = 0; i < this.stars.length; i++) {
+        const st = this.stars[i];
+        const sx = (st.dx + .5) * W + pxOff * .15;
+        const sy = ((st.dy + .5) * .42) * H + pyOff * .15;
+        const tw = .72 + .28 * Math.sin(now / (1300 + st.l * 240) + st.ph);
+        ctx.globalAlpha = st.a * tw * (.78 - .28 * tNorm);
+        ctx.fillStyle = st.spec === 0 ? '#C6DDFF' : st.spec === 1 ? '#EBF1FF' : '#FFF1D2';
+        ctx.beginPath(); ctx.arc(sx, sy, st.r, 0, 6.2832); ctx.fill();
+      }
+      ctx.globalAlpha = .34 - .08 * tNorm;
+      ctx.translate(W * .34 + pxOff * .2, H * .15 + pyOff * .2);
+      ctx.rotate(-.32);
+      ctx.drawImage(this.dayMoonCanvas, -18, -18, 36, 36);
+      ctx.restore();
+
+      /* 夜空轻云（被街灯余晖从底部微弱映暖） */
+      ctx.save();
+      for (const c of this.clouds) {
+        const cx = ((c.x + (now / 1000) * c.sp * .5) % 1.3 - .15) * W;
+        const cy = c.y * .72 * H;
+        const cw = c.w * W * .9, ch = c.h * H * 1.1;
+        ctx.globalAlpha = .08 + .12 * tNorm;
+        ctx.drawImage(this.puffs.duskShadow, cx - cw / 2, cy - ch / 2, cw, ch);
+        ctx.globalAlpha = .03 + .09 * tNorm;
+        ctx.drawImage(this.puffs.warm, cx - cw * .4, cy - ch * .2, cw * .8, ch * .65);
+      }
+      ctx.restore();
+
+      /* 2. 远处城市天际线剪影 */
+      ctx.save();
+      for (const sk of this.street.skyline) {
+        const sx = (sk.x - .5) * W * 1.1 + vpX;
+        const sw = sk.w * W;
+        const sh = sk.h * H;
+        ctx.fillStyle = '#0B0F1C';
+        ctx.fillRect(sx, vpY - sh, sw, sh + 4);
+        for (const w of sk.wins) {
+          const lit = smooth(w.onAt - .08, w.onAt + .08, tNorm);
+          if (lit <= .02) continue;
+          ctx.fillStyle = rgbStr(w.c, .75 * lit);
+          ctx.fillRect(sx + w.rx * sw, vpY - sh * (1 - w.ry), Math.max(1.5, sw * .12), 1.8);
+        }
+        if (sk.beacon) {
+          const pulse = .35 + .65 * Math.max(0, Math.sin(now / 700 + sk.x * 20));
+          ctx.fillStyle = 'rgba(255,98,84,' + (.55 * pulse) + ')';
+          ctx.beginPath(); ctx.arc(sx + sw * .5, vpY - sh - 2, 1.5, 0, 6.2832); ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      /* 3. 湿润柏油路面与两侧人行道 */
+      {
+        const zNear = 1.08, zFar = 0;
+        const gyN = groundY(zNear), gyF = groundY(zFar);
+        const sN = sideHalf(zNear), sF = sideHalf(zFar);
+        const rN = roadHalf(zNear), rF = roadHalf(zFar);
+
+        /* 人行道基底 */
+        const swG = ctx.createLinearGradient(0, gyF, 0, H);
+        swG.addColorStop(0, '#121524');
+        swG.addColorStop(1, '#191B2A');
+        ctx.fillStyle = swG;
+        ctx.beginPath();
+        ctx.moveTo(vpX - sF, gyF); ctx.lineTo(vpX + sF, gyF);
+        ctx.lineTo(vpX + sN, gyN); ctx.lineTo(vpX - sN, gyN);
+        ctx.closePath();
+        ctx.fill();
+
+        /* 湿润柏油主路 */
+        const rdG = ctx.createLinearGradient(0, gyF, 0, H);
+        rdG.addColorStop(0, '#090C16');
+        rdG.addColorStop(.5, '#0D101B');
+        rdG.addColorStop(1, '#141724');
+        ctx.fillStyle = rdG;
+        ctx.beginPath();
+        ctx.moveTo(vpX - rF, gyF); ctx.lineTo(vpX + rF, gyF);
+        ctx.lineTo(vpX + rN, gyN); ctx.lineTo(vpX - rN, gyN);
+        ctx.closePath();
+        ctx.fill();
+
+        /* 路缘石高光线与虚线中线 */
+        ctx.strokeStyle = 'rgba(138,162,210,' + (.12 + .18 * tNorm) + ')';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(vpX - rF, gyF); ctx.lineTo(vpX - rN, gyN);
+        ctx.moveTo(vpX + rF, gyF); ctx.lineTo(vpX + rN, gyN);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(218,214,200,' + (.09 + .10 * tNorm) + ')';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([12, 18]);
+        ctx.beginPath(); ctx.moveTo(vpX, gyF + 6); ctx.lineTo(vpX, gyN); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      /* 4. 两侧透视街区建筑、亮灯窗户、底层橱窗与招牌灯笼 */
+      const activeReflections = [];
+      for (const bay of this.street.bays) {
+        const p00 = proj(bay.side, bay.z0, bay.bh, 0);
+        const p10 = proj(bay.side, bay.z1, bay.bh, 0);
+        const p11 = proj(bay.side, bay.z1, bay.bh, 1);
+        const p01 = proj(bay.side, bay.z0, bay.bh, 1);
+
+        /* 建筑外立面 */
+        const fg = ctx.createLinearGradient(p00.x, p11.y, p10.x, p10.y);
+        const cTop = bay.shade + Math.round(tNorm * 5);
+        fg.addColorStop(0, 'rgb(' + cTop + ',' + (cTop + 2) + ',' + (cTop + 12) + ')');
+        fg.addColorStop(1, 'rgb(' + (cTop + 5) + ',' + (cTop + 6) + ',' + (cTop + 16) + ')');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.moveTo(p00.x, p00.y); ctx.lineTo(p10.x, p10.y);
+        ctx.lineTo(p11.x, p11.y); ctx.lineTo(p01.x, p01.y);
+        ctx.closePath();
+        ctx.fill();
+
+        /* 建筑边缘与屋檐轮廓微光 */
+        ctx.strokeStyle = 'rgba(130,154,210,' + (.08 + .14 * tNorm) + ')';
+        ctx.lineWidth = .9;
+        ctx.beginPath();
+        ctx.moveTo(p00.x, p00.y); ctx.lineTo(p01.x, p01.y); ctx.lineTo(p11.x, p11.y);
+        ctx.stroke();
+
+        /* 楼上住宅/写字楼窗户 */
+        for (const w of bay.windows) {
+          const zA = lerp(bay.z0, bay.z1, w.u0);
+          const zB = lerp(bay.z0, bay.z1, w.u1);
+          const q0 = proj(bay.side, zA, bay.bh, w.v0);
+          const q1 = proj(bay.side, zB, bay.bh, w.v0);
+          const q2 = proj(bay.side, zB, bay.bh, w.v1);
+          const q3 = proj(bay.side, zA, bay.bh, w.v1);
+          const lit = smooth(w.onAt - .07, w.onAt + .08, tNorm);
+
+          ctx.fillStyle = lit > .02 ? rgbStr(mixRgb([18, 22, 36], w.c, lit), .55 + .45 * lit) : 'rgba(16,20,34,.82)';
+          ctx.beginPath();
+          ctx.moveTo(q0.x, q0.y); ctx.lineTo(q1.x, q1.y);
+          ctx.lineTo(q2.x, q2.y); ctx.lineTo(q3.x, q3.y);
+          ctx.closePath();
+          ctx.fill();
+
+          if (lit > .15) {
+            const wx = (q0.x + q2.x) * .5;
+            const wy = (q0.y + q2.y) * .5;
+            const wr = Math.max(8, Math.abs(q1.x - q0.x) * 2.2);
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            this.bloom(wx, wy, wr, w.c, .22 * lit);
+            ctx.restore();
+          }
+        }
+
+        /* 底层商铺橱窗 */
+        const sh = bay.shop;
+        const shLit = smooth(sh.onAt - .08, sh.onAt + .09, tNorm);
+        {
+          const zA = lerp(bay.z0, bay.z1, sh.u0);
+          const zB = lerp(bay.z0, bay.z1, sh.u1);
+          const q0 = proj(bay.side, zA, bay.bh, sh.v0);
+          const q1 = proj(bay.side, zB, bay.bh, sh.v0);
+          const q2 = proj(bay.side, zB, bay.bh, sh.v1);
+          const q3 = proj(bay.side, zA, bay.bh, sh.v1);
+          ctx.fillStyle = shLit > .02 ? rgbStr(mixRgb([16, 20, 32], sh.c, shLit), .6 + .38 * shLit) : 'rgba(14,17,28,.85)';
+          ctx.beginPath();
+          ctx.moveTo(q0.x, q0.y); ctx.lineTo(q1.x, q1.y);
+          ctx.lineTo(q2.x, q2.y); ctx.lineTo(q3.x, q3.y);
+          ctx.closePath();
+          ctx.fill();
+
+          /* 店招雨棚压边 */
+          ctx.strokeStyle = 'rgba(8,10,18,.9)';
+          ctx.lineWidth = Math.max(1.5, 3 * lerp(bay.z0, bay.z1, .5));
+          ctx.beginPath(); ctx.moveTo(q3.x, q3.y); ctx.lineTo(q2.x, q2.y); ctx.stroke();
+
+          if (shLit > .06) {
+            const zMid = lerp(bay.z0, bay.z1, .5);
+            const cx = (q0.x + q1.x) * .5;
+            const cy = (q0.y + q2.y) * .5;
+            const spillR = Math.max(18, Math.abs(q1.x - q0.x) * 1.4);
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            this.bloom(cx, cy, spillR, sh.c, .32 * shLit);
+            /* 光晕洒在人行道上 */
+            this.bloom(cx - bay.side * spillR * .28, q0.y + 4, spillR * .85, sh.c, .20 * shLit);
+            ctx.restore();
+            activeReflections.push({
+              x: vpX + bay.side * roadHalf(zMid) * 1.02,
+              y: groundY(zMid),
+              z: zMid,
+              c: sh.c,
+              a: shLit * .42
+            });
+          }
+        }
+
+        /* 悬挑灯箱 / 暖灯笼 */
+        if (bay.sign) {
+          const sg = bay.sign;
+          const sgLit = smooth(sg.onAt - .07, sg.onAt + .08, tNorm);
+          const sz = lerp(bay.z0, bay.z1, sg.u);
+          const ptB = proj(bay.side, sz, bay.bh, sg.v0);
+          const ptT = proj(bay.side, sz, bay.bh, sg.v1);
+          const sway = state.motion ? Math.sin(now / 1800 + sg.ph) * 2.2 * sz : 0;
+          const sx = ptB.x - bay.side * (10 + 16 * sz) + sway;
+          const boxW = Math.max(2.2, 6.5 * sz);
+          const boxH = Math.max(5, Math.abs(ptB.y - ptT.y) * .72);
+          const sy = (ptB.y + ptT.y) * .5;
+
+          ctx.strokeStyle = 'rgba(26,30,44,.9)';
+          ctx.lineWidth = Math.max(.8, 1.4 * sz);
+          ctx.beginPath(); ctx.moveTo(ptT.x, sy - boxH * .35); ctx.lineTo(sx, sy - boxH * .35); ctx.stroke();
+
+          ctx.fillStyle = sgLit > .04 ? rgbStr(mixRgb([36, 38, 52], sg.c, sgLit)) : '#191D2A';
+          ctx.fillRect(sx - boxW / 2, sy - boxH / 2, boxW, boxH);
+          if (sgLit > .06) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            this.bloom(sx, sy, 18 + 26 * sz, sg.c, .42 * sgLit);
+            ctx.restore();
+            activeReflections.push({
+              x: sx, y: groundY(sz), z: sz, c: sg.c, a: sgLit * .34
+            });
+          }
+        }
+      }
+
+      /* 5. 横跨街道的架空电线（微微承接街灯反光） */
+      ctx.save();
+      for (const wz of this.street.wires) {
+        const pL = proj(-1, wz, .32, .88);
+        const pR = proj(1, wz, .32, .88);
+        const sag = 10 + 26 * wz;
+        ctx.strokeStyle = 'rgba(130,148,188,' + (.09 + .16 * tNorm) + ')';
+        ctx.lineWidth = .7 + wz * .5;
+        ctx.beginPath();
+        ctx.moveTo(pL.x, pL.y);
+        ctx.quadraticCurveTo((pL.x + pR.x) * .5, (pL.y + pR.y) * .5 + sag, pR.x, pR.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      /* 6. 湿润路面的镜面灯光倒影（置于路面之上、灯柱之前） */
+      {
+        const zNear = 1.08, zFar = 0;
+        const gyN = groundY(zNear), gyF = groundY(zFar);
+        const sN = sideHalf(zNear), sF = sideHalf(zFar);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(vpX - sF, gyF); ctx.lineTo(vpX + sF, gyF);
+        ctx.lineTo(vpX + sN, gyN); ctx.lineTo(vpX - sN, gyN);
+        ctx.closePath();
+        ctx.clip();
+
+        ctx.globalCompositeOperation = 'screen';
+        for (const ref of activeReflections) {
+          const len = (28 + 100 * ref.z) * (.7 + .3 * tNorm);
+          const w = 10 + 24 * ref.z;
+          ctx.save();
+          ctx.translate(ref.x, ref.y + len * .42);
+          ctx.scale(1, (len * .62) / (w * .75));
+          this.bloom(0, 0, w * .75, ref.c, ref.a * .82);
+          ctx.restore();
+        }
+
+        /* 路灯湿路柔光柱 */
+        for (const lamp of this.street.lamps) {
+          const lit = smooth(lamp.onAt - .09, lamp.onAt + .08, tNorm);
+          if (lit <= .04) continue;
+          const baseX = vpX + lamp.side * roadHalf(lamp.z);
+          const baseY = groundY(lamp.z);
+          const headX = baseX - lamp.side * (8 + 26 * lamp.z);
+          const refLen = 40 + 145 * lamp.z;
+          const refW = 12 + 32 * lamp.z;
+          ctx.save();
+          ctx.translate(headX, baseY + refLen * .44);
+          ctx.scale(1, (refLen * .62) / (refW * .75));
+          this.bloom(0, 0, refW * .75, [255, 206, 134], .50 * lit);
+          ctx.restore();
+        }
+
+        /* 水波高光细横纹切分倒影 */
+        for (const rp of this.street.ripples) {
+          const ry = groundY(rp.z);
+          const rw = roadHalf(rp.z) * rp.w * 2;
+          const rx = vpX + rp.ox * roadHalf(rp.z) + Math.sin(now / 1900 + rp.ph) * 4 * rp.z;
+          const ra = (.04 + .18 * tNorm) * (.6 + .4 * Math.sin(now / 950 + rp.ph));
+          ctx.strokeStyle = 'rgba(255,224,174,' + ra + ')';
+          ctx.lineWidth = .7 + rp.z * 1.1;
+          ctx.beginPath(); ctx.moveTo(rx - rw / 2, ry); ctx.lineTo(rx + rw / 2, ry); ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      /* 7. 透视路灯依次亮起与体积光锥 */
+      for (const lamp of this.street.lamps) {
+        const z = lamp.z;
+        const baseX = vpX + lamp.side * roadHalf(z);
+        const baseY = groundY(z);
+        const poleH = H * (.05 + .27 * Math.pow(z, 1.12));
+        const headX = baseX - lamp.side * (8 + 26 * z);
+        const headY = baseY - poleH;
+        const lit = smooth(lamp.onAt - .09, lamp.onAt + .08, tNorm);
+
+        /* 路灯杆与悬臂 */
+        ctx.strokeStyle = '#141824';
+        ctx.lineWidth = Math.max(1.2, 3.2 * z);
+        ctx.beginPath();
+        ctx.moveTo(baseX, baseY);
+        ctx.lineTo(baseX, headY + poleH * .14);
+        ctx.quadraticCurveTo(baseX, headY, headX, headY);
+        ctx.stroke();
+
+        if (lit > .01) {
+          /* 向下柔和体积光锥 */
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          const coneSpan = 26 + 92 * z;
+          const cg = ctx.createLinearGradient(headX, headY, headX, baseY + 12);
+          cg.addColorStop(0, 'rgba(255,232,178,' + (.34 * lit) + ')');
+          cg.addColorStop(.55, 'rgba(255,194,116,' + (.12 * lit) + ')');
+          cg.addColorStop(1, 'rgba(255,174,94,0)');
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.moveTo(headX - 3 * z, headY);
+          ctx.lineTo(headX + 3 * z, headY);
+          ctx.lineTo(headX + coneSpan, baseY + 10);
+          ctx.lineTo(headX - coneSpan, baseY + 10);
+          ctx.closePath();
+          ctx.fill();
+
+          /* 灯泡核心光晕与微芒 */
+          this.bloom(headX, headY, 18 + 52 * z, [255, 206, 134], .48 * lit * breath);
+          ctx.fillStyle = 'rgba(255,250,234,' + (.95 * lit) + ')';
+          ctx.beginPath(); ctx.arc(headX, headY, Math.max(1.5, 3.4 * z), 0, 6.2832); ctx.fill();
+          if (lit > .55 && z > .45) {
+            ctx.globalAlpha = .42 * lit;
+            const sp = (12 + 16 * z) * scale;
+            ctx.drawImage(this.spikeSprite, headX - sp, headY - sp, sp * 2, sp * 2);
+          }
+          ctx.restore();
+        } else {
+          ctx.fillStyle = '#202638';
+          ctx.beginPath(); ctx.arc(headX, headY, Math.max(1.2, 2.6 * z), 0, 6.2832); ctx.fill();
+        }
+      }
+
+      /* 8. 柔焦暖光斑、街灯下浮尘与交互拖尾 */
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const bk of this.street.bokeh) {
+        const vis = smooth(bk.onAt - .10, bk.onAt + .15, tNorm);
+        if (vis <= .01) continue;
+        const tw = .65 + .35 * Math.sin(now / 3200 + bk.ph);
+        this.bloom(bk.x * W + pxOff * .6, bk.y * H + pyOff * .6, bk.r, bk.c, .09 * vis * tw);
+      }
+      const moteCnt = Math.round(42 * scale);
+      for (let i = 0; i < moteCnt; i++) {
+        const m = this.motes[i];
+        const ph = (now / 15000 * m.sp + m.ph / 6.283) % 1;
+        const env = Math.sin(ph * Math.PI);
+        const mx = m.x * W + Math.sin(now / 2800 + i) * 10;
+        const my = H * .88 - ph * H * .56;
+        ctx.globalAlpha = env * (.04 + .18 * tNorm);
+        ctx.fillStyle = '#FFE2B4';
+        ctx.beginPath(); ctx.arc(mx, my, m.r * .85, 0, 6.2832); ctx.fill();
+      }
+      ctx.restore();
+
+      /* 9. 边缘暗角与底部微压暗 */
+      const vg = ctx.createRadialGradient(W / 2, H / 2, H * .34, W / 2, H / 2, W * .75);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(0,0,0,.38)');
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+
+      const botScrim = ctx.createLinearGradient(0, H * .78, 0, H);
+      botScrim.addColorStop(0, 'rgba(6,7,14,0)');
+      botScrim.addColorStop(1, 'rgba(6,7,14,.64)');
+      ctx.fillStyle = botScrim; ctx.fillRect(0, H * .78, W, H * .22);
+    }
+
+    paint(now, k) {
+      const ctx = this.ctx, W = this.w, H = this.h;
+      if (!W || !H) return;
+      const pal = PALS[state.pal], neb = pal.neb;
+      const pos = this.phase === 'closed' ? state.pos : this.visPos;
+      const ox = this.origin.x, oy = this.origin.y;
+      const scale = clamp(W / 1120, .42, 1);
+      const breath = .94 + .06 * Math.sin(now / 7200);
+      const day = state.theme === 'light';
+
+      ctx.clearRect(0, 0, W, H);
+
+      const arc = this.arcPoint(clamp(pos / MAX, 0, 1), W, H, day);
+      let fx = this.bodyInit ? this.bodyX : arc.x;
+      let fy = this.bodyInit ? this.bodyY : arc.y;
+      if (k < .999) {
+        const pull = (1 - k) * .85;
+        fx += (ox - fx) * pull;
+        fy += (oy - fy) * pull;
+      }
+
+      ctx.save();
+      const s = .94 + .06 * k;
+      if (k < .999) {
+        ctx.translate(ox, oy); ctx.scale(s, s); ctx.translate(-ox, -oy);
+      }
+
+      if (day) {
+        this.paintDay(ctx, W, H, now, pos, breath, fx, fy, scale);
+      } else {
+        this.paintNight(ctx, W, H, now, pos, breath, fx, fy, scale);
+      }
+      ctx.restore();
+
+      if (k < .999) {
+        const seed = Math.pow(1 - k, 2);
+        if (seed > .01) {
+          const sg = ctx.createRadialGradient(ox, oy, 0, ox, oy, 34);
+          sg.addColorStop(0, 'rgba(255,250,240,' + (.92 * seed) + ')');
+          sg.addColorStop(.35, 'rgba(' + (day ? '255,214,150' : neb.p.join(',')) + ',' + (.46 * seed) + ')');
+          sg.addColorStop(1, 'rgba(' + (day ? '255,214,150' : neb.p.join(',')) + ',0)');
+          ctx.fillStyle = sg;
+          ctx.beginPath(); ctx.arc(ox, oy, 34, 0, 6.2832); ctx.fill();
+          ctx.fillStyle = 'rgba(255,250,240,' + (.85 * seed) + ')';
+          ctx.beginPath(); ctx.arc(ox, oy, 1.8, 0, 6.2832); ctx.fill();
+        }
+        const maxR = Math.max(
+          Math.hypot(ox, oy), Math.hypot(W - ox, oy),
+          Math.hypot(ox, H - oy), Math.hypot(W - ox, H - oy)
+        );
+        const R = Math.max(12, maxR * 1.02 * k);
+        const g = ctx.createRadialGradient(ox, oy, R * .985, ox, oy, R);
+        g.addColorStop(0, 'rgba(0,0,0,1)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalCompositeOperation = 'destination-in';
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = day ? 'rgba(150,110,64,' + (.16 + .24 * (1 - k)) + ')' : 'rgba(164,212,255,' + (.14 + .22 * (1 - k)) + ')';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(ox, oy, Math.max(1, R - .5), 0, 6.2832); ctx.stroke();
+      }
+    }
+  }
+
+  const sky = new Sky($('veilSky'));
+
+  /* ---------- 界面同步 ---------- */
+  function applyApp() {
+    const colors = rampAt(state.level, state.theme);
+    chipLabel.textContent = LEVELS[state.level];
+    applyTint(inputText, colors);
+    applyTint(chipLabel, colors);
+    document.documentElement.style.setProperty('--hue', PALS[state.pal].neb.hue);
+    document.body.classList.toggle('is-flow', state.motion && state.level >= 3);
+  }
+
+  function applySkyUI() {
+    const lv = Math.round(state.pos);
+    const p = clamp(state.pos, 0, MAX);
+    const pct = (p / MAX * 100) + '%';
+    const colors = rampAt(p, state.theme);
+    const glowRgb = hex(colors[4]).join(',');
+    const isDusk = state.theme === 'light' && (p / MAX) > .62;
+    veil.classList.toggle('is-dusk', isDusk);
+    veil.style.setProperty('--thumb-rgb', glowRgb);
+    vLabels.forEach((el, i) => el.classList.toggle('on', i === lv));
+    vNodes.forEach((el, i) => {
+      el.classList.toggle('on', i <= lv);
+      el.classList.toggle('near', Math.abs(p - i) < .16);
+    });
+    vFill.style.width = pct;
+    vFill.style.background = 'linear-gradient(90deg, ' + colors.join(', ') + ')';
+    vFill.style.boxShadow = '0 0 12px rgba(' + glowRgb + ', ' + (state.theme === 'light' && !isDusk ? '.34' : '.55') + ')';
+    vThumb.style.left = pct;
+    veilSlider.setAttribute('aria-valuenow', String(lv));
+    veilSlider.setAttribute('aria-valuetext', LEVELS[lv] + '，第 ' + (lv + 1) + ' 档，共 ' + (MAX + 1) + ' 档');
+    if (sky.phase === 'idle' && !state.motion) {
+      sky.visPos = state.pos;
+      sky.bodyInit = false;
+      sky.updatePhysics(performance.now(), .016);
+      sky.paint(performance.now(), 1);
+    }
+  }
+
+  /* ---------- 开合 ---------- */
+  function originPoint() {
+    const lr = chipLabel.getBoundingClientRect();
+    const vr = veil.getBoundingClientRect();
+    const base = vr.width ? vr : app.getBoundingClientRect();
+    return { x: lr.left + lr.width / 2 - base.left, y: lr.top + lr.height / 2 - base.top };
+  }
+
+  function openSky() {
+    if (state.open) return;
+    state.open = true;
+    state.pos = state.level;
+    state.pointer = null;
+    state.drag = false;
+    state.phase = 'open';
+    sky.origin = originPoint();
+    applySkyUI();
+    applyApp();
+    chip.classList.remove('attn');
+    chip.setAttribute('aria-expanded', 'true');
+    appContent.inert = true;
+    document.querySelectorAll('.seg button').forEach(b => { b.disabled = true; });
+    app.classList.add('immersed');
+    veil.dataset.mode = state.theme === 'light' ? 'day' : 'night';
+    veil.classList.add('is-on');
+    if (!state.motion) {
+      sky.phase = 'idle';
+      sky.visPos = state.pos;
+      sky.bodyInit = false;
+      sky.updatePhysics(performance.now(), .016);
+      sky.paint(performance.now(), 1);
+      veil.classList.add('is-ui');
+    } else {
+      sky.setPhase('open');
+      setTimeout(() => { if (state.open) veil.classList.add('is-ui'); }, 580);
+    }
+    setTimeout(() => { if (state.open) veilSlider.focus({ preventScroll: true }); }, 300);
+  }
+
+  function closeSky(commit) {
+    if (!state.open || sky.phase === 'close') return;
+    state.open = false;
+    sky.frozenPos = sky.visPos;
+    if (commit) state.level = Math.round(state.pos);
+    else state.pos = state.level;
+    applyApp();
+    veil.classList.remove('is-ui');
+    chip.setAttribute('aria-expanded', 'false');
+    appContent.inert = false;
+    if (!state.motion) {
+      veil.classList.remove('is-on');
+      app.classList.remove('immersed');
+      document.querySelectorAll('.seg button').forEach(b => { b.disabled = false; });
+      if (commit) pulseChip();
+      chip.focus({ preventScroll: true });
+      return;
+    }
+    sky.origin = originPoint();
+    sky.onClosed = () => {
+      sky.frozenPos = null;
+      veil.classList.remove('is-on');
+      app.classList.remove('immersed');
+      document.querySelectorAll('.seg button').forEach(b => { b.disabled = false; });
+      if (commit) pulseChip();
+      chip.focus({ preventScroll: true });
+    };
+    sky.setPhase('close');
+  }
+
+  let glideRaf = 0;
+  function glideTo(target) {
+    target = clamp(target, 0, MAX);
+    if (glideRaf) cancelAnimationFrame(glideRaf);
+    if (!state.motion || reduceMQ.matches) {
+      state.pos = target; applySkyUI(); return;
+    }
+    const from = state.pos, dist = Math.abs(target - from);
+    if (dist < .0005) { state.pos = target; applySkyUI(); return; }
+    const t0 = performance.now();
+    const dur = 260 + 75 * Math.min(4, dist);
+    const symmetric = dist > 1.15;
+    const step = now => {
+      const p = clamp((now - t0) / dur, 0, 1);
+      const eased = symmetric ? easeInOutCubic(p) : (1 - Math.pow(1 - p, 4));
+      state.pos = from + (target - from) * eased;
+      applySkyUI();
+      if (p < 1) glideRaf = requestAnimationFrame(step); else glideRaf = 0;
+    };
+    glideRaf = requestAnimationFrame(step);
+  }
+
+  function pulseChip() {
+    chip.classList.remove('echo');
+    void chip.offsetWidth;
+    chip.classList.add('echo');
+    setTimeout(() => chip.classList.remove('echo'), 820);
+  }
+
+  /* ---------- 拖动 ---------- */
+  function setFromEvent(e) {
+    const vr = veil.getBoundingClientRect();
+    const r = vr.width ? vr : app.getBoundingClientRect();
+    const tr = vTrack.getBoundingClientRect();
+    const t = tr.width > 0
+      ? clamp((e.clientX - tr.left) / tr.width, 0, 1)
+      : clamp((e.clientX - r.left - sky.pad()) / Math.max(1, r.width - 2 * sky.pad()), 0, 1);
+    state.pos = t * MAX;
+    state.pointer = {
+      x: clamp(e.clientX - r.left, 24, r.width - 24),
+      y: clamp(e.clientY - r.top, 80, r.height - 130)
+    };
+    applySkyUI();
+  }
+
+  function bindDragSurface(el) {
+    el.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (sky.phase !== 'idle') return;
+      e.preventDefault();
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      state.drag = true;
+      veil.classList.add('is-drag');
+      setFromEvent(e);
+    });
+    el.addEventListener('pointermove', e => {
+      if (!state.drag) return;
+      setFromEvent(e);
+    });
+    const endDrag = () => {
+      if (!state.drag) return;
+      state.drag = false;
+      state.pointer = null;
+      veil.classList.remove('is-drag');
+      glideTo(Math.round(state.pos));
+    };
+    el.addEventListener('pointerup', endDrag);
+    el.addEventListener('pointercancel', endDrag);
+  }
+  bindDragSurface(veilSlider);
+  bindDragSurface(vTrack);
+
+  vLabels.forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (sky.phase !== 'idle') return;
+      glideTo(Number(btn.dataset.lv));
+    });
+  });
+
+  veil.addEventListener('keydown', e => {
+    const k = e.key;
+    let next = null;
+    if (k === 'ArrowRight' || k === 'ArrowUp') next = Math.round(state.pos) + 1;
+    else if (k === 'ArrowLeft' || k === 'ArrowDown') next = Math.round(state.pos) - 1;
+    else if (k === 'Home' || k === 'PageDown') next = 0;
+    else if (k === 'End' || k === 'PageUp') next = MAX;
+    else if (/^[1-5]$/.test(k)) next = Number(k) - 1;
+    else if (k === 'Enter' && e.target !== vDone) { e.preventDefault(); closeSky(true); return; }
+    else if (k === 'Escape') { e.preventDefault(); closeSky(false); return; }
+    if (next === null) return;
+    e.preventDefault();
+    glideTo(clamp(next, 0, MAX));
+  });
+
+  chip.addEventListener('click', openSky);
+  vDone.addEventListener('click', () => closeSky(true));
+
+  /* ---------- 主题 / 动效 ---------- */
+  document.querySelectorAll('.seg button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.theme = btn.dataset.theme;
+      document.body.dataset.theme = state.theme;
+      app.dataset.theme = state.theme;
+      veil.dataset.mode = state.theme === 'light' ? 'day' : 'night';
+      document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      applyApp();
+      applySkyUI();
+    });
+  });
+
+  motionBtn.setAttribute('aria-pressed', String(state.motion));
+  motionBtn.addEventListener('click', () => {
+    state.motion = !state.motion;
+    motionBtn.setAttribute('aria-pressed', String(state.motion));
+    document.body.classList.toggle('is-flow', state.motion && state.level >= 3);
+    if (state.open && sky.phase === 'idle') {
+      if (state.motion) sky.start();
+      else {
+        sky.stop();
+        sky.visPos = state.pos;
+        sky.bodyInit = false;
+        sky.updatePhysics(performance.now(), .016);
+        sky.paint(performance.now(), 1);
+      }
+    }
+  });
+  reduceMQ.addEventListener('change', e => {
+    state.motion = !e.matches;
+    motionBtn.setAttribute('aria-pressed', String(state.motion));
+    if (!state.motion && sky.phase === 'idle') {
+      sky.stop();
+      sky.visPos = state.pos;
+      sky.bodyInit = false;
+      sky.updatePhysics(performance.now(), .016);
+      sky.paint(performance.now(), 1);
+    }
+  });
+
+  chip.classList.add('attn');
+  applyApp();
+  applySkyUI();
+})();
+</script>
+
+</body>
+</html>

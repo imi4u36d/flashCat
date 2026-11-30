@@ -11,7 +11,8 @@ import SwiftUI
 struct ConversationToolCallRow: View, Equatable {
     let step: ConversationToolStep
     let turnRunning: Bool
-    @Binding var open: Bool
+    let isOpen: Bool
+    let onToggle: () -> Void
 
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,7 +20,7 @@ struct ConversationToolCallRow: View, Equatable {
     nonisolated static func == (lhs: ConversationToolCallRow, rhs: ConversationToolCallRow) -> Bool {
         lhs.step == rhs.step
             && lhs.turnRunning == rhs.turnRunning
-            && lhs.open == rhs.open
+            && lhs.isOpen == rhs.isOpen
     }
 
     private var isSkill: Bool { ConversationToolName.isSkill(step.call.name) }
@@ -39,18 +40,18 @@ struct ConversationToolCallRow: View, Equatable {
         VStack(alignment: .leading, spacing: 0) {
             header
 
-            if open {
+            if isOpen {
                 content
                     .padding(.top, 8)
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : Motion.settle, value: open)
+        .animation(reduceMotion ? nil : Motion.settle, value: isOpen)
     }
 
     private var header: some View {
         Button {
-            withAnimation(reduceMotion ? nil : Motion.settle) { open.toggle() }
+            withAnimation(reduceMotion ? nil : Motion.settle) { onToggle() }
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: toolSymbol(step.call.name))
@@ -90,8 +91,8 @@ struct ConversationToolCallRow: View, Equatable {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(DS.text3)
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .opacity(open || hovering ? 1 : 0)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .opacity(isOpen || hovering ? 1 : 0)
                     .frame(width: 10)
             }
             .frame(height: 22)
@@ -103,7 +104,7 @@ struct ConversationToolCallRow: View, Equatable {
         }
         .help(step.result?.content ?? step.call.arguments)
         .accessibilityLabel("\(toolKind(step.call.name)) \(detail)")
-        .accessibilityValue(open ? L10n.t("已展开") : L10n.t("已收起"))
+        .accessibilityValue(isOpen ? L10n.t("已展开") : L10n.t("已收起"))
     }
 
     @ViewBuilder

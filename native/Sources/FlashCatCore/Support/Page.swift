@@ -7,7 +7,7 @@
 package enum Page: String, CaseIterable, Identifiable {
     case overview = "概览"
     case chat = "对话"
-    case models = "模型库"
+    case models = "模型"
     case engines = "引擎"
     case logs = "日志"
     case settings = "设置"

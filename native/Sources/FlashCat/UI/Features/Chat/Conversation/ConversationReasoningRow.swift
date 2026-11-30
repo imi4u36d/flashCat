@@ -13,7 +13,8 @@ struct ConversationReasoningRow: View, Equatable {
     let isLive: Bool
     let animateStreaming: Bool
     let liveStartedAt: Date?
-    @Binding var open: Bool
+    let isOpen: Bool
+    let onToggle: () -> Void
 
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,11 +24,11 @@ struct ConversationReasoningRow: View, Equatable {
             && lhs.isLive == rhs.isLive
             && lhs.animateStreaming == rhs.animateStreaming
             && lhs.liveStartedAt == rhs.liveStartedAt
-            && lhs.open == rhs.open
+            && lhs.isOpen == rhs.isOpen
     }
 
     private var tail: String? {
-        guard isLive, !open else { return nil }
+        guard isLive, !isOpen else { return nil }
         let lines = step.text.replacingOccurrences(of: "\r\n", with: "\n").split(
             separator: "\n", omittingEmptySubsequences: false)
         for line in lines.reversed() {
@@ -41,18 +42,18 @@ struct ConversationReasoningRow: View, Equatable {
         VStack(alignment: .leading, spacing: 0) {
             trigger
 
-            if open {
+            if isOpen {
                 content
                     .padding(.top, 10)
                     .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : Motion.settle, value: open)
+        .animation(reduceMotion ? nil : Motion.settle, value: isOpen)
     }
 
     private var trigger: some View {
         Button {
-            withAnimation(reduceMotion ? nil : Motion.settle) { open.toggle() }
+            withAnimation(reduceMotion ? nil : Motion.settle) { onToggle() }
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "brain.head.profile")
@@ -76,8 +77,8 @@ struct ConversationReasoningRow: View, Equatable {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(DS.text3)
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .opacity(open || hovering ? 1 : 0)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .opacity(isOpen || hovering ? 1 : 0)
                     .frame(width: 10)
 
                 if tail == nil {
@@ -91,14 +92,14 @@ struct ConversationReasoningRow: View, Equatable {
         .onHover { value in
             withAnimation(reduceMotion ? nil : Motion.quick) { hovering = value }
         }
-        .help(open ? L10n.t("收起思考") : L10n.t("展开思考"))
+        .help(isOpen ? L10n.t("收起思考") : L10n.t("展开思考"))
         .accessibilityLabel(isLive ? L10n.t("正在思考") : L10n.t("思考"))
-        .accessibilityValue(open ? L10n.t("已展开") : L10n.t("已收起"))
+        .accessibilityValue(isOpen ? L10n.t("已展开") : L10n.t("已收起"))
     }
 
     @ViewBuilder
     private var label: some View {
-        if isLive, !open {
+        if isLive, !isOpen {
             ShimmerLabel(text: L10n.t("正在思考"), active: animateStreaming)
         } else {
             HStack(spacing: 6) {

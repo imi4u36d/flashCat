@@ -193,8 +193,8 @@ struct ThemePalette: Equatable {
         let seedColor = ThemeRGBA(hex: seed)
         let lightCard = ThemeRGBA(hex: 0xFFFFFF)
         let lightSidebar = ThemeRGBA(hex: 0xF2F4F8)
-        let darkCard = ThemeRGBA(hex: 0x1A1F30)
-        let darkSidebar = ThemeRGBA(hex: 0x0E1220)
+        let darkCard = ThemeRGBA(hex: 0x272727)
+        let darkSidebar = ThemeRGBA(hex: 0x232323)
 
         // 填充色先保证在自身表面上可见；极端白 / 黑会被轻微压深或提亮。
         let lightFill = fit(seedColor, mode: .fillLight, backgrounds: [lightCard], target: 1.8)

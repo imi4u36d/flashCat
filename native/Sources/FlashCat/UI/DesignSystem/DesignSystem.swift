@@ -13,29 +13,38 @@ import SwiftUI
 enum DS {
     // MARK: Color
 
-    static let windowFill = Color.adaptive(dark: 0x111420, light: 0xF6F8FC)
-    static let sidebarFill = Color.adaptive(dark: 0x0E1220, light: 0xF2F4F8)
+    /// 窗口底的原色值。SwiftUI 侧（`windowFill` / `pageFill`）和 AppKit 侧
+    /// （`BackgroundSurface` 给窗口设的 `backgroundColor`）共用这一对值：
+    /// 标题栏是半透明玻璃，会把紧贴它的那一层透上来，两处只要差一档，
+    /// 同一条顶栏就会随页面/内容在几种灰之间跳。
+    static let windowBaseHex = (dark: UInt32(0x1E1E1E), light: UInt32(0xFFFFFF))
+
+    static let windowFill = Color.adaptive(
+        dark: windowBaseHex.dark, light: windowBaseHex.light)
+    static let sidebarFill = Color.adaptive(dark: 0x232323, light: 0xF2F4F8)
     static let sidebarBorder = Color.adaptive(
         dark: 0xFFFFFF, light: 0x0F172A, darkAlpha: 0.08, lightAlpha: 0.07)
 
-    /// 卡片 / 面板。
-    static let surface = Color.adaptive(dark: 0x1A1F30, light: 0xFFFFFF)
+    /// 卡片 / 面板。夜间是中性石墨：和系统窗口底同一灰阶，靠明度台阶浮起，
+    /// 不再用靛蓝色相区分——否则在中性页面上会显成一块块蓝。
+    static let surface = Color.adaptive(dark: 0x272727, light: 0xFFFFFF)
     /// 悬停 / 抬升一档的卡片。
-    static let raised = Color.adaptive(dark: 0x22283D, light: 0xFCFDFF)
+    static let raised = Color.adaptive(dark: 0x313131, light: 0xFCFDFF)
     /// 卡片内凹槽（输入框底、代码块、规格小格）。
     static let bg = Color.adaptive(
         dark: 0xFFFFFF, light: 0xF4F6FA, darkAlpha: 0.05, lightAlpha: 1)
     /// 主画布 / 表单底。
-    static let canvas = Color.adaptive(dark: 0x0E111B, light: 0xF2F4F8)
-    /// 详情页底色：沿用系统窗口底。原生统一工具栏是半透明的，底色不同
-    /// 会直接把标题栏染成另一档颜色，所以页面与顶部挡底必须共用这一个值。
-    static let pageFill = Color(nsColor: .windowBackgroundColor)
+    static let canvas = Color.adaptive(dark: 0x191919, light: 0xF2F4F8)
+    /// 详情页底色：和窗口底同一个值。原生统一工具栏是半透明玻璃，它会把
+    /// 紧贴标题栏的那一层透上来；页面、标题栏背后与窗口 `backgroundColor`
+    /// 必须共用这一档颜色，否则同一条顶栏会在几种灰之间变来变去。
+    static let pageFill = windowFill
     /// 选中块、侧栏选中行、分段控件滑块。浅色是白色；夜间跟主题强调色走。
     static var selected: Color { ThemeRuntime.palette.selected.color }
     /// 窗口级浮层（弹出卡、菜单栏面板）。
-    static let floating = Color.adaptive(dark: 0x1A1F30, light: 0xFFFFFF)
+    static let floating = Color.adaptive(dark: 0x272727, light: 0xFFFFFF)
     /// 菜单栏面板底色。
-    static let panelFill = Color.adaptive(dark: 0x1A1F30, light: 0xFFFFFF)
+    static let panelFill = Color.adaptive(dark: 0x272727, light: 0xFFFFFF)
     /// 行悬停底。
     static let hover = Color.adaptive(
         dark: 0xFFFFFF, light: 0x0F172A, darkAlpha: 0.06, lightAlpha: 0.04)
@@ -58,10 +67,10 @@ enum DS {
         dark: 0x000000, light: 0x0F172A, darkAlpha: 0.40, lightAlpha: 0.10)
 
     /// 文字四档：正文 / 次要 / 说明 / 占位。
-    static let text = Color.adaptive(dark: 0xF8FAFC, light: 0x0F172A)
-    static let text2 = Color.adaptive(dark: 0xCBD5E1, light: 0x475569)
-    static let text3 = Color.adaptive(dark: 0x94A3B8, light: 0x64748B)
-    static let text4 = Color.adaptive(dark: 0x64748B, light: 0x94A3B8)
+    static let text = Color.adaptive(dark: 0xF2F2F2, light: 0x0F172A)
+    static let text2 = Color.adaptive(dark: 0xC6C6C6, light: 0x475569)
+    static let text3 = Color.adaptive(dark: 0x979797, light: 0x64748B)
+    static let text4 = Color.adaptive(dark: 0x747474, light: 0x94A3B8)
 
     /// 主题强调色家族。全部从 `ThemeRuntime.palette` 取：
     /// `accent` 用于文字 / 图标，`accentFill` 用于实心块，`onAccent` 是橙底前景。
@@ -264,7 +273,9 @@ extension View {
         active: Bool = false
     ) -> some View {
         let shape = DS.rect(radius)
-        let resolvedTint: Color? = tint ?? (active ? DS.accent.opacity(0.08) : nil)
+        // tint 只认调用方显式传的值：nil 就是不染色。选中态用描边表达，
+        // 不能再把 nil 兜底成强调色，否则「已选中但已停止」的卡片会整块变色。
+        let resolvedTint: Color? = tint
         let resolvedStroke: Color = stroke ?? (active ? DS.accent.opacity(0.42) : DS.line)
         return background {
             ZStack {

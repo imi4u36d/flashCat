@@ -40,6 +40,13 @@ struct ConsoleNavigationPanel: View {
     @State private var isGenerating = false
     @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 字号存在 UserDefaults 里：设置页改完，侧栏下一次重新求值就跟着换档。
+    @AppStorage(SidebarTypeScale.storageKey) private var storedTypeScale =
+        SidebarTypeScale.defaultValue.rawValue
+
+    private var typeScale: SidebarTypeScale {
+        SidebarTypeScale(rawValue: storedTypeScale) ?? .standard
+    }
 
     private var shownSections: [ChatThreadSections.Section] {
         if let sections { return sections }
@@ -101,6 +108,7 @@ struct ConsoleNavigationPanel: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             today = .now
         }
+        .environment(\.sidebarTypeScale, typeScale)
     }
 
     // MARK: - Threads
@@ -188,7 +196,6 @@ struct ConsoleNavigationPanel: View {
                 SidebarNavRow(
                     page: page,
                     active: state.section == page,
-                    accessory: navAccessory(for: page, active: state.section == page),
                     action: { state.section = page }
                 )
             }
@@ -199,7 +206,7 @@ struct ConsoleNavigationPanel: View {
     private var pluginTaskHeader: some View {
         HStack(spacing: 2) {
             Text(L10n.t("任务列表"))
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(typeScale.font(12, weight: .medium))
                 .foregroundStyle(DS.text3)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
@@ -213,25 +220,16 @@ struct ConsoleNavigationPanel: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, 16)
-        .frame(height: 28)
+        .frame(height: typeScale.height(30))
     }
 
     private var projectHeader: some View {
         HStack(spacing: 2) {
             Text(L10n.t("项目"))
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(typeScale.font(11.5, weight: .medium))
                 .foregroundStyle(DS.text3)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
-            SidebarHeaderButton(
-                systemName: "arrow.up.arrow.down",
-                help: plugins.sortByName
-                    ? "\(L10n.t("按名称排序")) · \(L10n.t("点按改为最近活动"))"
-                    : "\(L10n.t("按最近活动排序")) · \(L10n.t("点按改为名称"))",
-                tint: plugins.sortByName ? DS.accent : nil
-            ) {
-                plugins.toggleSort()
-            }
             SidebarHeaderButton(
                 systemName: "plus",
                 help: L10n.t("打开工作目录…")
@@ -241,7 +239,7 @@ struct ConsoleNavigationPanel: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, 16)
-        .frame(height: 24)
+        .frame(height: typeScale.height(26))
         .padding(.top, 2)
     }
 
@@ -261,12 +259,12 @@ struct ConsoleNavigationPanel: View {
             }
         } label: {
             Image(systemName: "line.3.horizontal.decrease")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(filter == .all ? DS.text2 : DS.accent)
-                .frame(width: 22, height: 22)
+                .font(.system(size: typeScale.size(13), weight: .regular))
+                .foregroundStyle(filter == .all ? DS.text2 : DS.text)
+                .frame(width: typeScale.height(22), height: typeScale.height(22))
                 .background(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(filter == .all ? Color.clear : DS.accentSoft)
+                        .fill(filter == .all ? Color.clear : Color.primary.opacity(0.07))
                 )
                 .contentShape(Rectangle())
         }
@@ -280,18 +278,17 @@ struct ConsoleNavigationPanel: View {
     private var workspaceHeader: some View {
         HStack(spacing: 2) {
             Text(L10n.t("工作区"))
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(typeScale.font(12, weight: .medium))
                 .foregroundStyle(DS.text3)
                 .accessibilityAddTraits(.isHeader)
             Text(verbatim: "(\(threadCount))")
-                .font(.system(size: 10.5).monospacedDigit())
+                .font(typeScale.numberFont(11))
                 .foregroundStyle(DS.text4)
                 .padding(.leading, 1)
             Spacer(minLength: 4)
             SidebarHeaderButton(
                 systemName: "square.and.pencil",
-                help: "\(L10n.t("新对话"))  ⌘N",
-                tint: DS.accent
+                help: "\(L10n.t("新对话"))  ⌘N"
             ) {
                 newConversation()
             }
@@ -304,18 +301,18 @@ struct ConsoleNavigationPanel: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, 16)
-        .frame(height: 28)
+        .frame(height: typeScale.height(30))
     }
 
     private var searchBar: some View {
         HStack(spacing: 5) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: typeScale.size(12), weight: .regular))
                 .foregroundStyle(DS.text3)
 
             TextField(L10n.t("搜索对话"), text: $query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
+                .font(typeScale.font(13))
                 .focused($searchFocused)
                 .onExitCommand {
                     hideSearch()
@@ -326,9 +323,9 @@ struct ConsoleNavigationPanel: View {
                     query = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
+                        .font(.system(size: typeScale.size(11)))
                         .foregroundStyle(DS.text3)
-                        .frame(width: 16, height: 16)
+                        .frame(width: typeScale.height(16), height: typeScale.height(16))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -336,7 +333,7 @@ struct ConsoleNavigationPanel: View {
             }
 
             Text(verbatim: "esc")
-                .font(.system(size: 9, design: .monospaced))
+                .font(.system(size: typeScale.size(9), design: .monospaced))
                 .foregroundStyle(DS.text3.opacity(0.7))
                 .padding(.horizontal, 3)
                 .padding(.vertical, 2)
@@ -347,14 +344,14 @@ struct ConsoleNavigationPanel: View {
         }
         .padding(.leading, 7)
         .padding(.trailing, 6)
-        .frame(height: 28)
+        .frame(height: typeScale.height(30))
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(Color.primary.opacity(0.055))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(searchFocused ? DS.accent.opacity(0.55) : .clear, lineWidth: 1)
+                .strokeBorder(searchFocused ? Color.primary.opacity(0.22) : .clear, lineWidth: 1)
         )
         .padding(.horizontal, 10)
     }
@@ -366,55 +363,34 @@ struct ConsoleNavigationPanel: View {
         first: Bool
     ) -> some View {
         Text(L10n.t(ChatThreadSections.title(section.group)))
-            .font(.system(size: 10.5, weight: .semibold))
+            .font(typeScale.font(11.5, weight: .medium))
             .tracking(0.2)
             .foregroundStyle(DS.text3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 22)
+            .frame(height: typeScale.height(22))
             .padding(.leading, 10)
             .padding(.top, first ? 2 : 8)
             .accessibilityAddTraits(.isHeader)
     }
 
-    @ViewBuilder
-    private func navAccessory(for page: Page, active: Bool) -> some View {
-        switch page {
-        case .models:
-            if state.installedModelCount > 0 {
-                Text(verbatim: "\(state.installedModelCount)")
-                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                    .foregroundStyle(active ? DS.accent : DS.text3)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .frame(minWidth: 18)
-                    .background(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(active ? DS.accentSoft : Color.primary.opacity(0.06))
-                    )
-            }
-        default:
-            EmptyView()
-        }
-    }
-
     private var emptyState: some View {
         VStack(spacing: 6) {
             Image(systemName: "bubble.left.and.bubble.right")
-                .font(.system(size: 22))
+                .font(.system(size: typeScale.size(22)))
                 .foregroundStyle(DS.text4)
                 .padding(.bottom, 2)
             Text(L10n.t("还没有对话"))
-                .font(.system(size: 12.5, weight: .medium))
+                .font(typeScale.font(13, weight: .medium))
                 .foregroundStyle(DS.text2)
             Text(L10n.t("输入一句话就可以开始。"))
-                .font(.system(size: 11))
+                .font(typeScale.font(11.5))
                 .foregroundStyle(DS.text3)
             Button {
                 newConversation()
             } label: {
                 Text(L10n.t("开始第一段对话") + "  ⌘N")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(DS.accent)
+                    .font(typeScale.font(12, weight: .medium))
+                    .foregroundStyle(DS.text2)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 2)
                     .contentShape(Rectangle())
@@ -429,7 +405,7 @@ struct ConsoleNavigationPanel: View {
     private var noResults: some View {
         VStack(spacing: 6) {
             Text(L10n.t("没有匹配的对话"))
-                .font(.system(size: 12))
+                .font(typeScale.font(13))
                 .foregroundStyle(DS.text2)
             Button {
                 query = ""
@@ -437,8 +413,8 @@ struct ConsoleNavigationPanel: View {
                 searchFocused = true
             } label: {
                 Text(L10n.t("清除搜索"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(DS.accent)
+                    .font(typeScale.font(12, weight: .medium))
+                    .foregroundStyle(DS.text2)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 2)
                     .contentShape(Rectangle())
@@ -533,18 +509,18 @@ struct ConsoleNavigationPanel: View {
 
 // MARK: - Nav row
 
-/// 导航页一行：图标 + 名称 + 行尾读数。选中是页面级语义，
-/// 用 `accentSoft` 底和强调色图标，与会话行的中性选中区分开。
-private struct SidebarNavRow<Accessory: View>: View {
+/// 导航页一行：图标 + 名称。选中是页面级语义，用中性选中底 +
+/// 主文字色表达；侧栏不出现主题色。
+private struct SidebarNavRow: View {
     let page: Page
     let active: Bool
-    let accessory: Accessory
     let action: () -> Void
 
     @State private var hovering = false
+    @Environment(\.sidebarTypeScale) private var typeScale
 
     private var background: Color {
-        if active { return DS.accentSoft }
+        if active { return DS.rowSelected }
         if hovering { return DS.hover }
         return .clear
     }
@@ -553,22 +529,20 @@ private struct SidebarNavRow<Accessory: View>: View {
         Button(action: action) {
             HStack(spacing: 9) {
                 Image(systemName: page.symbol)
-                    .font(.system(size: 14.5, weight: active ? .medium : .regular))
-                    .foregroundStyle(active ? DS.accent : DS.text2)
-                    .frame(width: 20)
+                    .font(.system(size: typeScale.size(15), weight: .regular))
+                    .foregroundStyle(active ? DS.text : DS.text2)
+                    .frame(width: typeScale.height(20))
 
                 Text(L10n.t(page.rawValue))
-                    .font(.system(size: 13.5, weight: active ? .medium : .regular))
-                    .foregroundStyle(active ? DS.text : DS.text2)
+                    .font(typeScale.font(14, weight: active ? .regular : .light))
+                    .foregroundStyle(DS.text)
                     .lineLimit(1)
 
                 Spacer(minLength: 4)
-
-                accessory
             }
             .padding(.leading, 10)
             .padding(.trailing, 8)
-            .frame(height: 32)
+            .frame(height: typeScale.height(34))
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous).fill(background)
@@ -591,11 +565,10 @@ struct SidebarThreadRow: View {
     let thread: ChatThread
     let active: Bool
     let generating: Bool
-    /// 后台生成完成、还没点开：时间让位给一颗强调色圆点。
+    /// 后台生成完成、还没点开：时间让位给一颗中性圆点。
     let unread: Bool
     let timeText: String
     var extraLeading: CGFloat = 0
-    var rowHeight: CGFloat = 30
     var showsPin = false
     var moveTargets: [SidebarMoveTarget] = []
     var onMove: ((String?) -> Void)? = nil
@@ -605,6 +578,7 @@ struct SidebarThreadRow: View {
     let onDelete: () -> Void
 
     @State private var hovering = false
+    @Environment(\.sidebarTypeScale) private var typeScale
 
     private var background: Color {
         if active { return DS.rowSelected }
@@ -618,13 +592,13 @@ struct SidebarThreadRow: View {
                 HStack(spacing: 6) {
                     if showsPin, thread.pinned {
                         Image(systemName: "pin.fill")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(DS.accent)
-                            .frame(width: 10)
+                            .font(.system(size: typeScale.size(9), weight: .medium))
+                            .foregroundStyle(DS.text3)
+                            .frame(width: typeScale.height(10))
                             .accessibilityHidden(true)
                     }
                     Text(thread.title.isEmpty ? L10n.t("新对话") : thread.title)
-                        .font(.system(size: 13, weight: active ? .medium : .regular))
+                        .font(typeScale.font(14, weight: active ? .regular : .light))
                         .foregroundStyle(DS.text)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -635,7 +609,7 @@ struct SidebarThreadRow: View {
                 }
                 .padding(.leading, 10 + extraLeading)
                 .padding(.trailing, 8)
-                .frame(height: rowHeight)
+                .frame(height: typeScale.height(30))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -653,8 +627,8 @@ struct SidebarThreadRow: View {
         .overlay(alignment: .leading) {
             if active {
                 Capsule()
-                    .fill(DS.accent)
-                    .frame(width: 2.5, height: 14)
+                    .fill(DS.text3)
+                    .frame(width: 2.5, height: typeScale.height(14))
                     .padding(.leading, 4)
             }
         }
@@ -665,26 +639,26 @@ struct SidebarThreadRow: View {
         .help(thread.title.isEmpty ? L10n.t("新对话") : thread.title)
     }
 
-    /// 固定 32pt 的时间槽：时间 / 生成中呼吸点和「…」共用同一个落点。
+    /// 固定时间槽：时间 / 生成中呼吸点和「…」共用同一个落点。
     private var meta: some View {
         ZStack(alignment: .trailing) {
             if generating {
-                DSStatusDot(color: DS.accent, live: true, size: 6)
+                DSStatusDot(color: DS.text2, live: true, size: 6)
                     .opacity(hovering ? 0 : 1)
             } else if unread {
-                DSStatusDot(color: DS.accent, live: false, size: 6)
+                DSStatusDot(color: DS.text, live: false, size: 6)
                     .opacity(hovering ? 0 : 1)
                     .help(L10n.t("后台生成已完成"))
             } else {
                 Text(verbatim: timeText)
-                    .font(.system(size: 10.5).monospacedDigit())
+                    .font(typeScale.numberFont(11))
                     .foregroundStyle(DS.text3)
                     .lineLimit(1)
                     .fixedSize()
                     .opacity(hovering ? 0 : 1)
             }
         }
-        .frame(width: 32, height: 20, alignment: .trailing)
+        .frame(width: typeScale.height(34), height: typeScale.height(20), alignment: .trailing)
     }
 
     private var moreMenu: some View {
@@ -692,9 +666,9 @@ struct SidebarThreadRow: View {
             menuItems
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: typeScale.size(11), weight: .medium))
                 .foregroundStyle(DS.text3)
-                .frame(width: 20, height: 20)
+                .frame(width: typeScale.height(20), height: typeScale.height(20))
                 .contentShape(Rectangle())
         }
         .menuStyle(.button)
@@ -738,30 +712,31 @@ private struct SidebarSettingsRow: View {
     let action: () -> Void
 
     @State private var hovering = false
+    @Environment(\.sidebarTypeScale) private var typeScale
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
                 Image(systemName: Page.settings.symbol)
-                    .font(.system(size: 14.5, weight: active ? .medium : .regular))
+                    .font(.system(size: typeScale.size(15), weight: .regular))
                     .foregroundStyle(active ? DS.text : DS.text2)
-                    .frame(width: 20)
+                    .frame(width: typeScale.height(20))
 
                 Text(L10n.t(Page.settings.rawValue))
-                    .font(.system(size: 13, weight: active ? .medium : .regular))
+                    .font(typeScale.font(14, weight: active ? .regular : .light))
                     .foregroundStyle(active ? DS.text : DS.text2)
                     .lineLimit(1)
 
                 Spacer(minLength: 4)
 
                 Text(verbatim: Page.settings.shortcutDisplay)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: typeScale.size(10), design: .monospaced))
                     .foregroundStyle(DS.text3)
                     .opacity(hovering ? 0.85 : 0)
             }
             .padding(.leading, 10)
             .padding(.trailing, 8)
-            .frame(height: 30)
+            .frame(height: typeScale.height(32))
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -783,21 +758,21 @@ private struct SidebarSettingsRow: View {
 private struct SidebarHeaderButton: View {
     let systemName: String
     let help: String
-    var tint: Color?
     let action: () -> Void
 
     @State private var hovering = false
+    @Environment(\.sidebarTypeScale) private var typeScale
 
     private var foreground: Color {
-        tint ?? (hovering ? DS.text : DS.text2)
+        hovering ? DS.text : DS.text2
     }
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.system(size: typeScale.size(13), weight: .regular))
                 .foregroundStyle(foreground)
-                .frame(width: 22, height: 22)
+                .frame(width: typeScale.height(22), height: typeScale.height(22))
                 .background(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(hovering ? Color.primary.opacity(0.07) : .clear)

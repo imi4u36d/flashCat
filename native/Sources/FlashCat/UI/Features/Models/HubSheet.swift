@@ -508,7 +508,7 @@ struct HubSheet: View {
                     .font(DS.Font.sm.weight(.semibold))
                     .foregroundStyle(DS.text)
                 if local {
-                    Text("本机已有这份权重，可直接在模型库使用")
+                    Text("本机已有这份权重，可直接在模型页使用")
                         .font(DS.Font.xs)
                         .foregroundStyle(DS.text3)
                 }

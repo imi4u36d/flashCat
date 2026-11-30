@@ -9,11 +9,12 @@ import FlashCatCore
 final class BackgroundSurface {
     static let shared = BackgroundSurface()
 
-    static let canvasColor = NSColor.adaptive(dark: 0x0F1117, light: 0xF5F6F8)
+    static let canvasColor = NSColor.adaptive(
+        dark: DS.windowBaseHex.dark, light: DS.windowBaseHex.light)
 
     static func canvasColor(for appearance: NSAppearance) -> NSColor {
         let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) != .aqua
-        let hex: UInt32 = isDark ? 0x0F1117 : 0xF5F6F8
+        let hex = isDark ? DS.windowBaseHex.dark : DS.windowBaseHex.light
         return NSColor(
             srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
             green: CGFloat((hex >> 8) & 0xFF) / 255,

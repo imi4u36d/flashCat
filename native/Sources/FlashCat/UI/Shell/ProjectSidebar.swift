@@ -27,15 +27,19 @@ struct ProjectSidebarTree: View {
     @State private var expanded: Set<String> = []
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sidebarTypeScale) private var typeScale
 
-    /// 任务区的动画高度是算出来的，不是量出来的：行高写死，折叠容器只做
-    /// 「高度插值 + 上沿裁切」。数值必须和 `SidebarThreadRow(rowHeight:)`
+    /// 任务区的动画高度是算出来的，不是量出来的：行高随字号档位走，折叠
+    /// 容器只做「高度插值 + 上沿裁切」。数值必须和 `SidebarThreadRow`
     /// 与收起行保持一致。
     private enum Metrics {
         static let previewLimit = 4
-        static let taskRowHeight: CGFloat = 28
-        static let moreRowHeight: CGFloat = 24
     }
+
+    private var taskRowHeight: CGFloat { typeScale.height(30) }
+    private var moreRowHeight: CGFloat { typeScale.height(26) }
+    /// 项目图标 + 行间距：任务标题与项目名落在同一条竖线上。
+    private var taskIndent: CGFloat { typeScale.height(14) + 7 }
 
     /// 折叠项目与「显示更多」共用同一条曲线；减少动态效果时直接给终态。
     private var revealAnimation: Animation? {
@@ -155,7 +159,7 @@ struct ProjectSidebarTree: View {
                     SidebarReveal(
                         isExpanded: showsAll,
                         height: showsAll
-                            ? CGFloat(extra.count) * Metrics.taskRowHeight
+                            ? CGFloat(extra.count) * taskRowHeight
                             : 0
                     ) {
                         VStack(spacing: 0) {
@@ -178,8 +182,8 @@ struct ProjectSidebarTree: View {
         let visible =
             min(taskCount, Metrics.previewLimit)
             + (showsAll ? max(0, taskCount - Metrics.previewLimit) : 0)
-        return CGFloat(visible) * Metrics.taskRowHeight
-            + (showsMore ? Metrics.moreRowHeight : 0)
+        return CGFloat(visible) * taskRowHeight
+            + (showsMore ? moreRowHeight : 0)
     }
 
     @ViewBuilder
@@ -191,8 +195,7 @@ struct ProjectSidebarTree: View {
                 generating: state.generatingThreadID == thread.id,
                 unread: state.unreadThreadIDs.contains(thread.id),
                 timeText: ProjectTimeFormat.text(thread.updatedAt, now: today),
-                extraLeading: 22,
-                rowHeight: Metrics.taskRowHeight,
+                extraLeading: taskIndent,
                 showsPin: true,
                 moveTargets: moveTargets,
                 onMove: { workspaceID in
@@ -222,11 +225,11 @@ struct ProjectSidebarTree: View {
             }
         } label: {
             Text(isExpanded ? L10n.t("收起") : L10n.t("显示更多"))
-                .font(.system(size: 11.5))
+                .font(typeScale.font(12))
                 .foregroundStyle(DS.text3)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 32)
-                .frame(height: Metrics.moreRowHeight)
+                .padding(.leading, 10 + taskIndent)
+                .frame(height: moreRowHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -235,14 +238,14 @@ struct ProjectSidebarTree: View {
     private var noResults: some View {
         VStack(spacing: 6) {
             Text(L10n.t("没有匹配的任务"))
-                .font(.system(size: 12))
+                .font(typeScale.font(13))
                 .foregroundStyle(DS.text2)
             Button(L10n.t("清除搜索与筛选")) {
                 onClearFilters()
             }
             .buttonStyle(.plain)
-            .font(.system(size: 11))
-            .foregroundStyle(DS.accent)
+            .font(typeScale.font(12, weight: .medium))
+            .foregroundStyle(DS.text2)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 34)
@@ -251,14 +254,14 @@ struct ProjectSidebarTree: View {
     private var emptyProjects: some View {
         VStack(spacing: 7) {
             Image(systemName: "folder.badge.plus")
-                .font(.system(size: 22))
+                .font(.system(size: typeScale.size(22)))
                 .foregroundStyle(DS.text4)
                 .padding(.bottom, 2)
             Text(L10n.t("还没有项目"))
-                .font(.system(size: 12.5, weight: .medium))
+                .font(typeScale.font(13, weight: .medium))
                 .foregroundStyle(DS.text2)
             Text(L10n.t("打开一个工作目录，它本身就是项目；也可以直接新建普通对话。"))
-                .font(.system(size: 11))
+                .font(typeScale.font(11.5))
                 .foregroundStyle(DS.text3)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 18)
@@ -266,8 +269,8 @@ struct ProjectSidebarTree: View {
                 onOpenWorkspace()
             }
             .buttonStyle(.plain)
-            .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(DS.accent)
+            .font(typeScale.font(12, weight: .medium))
+            .foregroundStyle(DS.text2)
             .padding(.top, 3)
         }
         .frame(maxWidth: .infinity)
@@ -325,39 +328,37 @@ private struct ProjectSidebarRow: View {
     let onRemove: (() -> Void)?
 
     @State private var hovering = false
+    @Environment(\.sidebarTypeScale) private var typeScale
 
-    private var folderSymbol: String {
-        if project.isGeneral {
-            return active ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right"
-        }
-        return active ? "folder.fill" : "folder"
+    private var projectSymbol: String {
+        project.isGeneral ? "bubble.left.and.bubble.right" : "folder"
     }
 
     var body: some View {
         ZStack(alignment: .trailing) {
             Button(action: onSelect) {
                 HStack(spacing: 7) {
-                    Image(systemName: folderSymbol)
-                        .font(.system(size: 13))
-                        .foregroundStyle(active ? DS.accent : DS.text3)
-                        .frame(width: 14)
+                    Image(systemName: projectSymbol)
+                        .font(.system(size: typeScale.size(14), weight: .regular))
+                        .foregroundStyle(active ? DS.text : DS.text3)
+                        .frame(width: typeScale.height(14))
 
                     Text(project.isGeneral ? L10n.t(project.name) : project.name)
-                        .font(.system(size: 13, weight: active ? .semibold : .medium))
+                        .font(typeScale.font(14, weight: active ? .regular : .light))
                         .foregroundStyle(DS.text)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
                     if project.isPinned {
                         Image(systemName: "pin.fill")
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(DS.accent)
+                            .font(.system(size: typeScale.size(9), weight: .medium))
+                            .foregroundStyle(DS.text3)
                             .accessibilityHidden(true)
                     }
 
                     if project.isGeneral, !project.tasks.isEmpty {
                         Text(verbatim: "\(project.tasks.count)")
-                            .font(.system(size: 10).monospacedDigit())
+                            .font(typeScale.numberFont(10.5))
                             .foregroundStyle(DS.text3)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 2)
@@ -370,8 +371,8 @@ private struct ProjectSidebarRow: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, 10)
-                .padding(.trailing, 50)
-                .frame(height: 28)
+                .padding(.trailing, typeScale.height(50))
+                .frame(height: typeScale.height(30))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -397,7 +398,7 @@ private struct ProjectSidebarRow: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                // 项目只是分组标题：选中靠图标 / 字重表达，不再铺一块白卡，
+                // 项目只是分组标题：选中靠图标颜色 / 字重表达，不再铺一块白卡，
                 // 否则会比真正选中的会话更抢眼。
                 .fill(hovering ? DS.hover : Color.clear)
         )
@@ -433,13 +434,14 @@ private struct ProjectRowActionButton: View {
     let action: () -> Void
 
     @State private var hovering = false
+    @Environment(\.sidebarTypeScale) private var typeScale
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: typeScale.size(11), weight: .medium))
                 .foregroundStyle(hovering ? DS.text : DS.text3)
-                .frame(width: 20, height: 20)
+                .frame(width: typeScale.height(20), height: typeScale.height(20))
                 .background(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(hovering ? Color.primary.opacity(0.07) : Color.clear)
@@ -460,6 +462,7 @@ private struct ProjectRowMoreMenu: View {
     let onRemove: () -> Void
 
     @State private var hovering = false
+    @Environment(\.sidebarTypeScale) private var typeScale
 
     var body: some View {
         Menu {
@@ -471,9 +474,9 @@ private struct ProjectRowMoreMenu: View {
             Button(L10n.t("删除"), role: .destructive) { onRemove() }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: typeScale.size(11), weight: .medium))
                 .foregroundStyle(hovering ? DS.text : DS.text3)
-                .frame(width: 20, height: 20)
+                .frame(width: typeScale.height(20), height: typeScale.height(20))
                 .background(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(hovering ? Color.primary.opacity(0.07) : Color.clear)

@@ -73,6 +73,7 @@ struct ChatComposerField: NSViewRepresentable {
         paragraph.lineSpacing = 3
         textView.defaultParagraphStyle = paragraph
         textView.typingAttributes[.paragraphStyle] = paragraph
+        textView.typingAttributes[.foregroundColor] = NSColor.consoleText
         textView.textContainer?.widthTracksTextView = true
         textView.textContainer?.containerSize = NSSize(
             width: 0,

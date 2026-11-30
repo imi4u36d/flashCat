@@ -226,7 +226,7 @@ struct DownloadCenterSheet: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            Text("半成品目录带 .flashcat-incomplete 标记，不会混进模型库")
+            Text("半成品目录带 .flashcat-incomplete 标记，不会混进模型列表")
                 .font(DS.Font.xs)
                 .foregroundStyle(DS.text3)
             Spacer(minLength: 0)

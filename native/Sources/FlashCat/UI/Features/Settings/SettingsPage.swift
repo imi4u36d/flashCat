@@ -53,6 +53,8 @@ struct SettingsPage: View {
     @AppStorage("chat.temperature") var storedTemperature = 0.7
     @AppStorage("chat.topP") var storedTopP = 0.95
     @AppStorage("chat.maxTokens") var storedMaxTokens = 0
+    @AppStorage(SidebarTypeScale.storageKey) var storedSidebarTypeScale =
+        SidebarTypeScale.defaultValue.rawValue
 
     enum AppUpdateState {
         case idle
@@ -91,6 +93,10 @@ struct SettingsPage: View {
 
     var reasoningEffort: ReasoningEffort {
         ReasoningEffort.stored(storedReasoningEffort)
+    }
+
+    var sidebarTypeScale: SidebarTypeScale {
+        SidebarTypeScale(rawValue: storedSidebarTypeScale) ?? .standard
     }
 
     var body: some View {
@@ -177,7 +183,7 @@ struct SettingsPage: View {
             }
             Button(L10n.t("取消"), role: .cancel) {}
         } message: {
-            Text(L10n.t("将恢复外观、随应用启动、端口及默认对话参数，自定义系统提示也会清空。"))
+            Text(L10n.t("将恢复外观、字体、随应用启动、端口及默认对话参数，自定义系统提示也会清空。"))
         }
     }
 
@@ -312,6 +318,8 @@ struct SettingsPage: View {
                 ThemeColorCard(theme: state.theme)
                 launchCard
                 maintenanceCard
+            case .typography:
+                fontCard(wide: wide)
             case .models:
                 sourceCard(wide: wide)
                 cacheCard

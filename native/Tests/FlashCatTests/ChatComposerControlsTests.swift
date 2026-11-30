@@ -51,7 +51,6 @@ final class ChatComposerControlsTests: XCTestCase {
             let choice = ChatThinkingChoice(effort: effort)
             XCTAssertEqual(choice.effort, effort)
         }
-        XCTAssertNil(ChatThinkingChoice.automatic.effort)
         XCTAssertNil(ChatThinkingChoice.off.effort)
     }
 
@@ -90,5 +89,193 @@ final class ChatComposerControlsTests: XCTestCase {
         XCTAssertFalse(
             ModelPickerScrollMetrics(offset: 0, contentHeight: 300, viewportHeight: 320)
                 .isScrollable)
+    }
+
+    func testThinkingChoiceLevelIndexRoundTrip() {
+        let expected: [ChatThinkingChoice] = [.off, .low, .medium, .high, .xhigh]
+        for (idx, choice) in expected.enumerated() {
+            XCTAssertEqual(choice.levelIndex, idx)
+            XCTAssertEqual(ChatThinkingChoice.from(levelIndex: idx), choice)
+        }
+        XCTAssertEqual(ChatThinkingChoice.from(levelIndex: -3), .off)
+        XCTAssertEqual(ChatThinkingChoice.from(levelIndex: 99), .xhigh)
+        XCTAssertEqual(ChatThinkingChoice.current(mode: .automatic, effort: .medium), .medium)
+    }
+
+    func testThinkingSkyPaletteAndDayStages() {
+        for pos in [0.0, 0.5, 1.0, 2.0, 3.2, 4.0] {
+            for isDark in [false, true] {
+                let stops = ThinkingSkyPalette.rampRGB(at: pos, isDark: isDark)
+                XCTAssertEqual(stops.count, 5)
+                for c in stops {
+                    XCTAssertTrue((0...255).contains(c.r))
+                    XCTAssertTrue((0...255).contains(c.g))
+                    XCTAssertTrue((0...255).contains(c.b))
+                }
+            }
+            let day = ThinkingSkyPalette.sampleDayStage(pos: pos)
+            XCTAssertGreaterThanOrEqual(day.mistA, 0)
+            XCTAssertLessThanOrEqual(day.mistA, 1)
+            XCTAssertGreaterThanOrEqual(day.starA, 0)
+            XCTAssertLessThanOrEqual(day.starA, 1)
+        }
+
+        XCTAssertNil(ThinkingSkyPalette.composerNSColor(for: .off))
+        XCTAssertNotNil(ThinkingSkyPalette.composerNSColor(for: .low))
+        XCTAssertNotNil(ThinkingSkyPalette.composerNSColor(for: .xhigh))
+    }
+
+    @MainActor
+    func testThinkingSkyControllerOpenCancelAndCommit() {
+        let suite = "flashcat.test.thinkingsky.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = AppSettings(defaults: defaults)
+        settings.setThinkingMode(.on)
+        settings.setReasoningEffort(.high)
+
+        let controller = ThinkingSkyController()
+        controller.open(settings: settings, reduceMotion: true)
+        XCTAssertTrue(controller.isVisible)
+        XCTAssertEqual(controller.phase, .idle)
+        XCTAssertEqual(controller.pos, 3, accuracy: 0.001)
+
+        // 取消时恢复原值，不改动 AppSettings
+        controller.glide(to: 0, reduceMotion: true)
+        XCTAssertEqual(controller.selectedChoice, .off)
+        controller.cancel(reduceMotion: true)
+        XCTAssertFalse(controller.isVisible)
+        XCTAssertEqual(settings.thinkingMode, .on)
+        XCTAssertEqual(settings.reasoningEffort, .high)
+        XCTAssertEqual(controller.commitPulseTick, 0)
+
+        // 提交 .off
+        controller.open(settings: settings, reduceMotion: true)
+        controller.glide(to: 0, reduceMotion: true)
+        controller.commit(reduceMotion: true)
+        XCTAssertFalse(controller.isVisible)
+        XCTAssertEqual(settings.thinkingMode, .off)
+        XCTAssertEqual(controller.commitPulseTick, 1)
+
+        // 提交 .xhigh
+        controller.open(settings: settings, reduceMotion: true)
+        controller.glide(to: 4, reduceMotion: true)
+        controller.commit(reduceMotion: true)
+        XCTAssertEqual(settings.thinkingMode, .on)
+        XCTAssertEqual(settings.reasoningEffort, .xhigh)
+        XCTAssertEqual(controller.commitPulseTick, 2)
+
+        // 兼容旧版 .automatic 默认映射到当前 effort（中，索引 2）并写回 .on + 所选等级
+        settings.setThinkingMode(.automatic)
+        settings.setReasoningEffort(.medium)
+        controller.open(settings: settings, reduceMotion: true)
+        XCTAssertEqual(controller.pos, 2, accuracy: 0.001)
+        controller.glide(to: 1, reduceMotion: true)
+        controller.commit(reduceMotion: true)
+        XCTAssertEqual(settings.thinkingMode, .on)
+        XCTAssertEqual(settings.reasoningEffort, .low)
+        XCTAssertEqual(controller.commitPulseTick, 3)
+    }
+
+    @MainActor
+    func testTitlebarImmersionBridgeHidesAndRestoresWindowChrome() {
+        final class TestToolbarDelegate: NSObject, NSToolbarDelegate {
+            let itemID = NSToolbarItem.Identifier("test.custom")
+            func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+                [itemID]
+            }
+            func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+                [itemID]
+            }
+            func toolbar(
+                _ toolbar: NSToolbar,
+                itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+                willBeInsertedIntoToolbar flag: Bool
+            ) -> NSToolbarItem? {
+                let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+                item.view = NSView(frame: NSRect(x: 0, y: 0, width: 60, height: 24))
+                return item
+            }
+        }
+
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let toolbarDelegate = TestToolbarDelegate()
+        let toolbar = NSToolbar(identifier: "test.titlebar.immersion")
+        toolbar.delegate = toolbarDelegate
+        window.toolbar = toolbar
+        window.titlebarAppearsTransparent = true
+        window.layoutIfNeeded()
+
+        let containers = TitlebarImmersionBridge.Coordinator.chromeContainers(in: window)
+        XCTAssertFalse(containers.isEmpty)
+
+        let coordinator = TitlebarImmersionBridge.Coordinator()
+        coordinator.reduceMotion = true
+        coordinator.setImmersed(true, window: window)
+
+        for container in containers {
+            XCTAssertTrue(container.isHidden)
+            XCTAssertEqual(container.alphaValue, 0, accuracy: 0.001)
+        }
+
+        coordinator.setImmersed(false, window: window)
+        for container in containers {
+            XCTAssertFalse(container.isHidden)
+            XCTAssertEqual(container.alphaValue, 1, accuracy: 0.001)
+        }
+        window.close()
+    }
+
+    @MainActor
+    func testThinkingSkyControllerVSyncGlideAndCancelFreeze() {
+        let suite = "flashcat.test.thinkingsky.glide.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = AppSettings(defaults: defaults)
+        settings.setThinkingMode(.off)
+        settings.setReasoningEffort(.medium)
+
+        let controller = ThinkingSkyController()
+        controller.open(settings: settings, reduceMotion: false)
+        controller.markOpeningComplete()
+        XCTAssertEqual(controller.phase, .idle)
+        XCTAssertEqual(controller.pos, 0, accuracy: 0.001)
+
+        // 从 0 滑到 4（持续约 0.56s）：采样中间帧应严格单调递增，并在结束后抵达目标 4
+        let tStart = CACurrentMediaTime()
+        controller.glide(to: 4, reduceMotion: false)
+        XCTAssertEqual(controller.pos, 4, accuracy: 0.001)
+
+        let p0 = controller.displayPos(at: tStart + 0.01, reduceMotion: false)
+        let pMid = controller.displayPos(at: tStart + 0.28, reduceMotion: false)
+        let pLate = controller.displayPos(at: tStart + 0.45, reduceMotion: false)
+        let pEnd = controller.displayPos(at: tStart + 1.0, reduceMotion: false)
+        XCTAssertGreaterThanOrEqual(p0, 0)
+        XCTAssertLessThan(p0, pMid)
+        XCTAssertLessThan(pMid, pLate)
+        XCTAssertLessThan(pLate, pEnd)
+        XCTAssertEqual(pEnd, 4, accuracy: 0.001)
+
+        // 拖动到 3.5 后直接按 Esc 取消：逻辑值回滚到初始 0，但收起动画期间 displayPos 冻结在 3.5 不突跳
+        controller.beginDrag(pos: 3.5, pointer: CGPoint(x: 400, y: 300))
+        XCTAssertEqual(controller.displayPos(at: CACurrentMediaTime(), reduceMotion: false), 3.5, accuracy: 0.001)
+        controller.cancel(reduceMotion: false)
+        XCTAssertEqual(controller.phase, .closing)
+        XCTAssertEqual(controller.pos, 0, accuracy: 0.001)
+        let frozenDisplay = controller.displayPos(at: CACurrentMediaTime(), reduceMotion: false)
+        XCTAssertEqual(frozenDisplay, 3.5, accuracy: 0.001)
+
+        controller.markClosingComplete()
+        XCTAssertEqual(controller.phase, .closed)
+        XCTAssertEqual(settings.thinkingMode, .off)
     }
 }

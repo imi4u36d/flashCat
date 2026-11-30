@@ -11,8 +11,8 @@ import XCTest
 final class ThemePaletteTests: XCTestCase {
     private let lightCard = ThemeRGBA(hex: 0xFFFFFF)
     private let lightSidebar = ThemeRGBA(hex: 0xF2F4F8)
-    private let darkCard = ThemeRGBA(hex: 0x1A1F30)
-    private let darkSidebar = ThemeRGBA(hex: 0x0E1220)
+    private let darkCard = ThemeRGBA(hex: 0x272727)
+    private let darkSidebar = ThemeRGBA(hex: 0x232323)
 
     override func tearDown() {
         ThemeRuntime.palette = .iconOrange

@@ -157,8 +157,11 @@ struct ChatTranscriptView: View {
             // 让出原生工具栏那一条；滚到标题栏下面的正文由 ChatPage 的实底盖住。
             .contentMargins(.top, ChatChrome.topBarHeight, for: .scrollContent)
             .scrollIndicators(.never)
+            // 首次落位只给 `initialOffset`：新会话、切回会话时窗口外的行还没量
+            // 高度，`scrollTo` 会算出内容中段的偏移。`.sizeChanges` 不能要底部
+            // 锚点——展开工作历史 / 工具行是用户主动的，锚点会把整页往上顶，
+            // 看起来像上面的内容在变矮；生长跟随只在生成态自己钉底。
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .onScrollPhaseChange { _, newPhase in
                 userScrolling =
                     newPhase == .interacting || newPhase == .tracking || newPhase == .decelerating

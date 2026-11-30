@@ -525,7 +525,7 @@ extension SettingsPage {
                     .buttonStyle(.ds(.secondary, size: .small))
             }
             DSDivider()
-            SettingsRow(title: "恢复默认", detail: "外观、启动、接口端口与默认对话参数") {
+            SettingsRow(title: "恢复默认", detail: "外观、字体、启动、接口端口与默认对话参数") {
                 Button {
                     confirmingResetDefaults = true
                 } label: {
@@ -543,6 +543,7 @@ extension SettingsPage {
         state.settings.setGatewayPort(9000)
         state.settings.setControlPort(9100)
         state.resetChatParameters()
+        storedSidebarTypeScale = SidebarTypeScale.defaultValue.rawValue
         state.applyGatewaySettings()
         state.applyControlSettings()
         load()

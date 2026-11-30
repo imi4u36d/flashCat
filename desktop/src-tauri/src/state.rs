@@ -90,6 +90,7 @@ pub struct AppState {
     pub downloads: Arc<DownloadManager>,
     pub packs_installer: Arc<crate::packs::PackInstaller>,
     pub plugins: PluginRegistry,
+    pub toolbox: crate::toolbox::ToolboxStore,
     pub workspaces: WorkspaceStore,
     pub upstream: crate::upstream::UpstreamChecker,
     pub started_at: f64,
@@ -105,6 +106,7 @@ impl AppState {
         let chat = ChatStore::load(&paths);
         let downloads = Arc::new(DownloadManager::load(&paths));
         let plugins = PluginRegistry::load(&paths);
+        let toolbox = crate::toolbox::ToolboxStore::load(&paths, plugins.tool_seed_state());
         let workspaces = WorkspaceStore::load(&paths);
         let http = reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(15))
@@ -133,6 +135,7 @@ impl AppState {
             downloads,
             packs_installer: Arc::new(crate::packs::PackInstaller::new()),
             plugins,
+            toolbox,
             workspaces,
             upstream: crate::upstream::UpstreamChecker::new(),
             started_at: now_seconds(),
@@ -243,6 +246,11 @@ impl AppState {
             })
             .collect();
         views
+    }
+
+    pub fn refresh_tool_seeds(&self) {
+        self.toolbox
+            .apply_plugin_state(self.plugins.tool_seed_state());
     }
 
     pub fn recommendations_for(&self, engine: &str) -> Vec<Recommendation> {

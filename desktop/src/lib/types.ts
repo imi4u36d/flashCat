@@ -330,6 +330,42 @@ export interface PluginTool {
   steps?: unknown[];
 }
 
+export interface ToolParameter {
+  name: string;
+  detail: string;
+  type: "string" | "boolean" | "integer" | "object" | string;
+  required: boolean;
+  defaultValue: string | null;
+}
+
+export interface ToolStep {
+  id: string;
+  operation: string;
+  arguments: Record<string, string>;
+  forEach: string | null;
+  output: string | null;
+}
+
+export interface ToolboxTool {
+  id: string;
+  title: string;
+  summary: string;
+  parameters: ToolParameter[];
+  steps: ToolStep[];
+  metaAction: string | null;
+  isBuiltIn: boolean;
+  enabled: boolean;
+  revision: number;
+  updatedAt: number;
+}
+
+export interface ToolboxView {
+  tools: ToolboxTool[];
+  available: boolean;
+  enabled: boolean;
+  path: string;
+}
+
 export interface PluginView {
   id: string;
   name: string;

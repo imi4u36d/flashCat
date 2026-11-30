@@ -502,7 +502,7 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         .capabilities
         .iter()
         .any(|capability| capability == "tool-use");
-    let tools_enabled = workspace.is_some()
+    let tools_allowed = workspace.is_some()
         && tool_capable
         && crate::tools::available(state, request.thread_id);
 
@@ -534,12 +534,20 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
     while rounds < 4 {
         rounds += 1;
         let settings = state.settings.read().value.clone();
+        // Re-read on every round: tool.create / delete can change the table in
+        // the middle of one turn, and the next request must see it.
+        let tool_definitions = if tools_allowed {
+            crate::tools::definitions(state)
+        } else {
+            Vec::new()
+        };
+        let tools_enabled = tools_allowed && !tool_definitions.is_empty();
         let body = build_request(
             &settings,
             request.model,
             &messages,
             &extra,
-            tools_enabled,
+            &tool_definitions,
         )?;
         let response = client
             .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
@@ -804,7 +812,7 @@ fn build_request(
     model: &str,
     messages: &[ChatMessage],
     extra: &[Value],
-    tools_enabled: bool,
+    tools: &[Value],
 ) -> Result<Value, String> {
     let mut rows: Vec<Value> = Vec::new();
     if !settings.system_prompt.trim().is_empty() {
@@ -885,8 +893,8 @@ fn build_request(
     if let Some(effort) = settings.effective_reasoning_effort() {
         body["reasoning_effort"] = json!(effort);
     }
-    if tools_enabled {
-        body["tools"] = json!(crate::tools::definitions());
+    if !tools.is_empty() {
+        body["tools"] = json!(tools);
         body["tool_choice"] = json!("auto");
     }
     Ok(body)
@@ -1043,9 +1051,28 @@ mod tests {
     #[test]
     fn tools_are_only_added_when_enabled() {
         let settings = crate::settings::Settings::default();
-        let plain = build_request(&settings, "m", &[message("user", "hi")], &[], false).unwrap();
+        let plain = build_request(&settings, "m", &[message("user", "hi")], &[], &[]).unwrap();
         assert!(plain.get("tools").is_none());
-        let tooled = build_request(&settings, "m", &[message("user", "hi")], &[], true).unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../plugins/com.flashcat.toolbox/plugin.json"
+        ))
+        .unwrap();
+        let seeds = crate::toolbox::from_manifest_values(
+            manifest
+                .get("tools")
+                .and_then(|tools| tools.as_array())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+        );
+        let definitions = crate::tools::definitions_for(&seeds);
+        let tooled = build_request(
+            &settings,
+            "m",
+            &[message("user", "hi")],
+            &[],
+            &definitions,
+        )
+        .unwrap();
         assert!(tooled["tools"].as_array().unwrap().len() >= 8);
         assert_eq!(tooled["tool_choice"], "auto");
     }
@@ -1068,7 +1095,7 @@ mod tests {
             "m",
             &[message("user", "hi"), assistant],
             &[],
-            true,
+            &[],
         )
         .unwrap();
         let rows = body["messages"].as_array().unwrap();
@@ -1083,7 +1110,7 @@ mod tests {
     fn extra_rounds_follow_the_persisted_history() {
         let settings = crate::settings::Settings::default();
         let extra = vec![json!({"role": "tool", "tool_call_id": "x", "content": "ok"})];
-        let body = build_request(&settings, "m", &[message("user", "hi")], &extra, true).unwrap();
+        let body = build_request(&settings, "m", &[message("user", "hi")], &extra, &[]).unwrap();
         let rows = body["messages"].as_array().unwrap();
         assert_eq!(rows.last().unwrap()["role"], "tool");
     }

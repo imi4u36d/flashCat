@@ -68,7 +68,7 @@ export function ToolApprovalModal() {
           </pre>
         </div>
         <p className="text-[10.5px] leading-4 text-ink3">
-          只对这一次调用生效。拒绝后工具不会改动任何文件，模型会收到拒绝结果并继续回答。
+          只对这一次调用生效。拒绝后操作不会生效，模型会收到拒绝结果并继续回答。
         </p>
       </div>
     </Modal>

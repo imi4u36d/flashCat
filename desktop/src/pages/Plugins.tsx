@@ -9,6 +9,8 @@ import {
   Card,
   Drawer,
   Empty,
+  Field,
+  Input,
   Modal,
   Pill,
   SectionHeader,
@@ -16,8 +18,15 @@ import {
   Tag,
   cx,
 } from "../components/ui";
-import { api, errorMessage } from "../lib/api";
-import type { PluginPermission, PluginTool, PluginView } from "../lib/types";
+import { api, errorMessage, on } from "../lib/api";
+import type {
+  PluginPermission,
+  PluginTool,
+  PluginView,
+  ToolboxTool,
+  ToolboxView,
+  ToolParameter,
+} from "../lib/types";
 import { useApp } from "../store";
 
 const iconMap: Record<string, IconName> = {
@@ -34,6 +43,7 @@ export function PluginsPage() {
   const [target, setTarget] = useState<PluginView | null>(null);
   const [removeTarget, setRemoveTarget] = useState<PluginView | null>(null);
   const [removed, setRemoved] = useState<string[]>([]);
+  const [toolbox, setToolbox] = useState<ToolboxView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const plugins = snapshot?.plugins ?? [];
@@ -41,6 +51,20 @@ export function PluginsPage() {
   useEffect(() => {
     api.removedPlugins().then(setRemoved).catch(() => undefined);
   }, [plugins.length]);
+
+  useEffect(() => {
+    void api.toolboxTools().then(setToolbox).catch(() => undefined);
+    let disposed = false;
+    const unlisten: Array<() => void> = [];
+    void on<ToolboxView>("toolbox://changed", (view) => setToolbox(view)).then((fn) => {
+      if (disposed) fn();
+      else unlisten.push(fn);
+    });
+    return () => {
+      disposed = true;
+      for (const fn of unlisten) fn();
+    };
+  }, []);
 
   const toggle = async (plugin: PluginView, enabled: boolean) => {
     setBusy(plugin.id);
@@ -157,6 +181,11 @@ export function PluginsPage() {
                 busy={busy === plugin.id}
                 onToggle={(enabled) => void toggle(plugin, enabled)}
                 onOpen={() => setTarget(plugin)}
+                toolCount={
+                  plugin.id === "com.flashcat.toolbox"
+                    ? toolbox?.tools.length
+                    : undefined
+                }
               />
             ))}
           </div>
@@ -212,7 +241,13 @@ export function PluginsPage() {
           ) : null
         }
       >
-        {target ? <PluginDetail plugin={target} /> : null}
+        {target ? (
+          <PluginDetail
+            plugin={target}
+            toolbox={toolbox}
+            onToolboxChange={setToolbox}
+          />
+        ) : null}
       </Drawer>
 
       <Modal
@@ -247,11 +282,13 @@ function PluginCard({
   busy,
   onToggle,
   onOpen,
+  toolCount,
 }: {
   plugin: PluginView;
   busy: boolean;
   onToggle: (enabled: boolean) => void;
   onOpen: () => void;
+  toolCount?: number;
 }) {
   return (
     <Card className={cx("flex flex-col p-4", !plugin.enabled && "opacity-65")}>
@@ -284,7 +321,9 @@ function PluginCard({
         {plugin.capabilities.map((capability) => (
           <Tag key={capability}>{capability}</Tag>
         ))}
-        {plugin.tools.length ? <Tag>{plugin.tools.length} 个工具</Tag> : null}
+        {(toolCount ?? plugin.tools.length) ? (
+          <Tag>{toolCount ?? plugin.tools.length} 个工具</Tag>
+        ) : null}
         {plugin.sidebar ? <Tag>侧栏</Tag> : null}
       </div>
 
@@ -337,7 +376,15 @@ function PermissionBadge({ permission }: { permission: PluginPermission }) {
   );
 }
 
-function PluginDetail({ plugin }: { plugin: PluginView }) {
+function PluginDetail({
+  plugin,
+  toolbox,
+  onToolboxChange,
+}: {
+  plugin: PluginView;
+  toolbox: ToolboxView | null;
+  onToolboxChange: (view: ToolboxView) => void;
+}) {
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-3">
@@ -371,23 +418,27 @@ function PluginDetail({ plugin }: { plugin: PluginView }) {
         </div>
       </div>
 
-      <div>
-        <SectionHeader
-          title="工具"
-          detail={`${plugin.tools.length} 个配方，参数与步骤都来自 plugin.json`}
-        />
-        {plugin.tools.length === 0 ? (
-          <div className="rounded-[9px] border border-dashed border-line px-3 py-4 text-center text-[10.5px] text-ink3">
-            这个插件只提供侧栏或上下文能力。
-          </div>
-        ) : (
-          <div className="space-y-1.5">
-            {plugin.tools.map((tool) => (
-              <ToolRow key={tool.id} tool={tool} />
-            ))}
-          </div>
-        )}
-      </div>
+      {plugin.id === "com.flashcat.toolbox" ? (
+        <ToolboxPanel view={toolbox} onChange={onToolboxChange} />
+      ) : (
+        <div>
+          <SectionHeader
+            title="工具"
+            detail={`${plugin.tools.length} 个配方，参数与步骤都来自 plugin.json`}
+          />
+          {plugin.tools.length === 0 ? (
+            <div className="rounded-[9px] border border-dashed border-line px-3 py-4 text-center text-[10.5px] text-ink3">
+              这个插件只提供侧栏或上下文能力。
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {plugin.tools.map((tool) => (
+                <ToolRow key={tool.id} tool={tool} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div>
         <SectionHeader title="目录" detail="卸载就是删除或移走这个目录" />
@@ -424,7 +475,7 @@ function ToolRow({ tool }: { tool: PluginTool }) {
             <div className="mt-1.5 flex flex-wrap gap-1">
               {(tool.parameters as Array<{ name?: string; detail?: string }>).map(
                 (parameter, index) => (
-                  <Tag key={`${parameter.name}-${index}`}>
+                  <Tag key={index}>
                     {parameter.name ?? "arg"}
                     {parameter.detail ? ` · ${parameter.detail}` : ""}
                   </Tag>
@@ -435,5 +486,503 @@ function ToolRow({ tool }: { tool: PluginTool }) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+
+function ToolboxPanel({
+  view,
+  onChange,
+}: {
+  view: ToolboxView | null;
+  onChange: (view: ToolboxView) => void;
+}) {
+  const toast = useApp((state) => state.toast);
+  const [editor, setEditor] = useState<{ tool: ToolboxTool; isNew: boolean } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ToolboxTool | null>(null);
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const apply = (next: ToolboxView) => onChange(next);
+
+  const toggle = async (tool: ToolboxTool, enabled: boolean) => {
+    setBusy(tool.id);
+    try {
+      apply(await api.toggleToolboxTool(tool.id, enabled));
+    } catch (error) {
+      toast("error", errorMessage(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async () => {
+    if (!deleteTarget) return;
+    setBusy(deleteTarget.id);
+    try {
+      apply(await api.deleteToolboxTool(deleteTarget.id));
+      toast("success", `${deleteTarget.title} 已从工具箱移除`);
+      setDeleteTarget(null);
+    } catch (error) {
+      toast("error", errorMessage(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const restore = async () => {
+    try {
+      apply(await api.restoreToolboxTools());
+      setRestoreOpen(false);
+      toast("success", "内置工具已恢复；自定义工具保留");
+    } catch (error) {
+      toast("error", errorMessage(error));
+    }
+  };
+
+  if (!view) {
+    return (
+      <div className="py-6 text-center text-[10.5px] text-ink3">正在读取工具箱…</div>
+    );
+  }
+
+  return (
+    <div>
+      <SectionHeader
+        title="工具"
+        detail={`${view.tools.length} 个定义 · 可编辑并持久化到 plugin-data/toolbox/tools.json`}
+        actions={
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="plus"
+              onClick={() =>
+                setEditor({
+                  tool: {
+                    id: "",
+                    title: "",
+                    summary: "",
+                    parameters: [],
+                    steps: [
+                      {
+                        id: "",
+                        operation: "fs.list",
+                        arguments: { path: "." },
+                        forEach: null,
+                        output: "entries",
+                      },
+                    ],
+                    metaAction: null,
+                    isBuiltIn: false,
+                    enabled: true,
+                    revision: 1,
+                    updatedAt: Date.now() / 1000,
+                  },
+                  isNew: true,
+                })
+              }
+            >
+              新增
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="restore"
+              onClick={() => setRestoreOpen(true)}
+            >
+              恢复内置
+            </Button>
+          </>
+        }
+      />
+      {!view.available ? (
+        <div className="mb-2 rounded-[9px] border border-warn/30 bg-warn/5 px-2.5 py-2 text-[10px] leading-4 text-warn">
+          工具箱插件不在插件目录里；内置工具暂时隐藏，自定义工具仍保留在磁盘上。
+        </div>
+      ) : !view.enabled ? (
+        <div className="mb-2 rounded-[9px] border border-line bg-well/50 px-2.5 py-2 text-[10px] leading-4 text-ink3">
+          工具箱插件已停用。定义与编辑结果会保留，但对话里不会注册这些工具。
+        </div>
+      ) : null}
+      <div className="space-y-1.5">
+        {view.tools.length === 0 ? (
+          <div className="rounded-[9px] border border-dashed border-line px-3 py-4 text-center text-[10.5px] text-ink3">
+            工具箱是空的。可以新增，或让 Agent 用 tool.create 创建。
+          </div>
+        ) : (
+          view.tools.map((tool) => (
+            <div
+              key={tool.id}
+              className={cx(
+                "rounded-[9px] border border-line bg-well/40 px-2.5 py-2",
+                !tool.enabled && "opacity-60",
+              )}
+            >
+              <div className="flex items-start gap-2">
+                <Icon name="tool" size={11} className="mt-0.5 shrink-0 text-ink3" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-ink2">{tool.title}</span>
+                    <span className="font-mono text-[9px] text-ink3">{tool.id}</span>
+                    {tool.isBuiltIn ? (
+                      <Pill tone="neutral" className="h-[16px] px-1.5 text-[8px]">
+                        内置
+                      </Pill>
+                    ) : (
+                      <Pill tone="info" className="h-[16px] px-1.5 text-[8px]">
+                        自定义
+                      </Pill>
+                    )}
+                    {tool.metaAction ? (
+                      <Pill tone="accent" className="h-[16px] px-1.5 text-[8px]">
+                        元工具
+                      </Pill>
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 line-clamp-2 text-[10px] leading-4 text-ink3">{tool.summary}</p>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {tool.parameters.map((parameter) => (
+                      <Tag key={parameter.name}>
+                        {parameter.name}
+                        {parameter.required ? " *" : ""}
+                      </Tag>
+                    ))}
+                    <span className="font-mono text-[9px] text-ink3">
+                      v{tool.revision} · {tool.steps.length} 步
+                    </span>
+                  </div>
+                </div>
+                <Switch
+                  checked={tool.enabled}
+                  onChange={(enabled) => void toggle(tool, enabled)}
+                  disabled={busy === tool.id}
+                  label={`${tool.title} 启用`}
+                />
+              </div>
+              <div className="mt-1.5 flex items-center justify-end gap-1 border-t border-line/70 pt-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEditor({ tool, isNew: false })}
+                  className="inline-flex h-[24px] items-center gap-1 rounded-full px-2 text-[10px] text-ink2 hover:bg-well"
+                >
+                  <Icon name="sliders" size={10} />
+                  编辑元数据
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(tool)}
+                  className="inline-flex h-[24px] items-center gap-1 rounded-full px-2 text-[10px] text-bad hover:bg-bad/5"
+                >
+                  <Icon name="trash" size={10} />
+                  删除
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {editor ? (
+        <ToolEditorModal
+          tool={editor.tool}
+          isNew={editor.isNew}
+          onClose={() => setEditor(null)}
+          onSaved={(next) => {
+            apply(next);
+            setEditor(null);
+          }}
+        />
+      ) : null}
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="删除工具"
+        width={430}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
+              取消
+            </Button>
+            <Button variant="danger" loading={busy === deleteTarget?.id} onClick={() => void remove()}>
+              删除
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[12px] leading-5 text-ink2">
+          删除后 Agent 不能再调用这个工具。内置工具可以用「恢复内置」找回；自定义工具删除后不可恢复。
+        </p>
+        <div className="mt-2 rounded-lg bg-well px-2.5 py-2 font-mono text-[10px] text-ink3">
+          {deleteTarget?.id}
+        </div>
+      </Modal>
+
+      <Modal
+        open={restoreOpen}
+        onClose={() => setRestoreOpen(false)}
+        title="恢复内置工具"
+        width={430}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRestoreOpen(false)}>
+              取消
+            </Button>
+            <Button variant="primary" onClick={() => void restore()}>
+              恢复
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[12px] leading-5 text-ink2">
+          会用插件清单里的定义重建内置工具，覆盖你对内置工具名称、描述和参数的修改；自定义工具保持不变。
+        </p>
+      </Modal>
+    </div>
+  );
+}
+
+function ToolEditorModal({
+  tool,
+  isNew,
+  onClose,
+  onSaved,
+}: {
+  tool: ToolboxTool;
+  isNew: boolean;
+  onClose: () => void;
+  onSaved: (view: ToolboxView) => void;
+}) {
+  const toast = useApp((state) => state.toast);
+  const [draft, setDraft] = useState<ToolboxTool>(tool);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setDraft(tool), [tool]);
+  const valid = draft.title.trim().length > 0 && draft.summary.trim().length > 0;
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const next = isNew
+        ? await api.createToolboxTool(draft)
+        : await api.updateToolboxTool(draft);
+      toast("success", isNew ? "工具已加入工具箱" : "工具元数据已保存");
+      onSaved(next);
+    } catch (error) {
+      toast("error", errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateParameter = (index: number, patch: Partial<ToolParameter>) => {
+    setDraft((current) => ({
+      ...current,
+      parameters: current.parameters.map((parameter, position) =>
+        position === index ? { ...parameter, ...patch } : parameter,
+      ),
+    }));
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={isNew ? "新增工具" : "编辑工具"}
+      width={760}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            variant="primary"
+            icon="check"
+            loading={saving}
+            disabled={!valid}
+            onClick={() => void save()}
+          >
+            保存
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="grid grid-cols-[1fr_1.35fr_86px] gap-2">
+          <Field label="名称">
+            <Input
+              value={draft.title}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, title: event.target.value }))
+              }
+              placeholder="例如 找 TODO"
+            />
+          </Field>
+          <Field label="ID" hint={isNew ? "会自动补 custom." : "不可修改"}>
+            <Input
+              value={draft.id}
+              disabled={!isNew}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, id: event.target.value }))
+              }
+              placeholder="custom.todo"
+            />
+          </Field>
+          <Field label="启用">
+            <div className="flex h-[34px] items-center">
+              <Switch
+                checked={draft.enabled}
+                onChange={(enabled) =>
+                  setDraft((current) => ({ ...current, enabled }))
+                }
+                label="启用工具"
+              />
+            </div>
+          </Field>
+        </div>
+
+        <Field label="描述" hint="这是模型看到的工具说明">
+          <textarea
+            value={draft.summary}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, summary: event.target.value }))
+            }
+            rows={3}
+            className="w-full resize-y rounded-[8px] border border-line bg-surface px-2.5 py-2 text-[11.5px] leading-5 text-ink outline-none focus:border-accent-line"
+          />
+        </Field>
+
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-ink">参数</span>
+            <button
+              type="button"
+              onClick={() =>
+                setDraft((current) => ({
+                  ...current,
+                  parameters: [
+                    ...current.parameters,
+                    {
+                      name: "",
+                      detail: "",
+                      type: "string",
+                      required: false,
+                      defaultValue: null,
+                    },
+                  ],
+                }))
+              }
+              className="inline-flex items-center gap-1 text-[10px] text-accent hover:underline"
+            >
+              <Icon name="plus" size={10} />
+              添加参数
+            </button>
+          </div>
+          {draft.parameters.length === 0 ? (
+            <div className="rounded-[8px] border border-dashed border-line px-2.5 py-3 text-center text-[10px] text-ink3">
+              没有参数。
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {draft.parameters.map((parameter, index) => (
+                <div
+                  key={index}
+                  className="rounded-[8px] border border-line bg-well/40 px-2.5 py-2"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      value={parameter.name}
+                      onChange={(event) =>
+                        updateParameter(index, { name: event.target.value })
+                      }
+                      placeholder="参数名"
+                      className="h-[28px] w-[130px] font-mono text-[10.5px]"
+                    />
+                    <select
+                      value={parameter.type}
+                      onChange={(event) =>
+                        updateParameter(index, { type: event.target.value })
+                      }
+                      className="h-[28px] rounded-[7px] border border-line bg-surface px-1.5 text-[10px] text-ink2 outline-none"
+                    >
+                      <option value="string">文本</option>
+                      <option value="boolean">开关</option>
+                      <option value="integer">整数</option>
+                      <option value="object">对象</option>
+                    </select>
+                    <label className="inline-flex items-center gap-1 text-[9.5px] text-ink3">
+                      <input
+                        type="checkbox"
+                        checked={parameter.required}
+                        onChange={(event) =>
+                          updateParameter(index, { required: event.target.checked })
+                        }
+                      />
+                      必填
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((current) => ({
+                          ...current,
+                          parameters: current.parameters.filter(
+                            (_, position) => position !== index,
+                          ),
+                        }))
+                      }
+                      className="ml-auto text-ink3 hover:text-bad"
+                      aria-label="删除参数"
+                    >
+                      <Icon name="trash" size={11} />
+                    </button>
+                  </div>
+                  <div className="mt-1.5 flex gap-1.5">
+                    <Input
+                      value={parameter.detail}
+                      onChange={(event) =>
+                        updateParameter(index, { detail: event.target.value })
+                      }
+                      placeholder="参数说明"
+                      className="h-[28px] flex-1 text-[10.5px]"
+                    />
+                    <Input
+                      value={parameter.defaultValue ?? ""}
+                      onChange={(event) =>
+                        updateParameter(index, {
+                          defaultValue: event.target.value || null,
+                        })
+                      }
+                      placeholder="默认值（可选）"
+                      className="h-[28px] w-[160px] text-[10.5px]"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <div className="mb-1.5 text-[11px] font-semibold text-ink">
+            步骤
+            <span className="ml-1.5 font-normal text-ink3">
+              {draft.metaAction ? "元工具由 Host 执行" : "沿用配方，只读"}
+            </span>
+          </div>
+          {draft.steps.length === 0 ? (
+            <div className="rounded-[8px] border border-dashed border-line px-2.5 py-3 text-center text-[10px] text-ink3">
+              没有步骤。
+            </div>
+          ) : (
+            <pre className="max-h-[150px] selectable overflow-auto rounded-[8px] border border-line bg-well/50 px-2.5 py-2 font-mono text-[9px] leading-4 text-ink3">
+              {JSON.stringify(draft.steps, null, 2)}
+            </pre>
+          )}
+          <p className="mt-1 text-[9.5px] leading-4 text-ink3">
+            这个页面编辑名称、描述、参数与启停；步骤来自插件清单或 tool.update 的完整定义。
+            参数名变化不会自动改写步骤里的 {"{{参数}}"}，重命名时请同步检查步骤。
+          </p>
+        </div>
+      </div>
+    </Modal>
   );
 }

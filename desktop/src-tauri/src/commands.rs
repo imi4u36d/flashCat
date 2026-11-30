@@ -884,6 +884,64 @@ pub fn clear_logs(state: Shared<'_>, source: Option<String>) {
 }
 
 #[tauri::command]
+pub fn toolbox_tools(state: Shared<'_>) -> crate::toolbox::ToolboxView {
+    crate::toolbox::view(&state)
+}
+
+#[tauri::command]
+pub fn update_toolbox_tool(
+    state: Shared<'_>,
+    tool: crate::toolbox::ToolDefinition,
+) -> Result<crate::toolbox::ToolboxView, String> {
+    state.toolbox.update(tool)?;
+    let view = crate::toolbox::view(&state);
+    state.emit("toolbox://changed", view.clone());
+    Ok(view)
+}
+
+#[tauri::command]
+pub fn create_toolbox_tool(
+    state: Shared<'_>,
+    tool: crate::toolbox::ToolDefinition,
+) -> Result<crate::toolbox::ToolboxView, String> {
+    state.toolbox.create(tool)?;
+    let view = crate::toolbox::view(&state);
+    state.emit("toolbox://changed", view.clone());
+    Ok(view)
+}
+
+#[tauri::command]
+pub fn toggle_toolbox_tool(
+    state: Shared<'_>,
+    id: String,
+    enabled: bool,
+) -> Result<crate::toolbox::ToolboxView, String> {
+    state.toolbox.set_enabled(&id, enabled)?;
+    let view = crate::toolbox::view(&state);
+    state.emit("toolbox://changed", view.clone());
+    Ok(view)
+}
+
+#[tauri::command]
+pub fn delete_toolbox_tool(
+    state: Shared<'_>,
+    id: String,
+) -> Result<crate::toolbox::ToolboxView, String> {
+    state.toolbox.delete(&id)?;
+    let view = crate::toolbox::view(&state);
+    state.emit("toolbox://changed", view.clone());
+    Ok(view)
+}
+
+#[tauri::command]
+pub fn restore_toolbox_tools(state: Shared<'_>) -> crate::toolbox::ToolboxView {
+    state.toolbox.restore_builtins();
+    let view = crate::toolbox::view(&state);
+    state.emit("toolbox://changed", view.clone());
+    view
+}
+
+#[tauri::command]
 pub fn plugins(state: Shared<'_>) -> Vec<PluginView> {
     state.plugins.list()
 }
@@ -891,6 +949,9 @@ pub fn plugins(state: Shared<'_>) -> Vec<PluginView> {
 #[tauri::command]
 pub fn toggle_plugin(state: Shared<'_>, id: String, enabled: bool) -> Vec<PluginView> {
     state.plugins.set_enabled(&id, enabled);
+    state.refresh_tool_seeds();
+    let toolbox = crate::toolbox::view(&state);
+    state.emit("toolbox://changed", toolbox);
     state.emit("plugins://changed", json!({"id": id, "enabled": enabled}));
     state.plugins.list()
 }
@@ -899,6 +960,9 @@ pub fn toggle_plugin(state: Shared<'_>, id: String, enabled: bool) -> Vec<Plugin
 pub fn remove_plugin(state: Shared<'_>, id: String) -> Result<Vec<PluginView>, String> {
     state.plugins.remove(&id)?;
     state.plugins.rescan(&state.paths);
+    state.refresh_tool_seeds();
+    let toolbox = crate::toolbox::view(&state);
+    state.emit("toolbox://changed", toolbox);
     Ok(state.plugins.list())
 }
 
@@ -906,6 +970,9 @@ pub fn remove_plugin(state: Shared<'_>, id: String) -> Result<Vec<PluginView>, S
 pub fn restore_plugin(state: Shared<'_>, id: String) -> Result<Vec<PluginView>, String> {
     state.plugins.restore(&id)?;
     state.plugins.rescan(&state.paths);
+    state.refresh_tool_seeds();
+    let toolbox = crate::toolbox::view(&state);
+    state.emit("toolbox://changed", toolbox);
     Ok(state.plugins.list())
 }
 
@@ -917,6 +984,9 @@ pub fn removed_plugins(state: Shared<'_>) -> Vec<String> {
 #[tauri::command]
 pub fn rescan_plugins(state: Shared<'_>) -> Vec<PluginView> {
     state.plugins.rescan(&state.paths);
+    state.refresh_tool_seeds();
+    let toolbox = crate::toolbox::view(&state);
+    state.emit("toolbox://changed", toolbox);
     state.plugins.list()
 }
 

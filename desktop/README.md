@@ -70,6 +70,7 @@ desktop/
       models.rs   盘上权重、resolved 装配、DFlash2 草稿选项
       sharing.rs  共享权重、model-shares.json 授权表与引擎软链
       upstream.rs GitHub 上游 release 比对、预发布过滤与缓存
+      toolbox.rs 工具定义、插件种子合并、编辑持久化与校验
       logs.rs     内存环形缓冲 + 日志文件
       metrics.rs  按请求打点、60 秒曲线、日用量
       plugins.rs  plugin.json 扫描、启停、移除/恢复
@@ -96,7 +97,8 @@ desktop/
 | 网关按 `model` 选引擎并在必要时拉起 | 已接 |
 | 控制接口 `/v1/status`、引擎动作、模型、配置、日志、下载 | 已接；`mode:"shared"` 与 `engines` 已支持 |
 | 日志分源、分级、搜索、暂停、清空 | 已接 |
-| 插件目录扫描、启停、移除/恢复、工具清单 | 已接 |
+| 插件目录扫描、启停、移除/恢复 | 已接 |
+| 工具箱定义与 `tool.*` 元数据编辑 | 已接：插件清单作为种子，`plugin-data/toolbox/tools.json` 持久化；可改名称/描述/参数/启停、删除/恢复内置；`tool.create/update/delete/test/list/get` 在对话里可用并走审批 |
 | 设置：外观、主题色、端口、对话参数、HF 端点/令牌、登录项 | 已接 |
 | 主题色预设（图标橙/杏桃/玫瑰/青瓷/靛蓝/紫罗兰/自定义） | 已接，首次启动读原生偏好 |
 | 引擎 pack 的应用内安装 / 更新 / 卸载 | 已接：内嵌 pack-index、SHA-256、tar.gz 解包、引擎页安装面板 |
@@ -120,6 +122,8 @@ desktop/
 - 删除模型、停止/重启引擎、切换模型都先确认；删除入口明确标注不可恢复。
 - 工作目录工具只接受围栏内路径，写入与删除必须审批。
 - 共享目录只清理指向 `shared-models` 的软链；用户自己放进去的权重或外部软链不会被覆盖或删除。
+- 工具箱只接受声明式配方（fs.*、filter.extensions、template）；`tool.create/update/delete`
+  需要审批，删除按高风险按钮处理；配方步骤不能包含 `tool.*`，避免工具递归自造。
 
 ## 验证记录
 
@@ -127,7 +131,7 @@ desktop/
 
 ```bash
 cd desktop && npm run build          # tsc --noEmit + vite build
-cd desktop/src-tauri && cargo test   # 47 passed
+cd desktop/src-tauri && cargo test   # 55 passed
 cd desktop && npm run tauri build -- --debug --bundles app
 ```
 
@@ -149,6 +153,9 @@ cd desktop && npm run tauri build -- --debug --bundles app
 - DFlash2 绑定：共享模型自动时传模型自带 `--draft`，关闭时不传，指定草稿头时传
   `acme--DFlash2-alt`；装配自动仍走 `--assembly`，关闭/替换时改用装配的 `target`
   重新准备并分别不传/传入 `--draft`；模型页的草稿头列表会隐藏独立的 DFlash2 权重行；
+- 工具箱：隔离支持目录启动后生成 `plugin-data/toolbox/tools.json`，包含 14 个种子
+  （8 个 fs.* + 6 个 tool.*）；单测覆盖编辑后重载、删除内置跨重启不回填、恢复内置、
+  插件版本升级重放定义但保留启停、卸载插件隐藏内置但保留自定义；
 - 上游版本：用本地假 GitHub 服务跑 `/v1/engines/upstream?force=true`：Atom 稳定版
   `v1.7.5` 胜过更新的 `rc`，REST 的 `0.8.0rc1` 被识别为预发布，当前版本判为
   `current`，500 时回落 `/tags` 失败并保留错误；第二次不带 force 只重新请求失败项；

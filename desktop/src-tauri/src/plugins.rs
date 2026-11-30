@@ -195,10 +195,6 @@ impl PluginRegistry {
             .collect()
     }
 
-    pub fn is_enabled(&self, id: &str) -> bool {
-        *self.state.lock().enabled.get(id).unwrap_or(&true)
-    }
-
     pub fn set_enabled(&self, id: &str, enabled: bool) {
         {
             let mut state = self.state.lock();
@@ -254,6 +250,45 @@ impl PluginRegistry {
 
     pub fn removed(&self) -> Vec<String> {
         self.state.lock().removed.clone()
+    }
+
+    pub fn tool_seed_state(&self) -> crate::toolbox::ToolSeeds {
+        let mut tools = Vec::new();
+        let mut versions = Vec::new();
+        let mut available = false;
+        for loaded in self.plugins.lock().iter() {
+            let agent_tools = loaded
+                .manifest
+                .capabilities
+                .iter()
+                .any(|capability| capability.eq_ignore_ascii_case("agentTools"));
+            if !agent_tools {
+                continue;
+            }
+            available = true;
+            tools.extend(crate::toolbox::from_manifest_values(&loaded.manifest.tools));
+            versions.push(format!(
+                "{}@{}",
+                loaded.manifest.id, loaded.manifest.version
+            ));
+        }
+        crate::toolbox::ToolSeeds {
+            tools,
+            version: versions.join("+"),
+            available,
+        }
+    }
+
+    pub fn has_enabled_agent_tools(&self) -> bool {
+        let enabled = self.state.lock().enabled.clone();
+        self.plugins.lock().iter().any(|loaded| {
+            loaded
+                .manifest
+                .capabilities
+                .iter()
+                .any(|capability| capability.eq_ignore_ascii_case("agentTools"))
+                && *enabled.get(&loaded.manifest.id).unwrap_or(&true)
+        })
     }
 
     pub fn issues(&self) -> Vec<String> {

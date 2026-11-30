@@ -52,6 +52,11 @@ impl Paths {
         self.support.join("model-shares.json")
     }
 
+    /// Same path as the native app: `plugin-data/toolbox/tools.json`.
+    pub fn toolbox_file(&self) -> PathBuf {
+        self.plugin_data_dir().join("toolbox/tools.json")
+    }
+
     pub fn models_dir(&self, id: &str) -> PathBuf {
         self.models_root().join(id)
     }

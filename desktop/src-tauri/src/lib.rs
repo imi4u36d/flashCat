@@ -19,6 +19,7 @@ mod settings;
 mod sharing;
 mod state;
 mod text_tools;
+mod toolbox;
 mod tools;
 mod upstream;
 mod videos;
@@ -219,6 +220,12 @@ pub fn run() {
             commands::stop_message,
             commands::logs,
             commands::clear_logs,
+            commands::toolbox_tools,
+            commands::update_toolbox_tool,
+            commands::create_toolbox_tool,
+            commands::toggle_toolbox_tool,
+            commands::delete_toolbox_tool,
+            commands::restore_toolbox_tools,
             commands::plugins,
             commands::toggle_plugin,
             commands::remove_plugin,

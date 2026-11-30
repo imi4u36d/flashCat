@@ -25,6 +25,8 @@ import type {
   RuntimeView,
   SendReceipt,
   Settings,
+  ToolboxTool,
+  ToolboxView,
   Tuning,
   Workspace,
 } from "./types";
@@ -181,6 +183,16 @@ export const api = {
     call<void>("clear_logs", { source: source ?? null }),
 
   plugins: () => call<PluginView[]>("plugins"),
+  toolboxTools: () => call<ToolboxView>("toolbox_tools"),
+  updateToolboxTool: (tool: ToolboxTool) =>
+    call<ToolboxView>("update_toolbox_tool", { tool }),
+  createToolboxTool: (tool: ToolboxTool) =>
+    call<ToolboxView>("create_toolbox_tool", { tool }),
+  toggleToolboxTool: (id: string, enabled: boolean) =>
+    call<ToolboxView>("toggle_toolbox_tool", { id, enabled }),
+  deleteToolboxTool: (id: string) =>
+    call<ToolboxView>("delete_toolbox_tool", { id }),
+  restoreToolboxTools: () => call<ToolboxView>("restore_toolbox_tools"),
   togglePlugin: (id: string, enabled: boolean) =>
     call<PluginView[]>("toggle_plugin", { id, enabled }),
   removePlugin: (id: string) => call<PluginView[]>("remove_plugin", { id }),

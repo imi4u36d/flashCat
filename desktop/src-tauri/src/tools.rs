@@ -7,18 +7,22 @@
 //! `WorkspaceStore::fenced`, so a tool never receives a path outside the
 //! selected directory.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use regex::Regex;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use tokio_util::sync::CancellationToken;
 
 use crate::chat::ToolCall;
 use crate::state::AppState;
+use crate::toolbox::{ToolDefinition, ToolStep};
 
+#[allow(dead_code)]
 pub const TOOLBOX_PLUGIN: &str = "com.flashcat.toolbox";
 
 #[derive(Debug, Clone, Serialize)]
@@ -35,95 +39,52 @@ pub struct ApprovalRequest {
 }
 
 pub fn available(state: &Arc<AppState>, thread_id: &str) -> bool {
-    if !state.plugins.is_enabled(TOOLBOX_PLUGIN) {
+    if !state.plugins.has_enabled_agent_tools() || !state.toolbox.available() {
         return false;
     }
     state.chat.thread_workspace(thread_id).is_some()
 }
 
-pub fn definitions() -> Vec<Value> {
-    vec![
-        tool(
-            "fs.list",
-            "列出工作目录内一层文件与子目录。path 是相对路径，默认 .。",
-            json!({
-                "path": {"type": "string", "description": "相对路径，默认 ."}
-            }),
-            &[],
-        ),
-        tool(
-            "fs.read",
-            "读取工作目录内的 UTF-8 文本文件。",
-            json!({"path": {"type": "string", "description": "相对路径"}}),
-            &["path"],
-        ),
-        tool(
-            "fs.search",
-            "递归搜索工作目录内的文本，返回文件、行号与命中行。",
-            json!({
-                "query": {"type": "string", "description": "搜索词"},
-                "path": {"type": "string", "description": "搜索起点，默认 ."}
-            }),
-            &["query"],
-        ),
-        tool(
-            "fs.write",
-            "覆盖或新建文本文件；执行前展示旧内容与新内容并等待用户批准。",
-            json!({
-                "path": {"type": "string", "description": "相对路径"},
-                "content": {"type": "string", "description": "完整文件内容"}
-            }),
-            &["path", "content"],
-        ),
-        tool(
-            "fs.mkdir",
-            "在工作目录内新建目录；执行前等待用户批准。",
-            json!({"path": {"type": "string", "description": "相对路径"}}),
-            &["path"],
-        ),
-        tool(
-            "fs.copy",
-            "复制文件或目录到工作目录内的新路径；不覆盖已有目标。",
-            json!({
-                "source": {"type": "string", "description": "源相对路径"},
-                "destination": {"type": "string", "description": "目标相对路径"}
-            }),
-            &["source", "destination"],
-        ),
-        tool(
-            "fs.move",
-            "移动或重命名文件/目录；执行前等待用户批准。",
-            json!({
-                "source": {"type": "string", "description": "源相对路径"},
-                "destination": {"type": "string", "description": "目标相对路径"}
-            }),
-            &["source", "destination"],
-        ),
-        tool(
-            "fs.delete",
-            "删除文件或目录；删除默认拒绝，非空目录必须 recursive=true。",
-            json!({
-                "path": {"type": "string", "description": "相对路径"},
-                "recursive": {"type": "boolean", "description": "递归删除目录"}
-            }),
-            &["path"],
-        ),
-    ]
+pub fn definitions(state: &AppState) -> Vec<Value> {
+    definitions_for(&state.toolbox.enabled_tools())
 }
 
-fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": name,
-            "description": description,
-            "parameters": {
-                "type": "object",
-                "properties": properties,
-                "required": required
+pub fn definitions_for(tools: &[crate::toolbox::ToolDefinition]) -> Vec<Value> {
+    tools
+        .iter()
+        .map(|definition| {
+            let mut properties = serde_json::Map::new();
+            let mut required = Vec::new();
+            for parameter in &definition.parameters {
+                let mut schema = json!({
+                    "type": parameter.kind,
+                    "description": parameter.detail,
+                });
+                if parameter.kind == "object" {
+                    schema["additionalProperties"] = json!(true);
+                }
+                if let Some(default) = parameter.default_value.as_ref() {
+                    schema["default"] = json!(default);
+                }
+                properties.insert(parameter.name.clone(), schema);
+                if parameter.required {
+                    required.push(parameter.name.clone());
+                }
             }
-        }
-    })
+            json!({
+                "type": "function",
+                "function": {
+                    "name": definition.id,
+                    "description": definition.summary,
+                    "parameters": {
+                        "type": "object",
+                        "properties": properties,
+                        "required": required
+                    }
+                }
+            })
+        })
+        .collect()
 }
 
 pub async fn execute(
@@ -134,23 +95,542 @@ pub async fn execute(
     call: &ToolCall,
     cancel: &CancellationToken,
 ) -> String {
+    let Some(definition) = state.toolbox.tool(&call.name) else {
+        return crate::toolbox::refusal(state, &call.name);
+    };
+    if !definition.enabled || !state.plugins.has_enabled_agent_tools() {
+        return crate::toolbox::refusal(state, &call.name);
+    }
     let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
-    let result = match call.name.as_str() {
-        "fs.list" => do_list(state, workspace_id, &args),
-        "fs.read" => do_read(state, workspace_id, &args),
-        "fs.search" => do_search(state, workspace_id, &args),
-        "fs.write" => do_write(state, thread_id, turn_id, workspace_id, &args, cancel).await,
-        "fs.mkdir" => do_mkdir(state, thread_id, turn_id, workspace_id, &args, cancel).await,
-        "fs.copy" => do_copy(state, thread_id, turn_id, workspace_id, &args, cancel).await,
-        "fs.move" => do_move(state, thread_id, turn_id, workspace_id, &args, cancel).await,
-        "fs.delete" => do_delete(state, thread_id, turn_id, workspace_id, &args, cancel).await,
-        other => Err(format!("不支持的工具 {other}")),
+    let text = if let Some(action) = definition.meta_action.as_deref() {
+        execute_meta(state, thread_id, turn_id, call, action, &args, cancel).await
+    } else {
+        execute_recipe(
+            state,
+            thread_id,
+            turn_id,
+            workspace_id,
+            call,
+            &definition,
+            &args,
+            cancel,
+        )
+        .await
     };
-    let text = match result {
-        Ok(text) => text,
+    match text {
+        Ok(text) => truncate(&text, 24_000),
         Err(error) => format!("错误：{error}"),
+    }
+}
+
+async fn execute_builtin(
+    state: &Arc<AppState>,
+    thread_id: &str,
+    turn_id: &str,
+    workspace: &str,
+    name: &str,
+    args: &Value,
+    cancel: &CancellationToken,
+) -> Result<String, String> {
+    match name {
+        "fs.list" => do_list(state, workspace, args),
+        "fs.read" => do_read(state, workspace, args),
+        "fs.search" => do_search(state, workspace, args),
+        "fs.stat" => do_stat(state, workspace, args),
+        "fs.write" => do_write(state, thread_id, turn_id, workspace, args, cancel).await,
+        "fs.mkdir" => do_mkdir(state, thread_id, turn_id, workspace, args, cancel).await,
+        "fs.copy" => do_copy(state, thread_id, turn_id, workspace, args, cancel).await,
+        "fs.move" => do_move(state, thread_id, turn_id, workspace, args, cancel).await,
+        "fs.delete" => do_delete(state, thread_id, turn_id, workspace, args, cancel).await,
+        other => Err(format!("不支持的工具 {other}")),
+    }
+}
+
+async fn execute_meta(
+    state: &Arc<AppState>,
+    thread_id: &str,
+    turn_id: &str,
+    call: &ToolCall,
+    action: &str,
+    args: &Value,
+    cancel: &CancellationToken,
+) -> Result<String, String> {
+    match action {
+        "list" => {
+            let rows: Vec<String> = state
+                .toolbox
+                .tools()
+                .into_iter()
+                .map(|tool| {
+                    let status = if tool.enabled { "启用" } else { "停用" };
+                    let inputs = tool
+                        .parameters
+                        .iter()
+                        .map(|parameter| format!("{}: {}", parameter.name, parameter.kind))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!(
+                        "{} · {} · {}{}",
+                        tool.id,
+                        tool.title,
+                        status,
+                        if inputs.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" · {inputs}")
+                        }
+                    )
+                })
+                .collect();
+            Ok(if rows.is_empty() {
+                "工具箱是空的。".into()
+            } else {
+                rows.join("\n")
+            })
+        }
+        "get" => {
+            let id = arg(args, "id").ok_or_else(|| "缺少有效的工具 id。".to_string())?;
+            let tool = state
+                .toolbox
+                .tool(id)
+                .ok_or_else(|| format!("找不到工具 {id}"))?;
+            Ok(pretty_json(&tool))
+        }
+        "create" | "update" => {
+            let mut definition = decode_definition(args.get("definition"))?;
+            if action == "update" {
+                definition.id =
+                    arg(args, "id").ok_or_else(|| "缺少要修改的工具 id。".to_string())?.to_string();
+            }
+            let verb = if action == "create" { "创建" } else { "修改" };
+            let approved = request_approval(
+                state,
+                ApprovalRequest {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    thread_id: thread_id.to_string(),
+                    turn_id: turn_id.to_string(),
+                    tool: call.name.clone(),
+                    title: format!("{verb}工具？"),
+                    detail: if definition.id.is_empty() {
+                        "自动生成 id".into()
+                    } else {
+                        definition.id.clone()
+                    },
+                    preview: human_preview(&definition),
+                    danger: false,
+                },
+                cancel,
+            )
+            .await;
+            if !approved {
+                return Ok(format!("用户拒绝{verb}工具。"));
+            }
+            if action == "create" {
+                let created = state.toolbox.create(definition)?;
+                state.emit("toolbox://changed", crate::toolbox::view(state));
+                Ok(format!("已创建工具 {}。", created.id))
+            } else {
+                let updated = state.toolbox.update(definition)?;
+                state.emit("toolbox://changed", crate::toolbox::view(state));
+                Ok(format!("已保存工具 {} 的 v{}。", updated.id, updated.revision))
+            }
+        }
+        "delete" => {
+            let id = arg(args, "id").ok_or_else(|| "缺少有效的工具 id。".to_string())?;
+            let tool = state
+                .toolbox
+                .tool(id)
+                .ok_or_else(|| format!("找不到工具 {id}"))?;
+            let approved = request_approval(
+                state,
+                ApprovalRequest {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    thread_id: thread_id.to_string(),
+                    turn_id: turn_id.to_string(),
+                    tool: call.name.clone(),
+                    title: "删除工具？".into(),
+                    detail: tool.id.clone(),
+                    preview: format!(
+                        "{}\n{}\n步骤 {} 个",
+                        tool.id,
+                        tool.summary,
+                        tool.steps.len()
+                    ),
+                    danger: true,
+                },
+                cancel,
+            )
+            .await;
+            if !approved {
+                return Ok("用户拒绝删除工具。".into());
+            }
+            state.toolbox.delete(id)?;
+            state.emit("toolbox://changed", crate::toolbox::view(state));
+            Ok(format!("已删除工具 {id}。"))
+        }
+        "test" => {
+            let id = arg(args, "id").ok_or_else(|| "缺少有效的工具 id。".to_string())?;
+            let tool = state
+                .toolbox
+                .tool(id)
+                .ok_or_else(|| format!("找不到工具 {id}"))?;
+            crate::toolbox::validate(&tool)?;
+            let steps = if tool.steps.is_empty() {
+                "元工具，无配方步骤。".to_string()
+            } else {
+                tool.steps
+                    .iter()
+                    .map(|step| {
+                        format!(
+                            "{} → {}",
+                            step.operation,
+                            step.output.as_deref().unwrap_or("结果")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            };
+            Ok(format!("{} 校验通过：{steps}", tool.title))
+        }
+        other => Err(format!("未知的工具管理动作：{other}")),
+    }
+}
+
+fn decode_definition(raw: Option<&Value>) -> Result<ToolDefinition, String> {
+    let value = match raw {
+        Some(Value::Object(_)) => raw.cloned().unwrap_or(Value::Null),
+        Some(Value::String(text)) => {
+            serde_json::from_str(text).map_err(|_| "definition 必须是合法 JSON。".to_string())?
+        }
+        _ => return Err("definition 必须是 JSON 对象。".into()),
     };
-    truncate(&text, 24_000)
+    serde_json::from_value::<ToolDefinition>(value).map_err(|error| {
+        format!("工具定义无法解析：{error}")
+    })
+}
+
+fn pretty_json(value: &impl Serialize) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".into())
+}
+
+fn human_preview(tool: &ToolDefinition) -> String {
+    let inputs = if tool.parameters.is_empty() {
+        "无".to_string()
+    } else {
+        tool.parameters
+            .iter()
+            .map(|parameter| {
+                format!(
+                    "{}: {}{}",
+                    parameter.name,
+                    parameter.kind,
+                    if parameter.required { "（必填）" } else { "" }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("、")
+    };
+    let steps = if tool.steps.is_empty() {
+        "无".to_string()
+    } else {
+        tool.steps
+            .iter()
+            .enumerate()
+            .map(|(index, step)| {
+                format!(
+                    "{}. {} {:?}",
+                    index + 1,
+                    step.operation,
+                    step.arguments
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    format!(
+        "{}\n{}\n\n输入：{}\n步骤：\n{}",
+        tool.title, tool.summary, inputs, steps
+    )
+}
+
+async fn execute_recipe(
+    state: &Arc<AppState>,
+    thread_id: &str,
+    turn_id: &str,
+    workspace: &str,
+    _call: &ToolCall,
+    definition: &ToolDefinition,
+    raw: &Value,
+    cancel: &CancellationToken,
+) -> Result<String, String> {
+    let mut inputs: Map<String, Value> = raw.as_object().cloned().unwrap_or_default();
+    for parameter in &definition.parameters {
+        if inputs.get(&parameter.name).is_some() {
+            continue;
+        }
+        if let Some(default) = parameter.default_value.as_ref() {
+            inputs.insert(
+                parameter.name.clone(),
+                if parameter.kind == "boolean" {
+                    json!(default.eq_ignore_ascii_case("true"))
+                } else {
+                    json!(default)
+                },
+            );
+        }
+    }
+    for parameter in &definition.parameters {
+        if parameter.required
+            && inputs
+                .get(&parameter.name)
+                .map(Value::is_null)
+                .unwrap_or(true)
+        {
+            return Err(format!("缺少参数：{}", parameter.name));
+        }
+    }
+    let dry_run = inputs
+        .get("dryRun")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let variables = inputs.clone();
+    let mut outputs: BTreeMap<String, Value> = BTreeMap::new();
+    let mut logs: Vec<String> = Vec::new();
+
+    for step in &definition.steps {
+        if let Some(for_each) = step.for_each.as_deref().filter(|value| !value.is_empty()) {
+            let source = outputs
+                .get(for_each)
+                .and_then(Value::as_array)
+                .ok_or_else(|| format!("步骤 {} 的 forEach 没有文件列表：{for_each}", step.operation))?;
+            let mut collected = Vec::new();
+            for entry in source.iter().take(200) {
+                let mut local = variables.clone();
+                local.insert("item".into(), entry.clone());
+                let arguments = resolve_step_arguments(step, &local, definition)?;
+                if dry_run && is_write(&step.operation) {
+                    collected.push(format!("预览：{} {:?}", step.operation, arguments));
+                    continue;
+                }
+                let result = execute_builtin(
+                    state,
+                    thread_id,
+                    turn_id,
+                    workspace,
+                    &step.operation,
+                    &Value::Object(arguments),
+                    cancel,
+                )
+                .await?;
+                collected.push(result);
+            }
+            if let Some(output) = step.output.as_deref().filter(|value| !value.is_empty()) {
+                outputs.insert(output.into(), json!(collected));
+            }
+            logs.extend(collected);
+            continue;
+        }
+
+        if step.operation == "filter.extensions" {
+            let from = step
+                .arguments
+                .get("from")
+                .ok_or_else(|| "filter.extensions 缺少 from".to_string())?;
+            let source = outputs
+                .get(from)
+                .and_then(Value::as_array)
+                .ok_or_else(|| "filter.extensions 引用的输出不存在。".to_string())?;
+            let extensions: BTreeSet<String> = step
+                .arguments
+                .get("extensions")
+                .map(|value| value.split(','))
+                .into_iter()
+                .flatten()
+                .map(|value| value.trim().trim_start_matches('.').to_ascii_lowercase())
+                .filter(|value| !value.is_empty())
+                .collect();
+            let filtered: Vec<Value> = source
+                .iter()
+                .filter(|entry| {
+                    entry.get("isDirectory").and_then(Value::as_bool) != Some(true)
+                        && (extensions.is_empty()
+                            || entry
+                                .get("ext")
+                                .and_then(Value::as_str)
+                                .map(|ext| extensions.contains(ext))
+                                .unwrap_or(false))
+                })
+                .cloned()
+                .collect();
+            if let Some(output) = step.output.as_deref().filter(|value| !value.is_empty()) {
+                outputs.insert(output.into(), json!(filtered));
+            }
+            logs.push(format!("筛选 {from}：{} 项", filtered.len()));
+            continue;
+        }
+        if step.operation == "template" {
+            let raw_text = step
+                .arguments
+                .get("text")
+                .or_else(|| step.arguments.values().next())
+                .cloned()
+                .unwrap_or_default();
+            let text = resolve_template(&raw_text, &variables)?;
+            if let Some(output) = step.output.as_deref().filter(|value| !value.is_empty()) {
+                outputs.insert(output.into(), json!(text));
+            }
+            logs.push(text);
+            continue;
+        }
+        if step.operation == "fs.list" {
+            let relative = step
+                .arguments
+                .get("path")
+                .map(|value| resolve_template(value, &variables))
+                .transpose()?
+                .unwrap_or_else(|| ".".into());
+            let entries = list_entries(state, workspace, &relative)?;
+            let objects: Vec<Value> = entries
+                .iter()
+                .map(|entry| {
+                    json!({
+                        "name": entry.name,
+                        "path": entry.path,
+                        "ext": entry.ext,
+                        "isDirectory": entry.is_directory,
+                        "size": entry.size,
+                    })
+                })
+                .collect();
+            if let Some(output) = step.output.as_deref().filter(|value| !value.is_empty()) {
+                outputs.insert(output.into(), json!(objects));
+            }
+            logs.push(if entries.is_empty() {
+                format!("目录为空。{relative}")
+            } else {
+                entries
+                    .iter()
+                    .map(|entry| {
+                        if entry.is_directory {
+                            format!("[dir] {}/", entry.name)
+                        } else {
+                            format!("[file] {}", entry.name)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
+            continue;
+        }
+
+        let arguments = resolve_step_arguments(step, &variables, definition)?;
+        if dry_run && is_write(&step.operation) {
+            let preview = format!("预览：{} {:?}", step.operation, arguments);
+            if let Some(output) = step.output.as_deref().filter(|value| !value.is_empty()) {
+                outputs.insert(output.into(), json!(preview));
+            }
+            logs.push(preview);
+            continue;
+        }
+        let result = execute_builtin(
+            state,
+            thread_id,
+            turn_id,
+            workspace,
+            &step.operation,
+            &Value::Object(arguments),
+            cancel,
+        )
+        .await?;
+        if let Some(output) = step.output.as_deref().filter(|value| !value.is_empty()) {
+            outputs.insert(output.into(), json!(result));
+        }
+        logs.push(result);
+    }
+
+    let content = logs
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if content.is_empty() {
+        Ok(format!("{} 完成。", definition.title))
+    } else if content.chars().count() > 12_000 {
+        Ok(format!(
+            "{}\n…（截断）",
+            content.chars().take(12_000).collect::<String>()
+        ))
+    } else {
+        Ok(content)
+    }
+}
+
+fn is_write(operation: &str) -> bool {
+    crate::toolbox::WRITE_OPERATIONS.contains(&operation)
+}
+
+fn resolve_step_arguments(
+    step: &ToolStep,
+    variables: &Map<String, Value>,
+    definition: &ToolDefinition,
+) -> Result<Map<String, Value>, String> {
+    let mut resolved = Map::new();
+    for (key, raw) in &step.arguments {
+        let value = resolve_template(raw, variables)?;
+        let boolean_parameter = definition
+            .parameters
+            .iter()
+            .any(|parameter| parameter.name == *key && parameter.kind == "boolean");
+        if boolean_parameter || key == "recursive" {
+            if value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("false") {
+                resolved.insert(key.clone(), json!(value.eq_ignore_ascii_case("true")));
+                continue;
+            }
+        }
+        resolved.insert(key.clone(), json!(value));
+    }
+    Ok(resolved)
+}
+
+fn resolve_template(template: &str, variables: &Map<String, Value>) -> Result<String, String> {
+    let Ok(pattern) = Regex::new(r"\{\{\s*([A-Za-z0-9_.]+)\s*\}\}") else {
+        return Ok(template.to_string());
+    };
+    let mut result = template.to_string();
+    for capture in pattern.captures_iter(template).collect::<Vec<_>>().iter().rev() {
+        let whole = capture.get(0).unwrap();
+        let token = capture.get(1).unwrap().as_str();
+        let value = lookup_token(token, variables)
+            .ok_or_else(|| format!("缺少变量：{token}"))?;
+        result.replace_range(whole.range(), &value_as_string(&value));
+    }
+    Ok(result)
+}
+
+fn lookup_token(token: &str, variables: &Map<String, Value>) -> Option<Value> {
+    let mut parts = token.split('.');
+    let first = parts.next()?;
+    let mut value = variables.get(first)?.clone();
+    for part in parts {
+        value = value.as_object()?.get(part)?.clone();
+    }
+    Some(value)
+}
+
+fn value_as_string(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Bool(flag) => {
+            if *flag {
+                "true".into()
+            } else {
+                "false".into()
+            }
+        }
+        Value::Number(number) => number.to_string(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
 }
 
 pub fn pending(state: &Arc<AppState>) -> Vec<ApprovalRequest> {
@@ -213,29 +693,92 @@ fn arg_bool(args: &Value, key: &str) -> bool {
     args.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
-fn do_list(state: &Arc<AppState>, workspace: &str, args: &Value) -> Result<String, String> {
-    let relative = arg(args, "path").unwrap_or(".");
+#[derive(Debug, Clone)]
+struct WorkspaceEntry {
+    name: String,
+    path: String,
+    ext: String,
+    is_directory: bool,
+    size: u64,
+}
+
+fn list_entries(
+    state: &Arc<AppState>,
+    workspace: &str,
+    relative: &str,
+) -> Result<Vec<WorkspaceEntry>, String> {
     let path = state.workspaces.fenced(workspace, relative)?;
     if !path.is_dir() {
         return Err(format!("{relative} 不是目录"));
     }
-    let mut rows = Vec::new();
+    let mut entries = Vec::new();
     for entry in std::fs::read_dir(&path).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
         let metadata = entry.metadata().map_err(|error| error.to_string())?;
         let name = entry.file_name().to_string_lossy().to_string();
-        if metadata.is_dir() {
-            rows.push(format!("{name}/"));
+        let relative_path = if relative == "." {
+            name.clone()
         } else {
-            rows.push(format!("{}  {} B", name, metadata.len()));
-        }
+            Path::new(relative).join(&name).to_string_lossy().to_string()
+        };
+        let ext = Path::new(&name)
+            .extension()
+            .map(|value| value.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        entries.push(WorkspaceEntry {
+            name,
+            path: relative_path,
+            ext,
+            is_directory: metadata.is_dir(),
+            size: metadata.len(),
+        });
     }
-    rows.sort();
+    entries.sort_by(|left, right| left.name.cmp(&right.name));
+    Ok(entries)
+}
+
+fn do_list(state: &Arc<AppState>, workspace: &str, args: &Value) -> Result<String, String> {
+    let relative = arg(args, "path").unwrap_or(".");
+    let entries = list_entries(state, workspace, relative)?;
+    let rows: Vec<String> = entries
+        .iter()
+        .map(|entry| {
+            if entry.is_directory {
+                format!("{}/", entry.name)
+            } else {
+                format!("{}  {} B", entry.name, entry.size)
+            }
+        })
+        .collect();
     if rows.is_empty() {
         Ok(format!("{} 是空目录", relative))
     } else {
         Ok(truncate(&rows.join("\n"), 24_000))
     }
+}
+
+fn do_stat(state: &Arc<AppState>, workspace: &str, args: &Value) -> Result<String, String> {
+    let relative = arg(args, "path").ok_or_else(|| "缺少 path".to_string())?;
+    let path = state.workspaces.fenced(workspace, relative)?;
+    let metadata = std::fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
+    let kind = if metadata.file_type().is_symlink() {
+        "symlink"
+    } else if metadata.is_dir() {
+        "directory"
+    } else {
+        "file"
+    };
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_secs())
+        .unwrap_or_default();
+    Ok(format!(
+        "{relative}\n类型：{kind}\n大小：{} B\n修改时间：{}",
+        metadata.len(),
+        modified
+    ))
 }
 
 fn do_read(state: &Arc<AppState>, workspace: &str, args: &Value) -> Result<String, String> {
@@ -593,13 +1136,116 @@ mod tests {
 
     #[test]
     fn tool_definitions_are_openai_shaped() {
-        let rows = definitions();
-        assert_eq!(rows.len(), 8);
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../plugins/com.flashcat.toolbox/plugin.json"
+        ))
+        .unwrap();
+        let seeds = crate::toolbox::from_manifest_values(
+            manifest
+                .get("tools")
+                .and_then(|tools| tools.as_array())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+        );
+        let rows = definitions_for(&seeds);
+        assert_eq!(rows.len(), 14);
         for row in rows {
             assert_eq!(row["type"], "function");
-            assert!(row["function"]["name"].as_str().unwrap().starts_with("fs."));
+            assert!(row["function"]["name"].as_str().unwrap().contains('.'));
             assert_eq!(row["function"]["parameters"]["type"], "object");
         }
+    }
+
+    #[test]
+    fn edited_tool_metadata_feeds_the_agent_schema() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../plugins/com.flashcat.toolbox/plugin.json"
+        ))
+        .unwrap();
+        let seeds = crate::toolbox::from_manifest_values(
+            manifest
+                .get("tools")
+                .and_then(|tools| tools.as_array())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+        );
+        let path = std::env::temp_dir().join(format!(
+            "flashcat-tool-schema-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let store = crate::toolbox::ToolboxStore::at(
+            path,
+            seeds,
+            "com.flashcat.toolbox@0.1.0".into(),
+            true,
+        );
+        let mut read = store.tool("fs.read").unwrap();
+        read.summary = "用自定义说明读取文件。".into();
+        store.update(read).unwrap();
+        store.set_enabled("fs.write", false).unwrap();
+        let definitions = definitions_for(&store.enabled_tools());
+        let read = definitions
+            .iter()
+            .find(|row| row["function"]["name"] == "fs.read")
+            .unwrap();
+        assert_eq!(
+            read["function"]["description"],
+            "用自定义说明读取文件。"
+        );
+        assert!(!definitions
+            .iter()
+            .any(|row| row["function"]["name"] == "fs.write"));
+    }
+
+    #[test]
+    fn recipes_resolve_inputs_items_and_boolean_arguments() {
+        let variables = json!({
+            "folder": "src",
+            "item": {"name": "a.txt", "path": "src/a.txt", "ext": "txt"},
+            "recursive": "true"
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        assert_eq!(
+            resolve_template("{{ folder }}/{{item.name}}", &variables).unwrap(),
+            "src/a.txt"
+        );
+        assert!(resolve_template("{{missing.value}}", &variables).is_err());
+
+        let definition = ToolDefinition {
+            parameters: vec![crate::toolbox::ToolParameter {
+                name: "recursive".into(),
+                kind: "boolean".into(),
+                ..crate::toolbox::ToolParameter::default()
+            }],
+            ..ToolDefinition::default()
+        };
+        let step = ToolStep {
+            operation: "fs.delete".into(),
+            arguments: BTreeMap::from([
+                ("path".into(), "{{item.path}}".into()),
+                ("recursive".into(), "{{recursive}}".into()),
+            ]),
+            ..ToolStep::default()
+        };
+        let resolved = resolve_step_arguments(&step, &variables, &definition).unwrap();
+        assert_eq!(resolved["path"], "src/a.txt");
+        assert_eq!(resolved["recursive"], true);
+    }
+
+    #[test]
+    fn meta_tool_definitions_decode_from_json() {
+        let definition = decode_definition(Some(&json!({
+            "id": "custom.todo",
+            "title": "找 TODO",
+            "summary": "搜索当前目录的 TODO。",
+            "steps": [{"operation": "fs.search", "arguments": {"query": "TODO"}, "output": "hits"}]
+        })))
+        .unwrap();
+        assert_eq!(definition.id, "custom.todo");
+        assert_eq!(definition.steps.len(), 1);
+        crate::toolbox::validate(&definition).unwrap();
     }
 
     #[test]

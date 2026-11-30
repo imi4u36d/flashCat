@@ -18,6 +18,7 @@ mod plugins;
 mod settings;
 mod state;
 mod text_tools;
+mod videos;
 mod tools;
 mod workspaces;
 
@@ -205,6 +206,7 @@ pub fn run() {
             commands::clear_chat,
             commands::send_message,
             commands::generate_image,
+            commands::generate_video,
             commands::stop_message,
             commands::logs,
             commands::clear_logs,

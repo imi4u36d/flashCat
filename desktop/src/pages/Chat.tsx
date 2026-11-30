@@ -11,6 +11,8 @@ import {
   type RefObject,
 } from "react";
 
+import { convertFileSrc } from "@tauri-apps/api/core";
+
 import { Icon } from "../components/Icon";
 import { MarkdownView } from "../components/Markdown";
 import { ModelPicker } from "../components/ModelPicker";
@@ -57,6 +59,7 @@ export function ChatPage() {
   const setPage = useApp((state) => state.setPage);
   const send = useApp((state) => state.send);
   const generateImage = useApp((state) => state.generateImage);
+  const generateVideo = useApp((state) => state.generateVideo);
   const stop = useApp((state) => state.stop);
   const toast = useApp((state) => state.toast);
   const draft = useApp((state) => state.composerDraft);
@@ -103,7 +106,9 @@ export function ChatPage() {
       selectedRow?.capabilities.includes("image"),
   );
   const supportsChat = selectedRow?.capabilities.includes("chat") ?? true;
+  const videoCapable = Boolean(selectedRow?.capabilities.includes("video"));
   const [imageMode, setImageMode] = useState(false);
+  const [videoMode, setVideoMode] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -118,10 +123,15 @@ export function ChatPage() {
   useEffect(() => {
     if (!imageCapable) {
       setImageMode(false);
-    } else if (!supportsChat) {
+    } else if (!supportsChat && !videoCapable) {
       setImageMode(true);
     }
-  }, [imageCapable, supportsChat, engine?.id, model]);
+    if (!videoCapable) {
+      setVideoMode(false);
+    } else if (!supportsChat && !imageCapable) {
+      setVideoMode(true);
+    }
+  }, [imageCapable, videoCapable, supportsChat, engine?.id, model]);
 
   const visibleMessages = useMemo(
     () => conversation.filter((message) => message.role !== "tool"),
@@ -165,6 +175,15 @@ export function ChatPage() {
       return;
     }
     if (streaming) return;
+    if (videoMode && videoCapable) {
+      const ok = await generateVideo(text, images);
+      if (ok) {
+        setDraft("");
+        setImages([]);
+        stickRef.current = true;
+      }
+      return;
+    }
     if (imageMode && imageCapable) {
       const ok = await generateImage(text, images);
       if (ok) {
@@ -302,6 +321,7 @@ export function ChatPage() {
         <div className="mx-auto w-full max-w-[700px]">
           {(streaming ||
             imageMode ||
+            videoMode ||
             (runtime &&
               runtime.state !== "ready" &&
               runtime.state !== "stopped" &&
@@ -312,11 +332,18 @@ export function ChatPage() {
                 <Spinner size={10} />
                 <span>
                   {livePhase ??
-                    (useApp.getState().streaming[activeTurnId ?? ""]?.kind === "image"
-                      ? "正在生成图片"
-                      : inferPhase(runtime) ?? "生成中")}
+                    (useApp.getState().streaming[activeTurnId ?? ""]?.kind === "video"
+                      ? "正在生成视频"
+                      : useApp.getState().streaming[activeTurnId ?? ""]?.kind === "image"
+                        ? "正在生成图片"
+                        : inferPhase(runtime) ?? "生成中")}
                 </span>
                 <span className="font-mono">· {duration(elapsed)}</span>
+              </>
+            ) : videoMode ? (
+              <>
+                <Icon name="film" size={11} className="text-accent" />
+                <span>视频模型 · 768×512 · 49 帧 · 20 步 · 发送后生成一段视频</span>
               </>
             ) : imageMode ? (
               <>
@@ -354,7 +381,16 @@ export function ChatPage() {
             reasoningEffort={snapshot.settings.reasoningEffort}
             imageMode={imageMode}
             imageCapable={imageCapable}
-            onToggleImageMode={() => setImageMode((value) => !value)}
+            videoMode={videoMode}
+            videoCapable={videoCapable}
+            onToggleImageMode={() => {
+              setImageMode((value) => !value);
+              setVideoMode(false);
+            }}
+            onToggleVideoMode={() => {
+              setVideoMode((value) => !value);
+              setImageMode(false);
+            }}
             onThinkingChange={(mode, effort) =>
               void useApp.getState().updateSettings({
                 thinkingMode: mode,
@@ -647,7 +683,11 @@ const AssistantMessage = memo(function AssistantMessage({
             className="working-orbit flex h-3.5 w-3.5 items-center justify-center rounded-full border border-t-transparent"
             style={{ borderColor: `${accent}66`, borderTopColor: accent }}
           />
-          {stream?.kind === "image" ? "正在生成图片" : "正在思考"}
+          {stream?.kind === "video"
+            ? "正在生成视频"
+            : stream?.kind === "image"
+              ? "正在生成图片"
+              : "正在思考"}
           <span className="font-mono text-[10.5px]">{duration(elapsed)}</span>
         </div>
       ) : null}
@@ -791,21 +831,27 @@ function MessageMedia({ message }: { message: ChatMessage }) {
         </div>
       ) : null}
       {message.videoPath ? (
-        <button
-          type="button"
-          onClick={() => open(message.videoPath!)}
-          className="flex h-[52px] items-center gap-2 rounded-[12px] border border-line bg-well px-3 text-left hover:border-line-strong"
-        >
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink2 shadow-sm">
-            <Icon name="play" size={11} />
-          </span>
-          <span className="min-w-0">
-            <span className="block text-[11px] font-medium text-ink">
+        <div className="overflow-hidden rounded-[12px] border border-line bg-black">
+          <video
+            controls
+            preload="metadata"
+            src={convertFileSrc(message.videoPath)}
+            className="max-h-[460px] w-full"
+          />
+          <div className="flex items-center gap-2 bg-surface px-3 py-1.5">
+            <Icon name="film" size={11} className="text-ink3" />
+            <span className="truncate font-mono text-[9.5px] text-ink3">
               {message.videoPath.split("/").pop()}
             </span>
-            <span className="block text-[9.5px] text-ink3">点击用默认应用打开</span>
-          </span>
-        </button>
+            <button
+              type="button"
+              onClick={() => open(message.videoPath!)}
+              className="ml-auto shrink-0 text-[9.5px] text-accent hover:underline"
+            >
+              用默认应用打开
+            </button>
+          </div>
+        </div>
       ) : null}
       {message.imageNote || message.videoNote ? (
         <div className="mt-1 font-mono text-[10px] text-ink3">
@@ -945,7 +991,10 @@ function Composer({
   reasoningEffort,
   imageMode,
   imageCapable,
+  videoMode,
+  videoCapable,
   onToggleImageMode,
+  onToggleVideoMode,
   onThinkingChange,
 }: {
   value: string;
@@ -966,7 +1015,10 @@ function Composer({
   reasoningEffort: Settings["reasoningEffort"];
   imageMode: boolean;
   imageCapable: boolean;
+  videoMode: boolean;
+  videoCapable: boolean;
   onToggleImageMode: () => void;
+  onToggleVideoMode: () => void;
   onThinkingChange: (mode: Settings["thinkingMode"], effort?: Settings["reasoningEffort"]) => void;
 }) {
   const canSend = value.trim().length > 0 || images.length > 0;
@@ -997,7 +1049,13 @@ function Composer({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
-        placeholder={imageMode ? "描述想生成的画面…" : "问问 FlashCat"}
+        placeholder={
+          videoMode
+            ? "描述想生成的视频…"
+            : imageMode
+              ? "描述想生成的画面…"
+              : "问问 FlashCat"
+        }
         rows={1}
         className="max-h-[180px] min-h-[40px] w-full resize-none bg-transparent px-1.5 py-1 text-[14.5px] leading-[1.6] text-ink outline-none placeholder:text-ink3"
       />
@@ -1024,6 +1082,22 @@ function Composer({
           >
             <Icon name={imageMode ? "image" : "chat"} size={12} />
             {imageMode ? "画图" : "对话"}
+          </button>
+        ) : null}
+        {videoCapable ? (
+          <button
+            type="button"
+            onClick={onToggleVideoMode}
+            title={videoMode ? "切换到对话模式" : "切换到视频模式"}
+            className={cx(
+              "inline-flex h-[28px] items-center gap-1 rounded-full px-2 text-[10.5px]",
+              videoMode
+                ? "bg-accent-soft text-accent"
+                : "text-ink3 hover:bg-well",
+            )}
+          >
+            <Icon name="film" size={12} />
+            视频
           </button>
         ) : null}
         <div className="flex min-w-0 flex-1 justify-center">

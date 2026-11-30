@@ -29,6 +29,11 @@ npm install
 npm run tauri dev
 ```
 
+构建时 `build.rs` 会用 `swiftc` 编译一个很小的 AVFoundation 视频封装 sidecar
+（`binaries/video-mux-<target>`，随 app 放进 `Contents/MacOS/video-mux`），
+所以运行时不依赖 ffmpeg；只需要 Xcode Command Line Tools 的 Swift 编译器。
+环境里已有 `FLASHCAT_VIDEO_MUX` 可覆盖 sidecar 路径，缺失时才会退回 ffmpeg。
+
 构建安装包：
 
 ```bash
@@ -93,8 +98,8 @@ desktop/
 | 模型广场搜索、排序、翻页、GGUF 量化选择 | 已接：Hugging Face / HF-Mirror；受限仓库需要令牌 |
 | Agent 工具执行与审批 | 已接：fs.list/read/search/write/mkdir/copy/move/delete；写入与删除弹窗审批；原生与文本工具方言 |
 | 图像生成 | 已接：引擎暴露 `/v1/images/generations` 时可直接出图，结果落盘并可进入画廊 |
+| 视频生成 | 已接：`/v1/video/generations` 的 SSE 进度、rgb8 帧 + PCM 音轨封装成 MP4；聊天内播放、画廊视频页、直接 MP4 透传 |
 | 菜单栏 | 已接基础托盘菜单：显示窗口、启停默认引擎、复制网关地址、退出 |
-| 视频生成 | 未接：画廊可展示历史消息里已有的视频 |
 | 控制接口的共享模型目录 | 未接 |
 
 已知边界的取舍：先保证「装好的引擎与模型能直接跑、对话与两种网关方言可用、界面与原版
@@ -115,19 +120,20 @@ desktop/
 
 ```bash
 cd desktop && npm run build          # tsc --noEmit + vite build
-cd desktop/src-tauri && cargo test   # 25 passed
+cd desktop/src-tauri && cargo test   # 28 passed
 cd desktop && npm run tauri build -- --debug --bundles app
 ```
 
 并用隔离的 `FLASHCAT_SUPPORT_DIR` 启动 `.app`，逐页截图与原生 flashCat 并排对照
 （对话、画廊、概览、模型、引擎、日志、设置、折叠侧栏、深色概览、图像结果）。
 运行时 pack 完整安装/校验/卸载、模型广场搜索与仓库文件枚举、Agent 工具执行与审批、
-图像生成都用本地假引擎实际跑过：
+图像与视频生成都用本地假引擎实际跑过：
 
 - pack：`mlx-serve 26.11.3` 从 `dist/packs` 安装 → manifest 校验 → 卸载；
 - 模型广场：HF-Mirror 搜索 GGUF、读取 `unsloth/Inkling-2-Mini-GGUF` 的 13 个量化；
 - Agent：`fs.list` 自动执行、`fs.write` 弹审批、拒绝后文件未改；
 - 图像：图像引擎返回 b64 后落盘，聊天与画廊都能渲染；
+- 视频：假引擎返回 5 帧 64×64 rgb8 + SSE progress，内置 AVFoundation sidecar 封装成 H.264 MP4（ffprobe: h264/64×64/5 帧），聊天内 `<video>` 与画廊视频页都能播放；
 - 控制接口的 `/v1/chat`、`/v1/tools/approvals` 也已用于上述自动化。
 
 网关用一个本地假引擎验证过：

@@ -28,7 +28,7 @@ export interface StreamState {
   reasoning: string;
   toolCalls: ToolCall[];
   tools: ToolActivity[];
-  kind: "chat" | "image";
+  kind: "chat" | "image" | "video";
   startedAt: number;
   firstTokenAt: number | null;
 }
@@ -50,7 +50,7 @@ interface Payloads {
     assistant: ChatMessage;
     engine: string;
     model: string;
-    kind?: "chat" | "image";
+    kind?: "chat" | "image" | "video";
   };
   "chat://delta": {
     threadId: string;
@@ -114,6 +114,7 @@ interface AppStore {
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   send: (text: string, images?: string[]) => Promise<boolean>;
   generateImage: (prompt: string, images?: string[]) => Promise<boolean>;
+  generateVideo: (prompt: string, images?: string[]) => Promise<boolean>;
   stop: (turnId: string) => Promise<void>;
   toast: (kind: Toast["kind"], message: string) => void;
   dismissToast: (id: string) => void;
@@ -724,6 +725,87 @@ export const useApp = create<AppStore>((set, get) => ({
               toolCalls: [],
               tools: [],
               kind: "image",
+              startedAt: Date.now(),
+              firstTokenAt: null,
+            },
+          },
+        });
+      }
+      return true;
+    } catch (error) {
+      get().toast("error", errorMessage(error));
+      return false;
+    }
+  },
+
+  generateVideo: async (prompt, images = []) => {
+    const { snapshot, selectedEngine, selectedModel } = get();
+    if (!snapshot || !selectedEngine || !selectedModel) {
+      get().toast("warning", "先选择一个视频模型");
+      return false;
+    }
+    try {
+      const receipt = await api.generateVideo({
+        engine: selectedEngine,
+        model: selectedModel,
+        prompt,
+        images,
+        workspaceId:
+          snapshot.chat.threads.find(
+            (thread) => thread.id === snapshot.chat.activeThreadId,
+          )?.workspaceId ?? null,
+      });
+      const current = get().snapshot;
+      if (current) {
+        const exists = current.chat.threads.some(
+          (thread) => thread.id === receipt.threadId,
+        );
+        const threads = exists
+          ? current.chat.threads.map((thread) =>
+              thread.id === receipt.threadId
+                ? {
+                    ...thread,
+                    messages: appendMessage(
+                      appendMessage(thread.messages, receipt.user),
+                      receipt.assistant,
+                    ),
+                  }
+                : thread,
+            )
+          : [
+              {
+                id: receipt.threadId,
+                title: receipt.user.content.slice(0, 28) || "新对话",
+                updatedAt: Date.now() / 1000,
+                pinnedAt: null,
+                workspaceId: null,
+                messages: [receipt.user, receipt.assistant],
+              },
+              ...current.chat.threads,
+            ];
+        set({
+          snapshot: {
+            ...current,
+            chat: {
+              ...current.chat,
+              activeThreadId: receipt.threadId,
+              conversation: appendMessage(
+                appendMessage(current.chat.conversation, receipt.user),
+                receipt.assistant,
+              ),
+              threads,
+            },
+          },
+          streaming: {
+            ...get().streaming,
+            [receipt.turnId]: {
+              threadId: receipt.threadId,
+              turnId: receipt.turnId,
+              content: "",
+              reasoning: "",
+              toolCalls: [],
+              tools: [],
+              kind: "video",
               startedAt: Date.now(),
               firstTokenAt: null,
             },

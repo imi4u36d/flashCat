@@ -26,7 +26,15 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$HOME/Library/Application Support/flashCat/**",
+          "/tmp/**",
+          "/private/tmp/**"
+        ]
+      }
     }
   },
   "bundle": {
@@ -34,6 +42,7 @@
     "targets": ["app", "dmg"],
     "category": "DeveloperTool",
     "shortDescription": "Local inference engines, chat and an OpenAI/Anthropic gateway",
+    "externalBin": ["binaries/video-mux"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

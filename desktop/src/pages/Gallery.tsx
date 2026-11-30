@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 
 import { Icon } from "../components/Icon";
 import { LocalImage, Modal, Segmented } from "../components/ui";
@@ -60,6 +61,12 @@ export function GalleryPage() {
     return rows.sort((left, right) => (right.createdAt ?? 0) - (left.createdAt ?? 0));
   }, [snapshot?.chat.threads]);
 
+  const hasImages = items.some((item) => item.kind === "image");
+  const hasVideos = items.some((item) => item.kind === "video");
+  useEffect(() => {
+    // Without any rendered image, opening on an empty tab hides real work.
+    if (tab === "image" && !hasImages && hasVideos) setTab("video");
+  }, [tab, hasImages, hasVideos]);
   const visible = items.filter((item) => item.kind === tab);
 
   return (
@@ -118,13 +125,29 @@ export function GalleryPage() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => void api.openPath(item.path)}
-                  className="flex aspect-square flex-col items-center justify-center gap-2 rounded-[12px] border border-line bg-well text-ink3 hover:border-line-strong"
+                  onClick={() => setActive(item)}
+                  className="group relative aspect-square overflow-hidden rounded-[12px] border border-line bg-black text-ink3 hover:border-line-strong"
                 >
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface text-ink2 shadow-sm">
-                    <Icon name="play" size={14} />
+                  <video
+                    muted
+                    preload="metadata"
+                    src={convertFileSrc(item.path)}
+                    onLoadedMetadata={(event) => {
+                      const video = event.currentTarget;
+                      if (video.duration > 0) {
+                        video.currentTime = Math.min(0.1, video.duration / 2);
+                      }
+                    }}
+                    className="h-full w-full object-cover opacity-90 transition-opacity group-hover:opacity-100"
+                  />
+                  <span className="absolute inset-0 flex items-center justify-center">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm">
+                      <Icon name="play" size={13} />
+                    </span>
                   </span>
-                  <span className="px-3 text-center text-[10.5px]">{item.path.split("/").pop()}</span>
+                  <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-3 pb-2 pt-6 text-left font-mono text-[9.5px] text-white">
+                    {item.path.split("/").pop()}
+                  </span>
                 </button>
               ),
             )}
@@ -140,8 +163,18 @@ export function GalleryPage() {
       >
         {active ? (
           <div className="space-y-3">
-            <div className="overflow-hidden rounded-[12px] border border-line bg-well">
-              <LocalImage path={active.path} className="max-h-[62vh] w-full object-contain" />
+            <div className="overflow-hidden rounded-[12px] border border-line bg-black">
+              {active.kind === "video" ? (
+                <video
+                  controls
+                  autoPlay
+                  preload="metadata"
+                  src={convertFileSrc(active.path)}
+                  className="max-h-[62vh] w-full"
+                />
+              ) : (
+                <LocalImage path={active.path} className="max-h-[62vh] w-full object-contain" />
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-ink3">
               <span className="font-mono">{active.model}</span>

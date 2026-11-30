@@ -614,6 +614,106 @@ pub async fn generate_image(
 }
 
 #[tauri::command]
+pub async fn generate_video(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+    prompt: String,
+    images: Option<Vec<String>>,
+    workspace_id: Option<String>,
+) -> Result<SendReceipt, String> {
+    let state = state.inner().clone();
+    if prompt.trim().is_empty() && images.as_ref().map(|rows| rows.is_empty()).unwrap_or(true) {
+        return Err("描述是空的".into());
+    }
+    let thread = state.chat.ensure_thread(workspace_id);
+    let user = ChatMessage::user(prompt.clone(), Some(model.clone()), images.unwrap_or_default());
+    let mut assistant = ChatMessage::assistant(model.clone());
+    assistant.streaming = true;
+    state.chat.append(&thread.id, user.clone());
+    state.chat.append(&thread.id, assistant.clone());
+    let turn_id = assistant.id.clone();
+    let cancel = state.chat.register_cancel(&turn_id);
+    state.emit(
+        "chat://start",
+        json!({
+            "threadId": thread.id,
+            "turnId": turn_id,
+            "user": user,
+            "assistant": assistant,
+            "engine": engine,
+            "model": model,
+            "kind": "video",
+        }),
+    );
+    let task_state = state.clone();
+    let thread_id = thread.id.clone();
+    let engine_task = engine.clone();
+    let model_task = model.clone();
+    let prompt_task = prompt.clone();
+    let assistant_task = assistant.clone();
+    let turn_task = turn_id.clone();
+    tauri::async_runtime::spawn(async move {
+        let started = crate::logs::now_seconds();
+        let result = crate::videos::generate(
+            &task_state,
+            &engine_task,
+            &model_task,
+            &prompt_task,
+            &thread_id,
+            &turn_task,
+            &cancel,
+        )
+        .await;
+        task_state.chat.forget_cancel(&turn_task);
+        let mut message = assistant_task;
+        message.streaming = false;
+        message.seconds = Some((crate::logs::now_seconds() - started).max(0.0));
+        match result {
+            Ok(video) => {
+                message.video_path = Some(video.path);
+                message.video_note = Some(video.note);
+                message.prompt_tokens = Some(0);
+                message.completion_tokens = Some(0);
+                task_state.chat.replace(&thread_id, message.clone());
+                task_state.emit(
+                    "chat://done",
+                    json!({
+                        "threadId": thread_id,
+                        "turnId": turn_task,
+                        "message": message,
+                        "interrupted": false,
+                        "duration": crate::logs::now_seconds() - started,
+                    }),
+                );
+            }
+            Err(error) => {
+                message.interrupted = true;
+                message.error = Some(error.clone());
+                task_state.chat.replace(&thread_id, message.clone());
+                task_state.emit(
+                    "chat://error",
+                    json!({
+                        "threadId": thread_id,
+                        "turnId": turn_task,
+                        "message": error,
+                        "assistant": message,
+                    }),
+                );
+            }
+        }
+        let snapshot = task_state.chat.snapshot();
+        task_state.emit("chat://threads", &snapshot);
+    });
+    Ok(SendReceipt {
+        thread_id: thread.id,
+        turn_id,
+        user,
+        assistant,
+    })
+}
+
+#[tauri::command]
 pub fn stop_message(state: Shared<'_>, turn_id: String) -> bool {
     state.chat.cancel(&turn_id)
 }

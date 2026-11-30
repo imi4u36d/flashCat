@@ -143,6 +143,13 @@ export const api = {
     images?: string[];
     workspaceId?: string | null;
   }) => call<SendReceipt>("generate_image", args),
+  generateVideo: (args: {
+    engine: string;
+    model: string;
+    prompt: string;
+    images?: string[];
+    workspaceId?: string | null;
+  }) => call<SendReceipt>("generate_video", args),
   stopMessage: (turnId: string) => call<boolean>("stop_message", { turnId }),
   resolveToolApproval: (id: string, approved: boolean) =>
     call<boolean>("resolve_tool_approval", { id, approved }),

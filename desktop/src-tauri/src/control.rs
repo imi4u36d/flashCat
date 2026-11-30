@@ -80,6 +80,7 @@ pub fn spawn(state: Arc<AppState>) {
             .route("/v1/tools/approvals", get(tool_approvals))
             .route("/v1/tools/approve", post(tool_approve))
             .route("/v1/images/generate", post(image_generate))
+            .route("/v1/videos/generate", post(video_generate))
             .route("/v1/hub/search", post(hub_search))
             .route("/v1/hub/repo", post(hub_repo))
             .route("/v1/packs", get(pack_index))
@@ -441,6 +442,41 @@ async fn image_generate(
         Ok(image) => json_response(
             StatusCode::OK,
             serde_json::to_value(image).unwrap_or(Value::Null),
+        ),
+        Err(message) => error(StatusCode::BAD_GATEWAY, "failed", &message),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct VideoBody {
+    engine: String,
+    model: String,
+    prompt: String,
+}
+
+async fn video_generate(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Json(body): Json<VideoBody>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    let cancel = CancellationToken::new();
+    match crate::videos::generate(
+        &state.app,
+        &body.engine,
+        &body.model,
+        &body.prompt,
+        "control",
+        "control",
+        &cancel,
+    )
+    .await
+    {
+        Ok(video) => json_response(
+            StatusCode::OK,
+            json!({"path": video.path, "note": video.note}),
         ),
         Err(message) => error(StatusCode::BAD_GATEWAY, "failed", &message),
     }

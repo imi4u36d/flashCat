@@ -75,6 +75,83 @@ export interface ModelRow {
   modified: number;
   quantization: string | null;
   family: string | null;
+  capabilities: string[];
+}
+
+export interface PackRelease {
+  version: string;
+  url: string;
+  sha256: string;
+  bytes: number;
+  minMacos: string;
+  notes: string;
+}
+
+export interface HubItem {
+  id: string;
+  downloads: number;
+  likes: number;
+  lastModified: string | null;
+  pipelineTag: string | null;
+  library: string | null;
+  tags: string[];
+  format: "gguf" | "mlx" | "unknown" | string;
+  gated: boolean;
+  bytes: number | null;
+}
+
+export interface HubPage {
+  items: HubItem[];
+  page: number;
+  hasMore: boolean;
+  source: string;
+  error: string | null;
+}
+
+export interface HubFile {
+  name: string;
+  bytes: number;
+  lfs: boolean;
+}
+
+export interface HubVariant {
+  id: string;
+  label: string;
+  bytes: number;
+}
+
+export interface HubRepo {
+  id: string;
+  format: "gguf" | "mlx" | "unknown" | string;
+  size: number;
+  files: HubFile[];
+  variants: HubVariant[];
+  requiresVariant: boolean;
+  gated: boolean;
+  tags: string[];
+  library: string | null;
+  suggestedEngines: string[];
+  error: string | null;
+}
+
+export interface PackIndexView {
+  engines: Record<string, PackRelease[]>;
+  installed: Record<string, string[]>;
+  source: string;
+  available: boolean;
+  error: string | null;
+}
+
+export interface PackTaskView {
+  id: string;
+  engine: string;
+  version: string;
+  state: "waiting" | "downloading" | "verifying" | "extracting" | "done" | "failed" | "cancelled";
+  received: number;
+  total: number;
+  phase: string;
+  error: string | null;
+  startedAt: number;
 }
 
 export interface Recommendation {
@@ -123,6 +200,25 @@ export interface ToolCall {
 export interface ToolResult {
   callId: string;
   content: string;
+}
+
+export interface ToolActivity {
+  callId: string;
+  name: string;
+  arguments: string;
+  status: "running" | "done";
+  result?: string;
+}
+
+export interface ApprovalRequest {
+  id: string;
+  threadId: string;
+  turnId: string;
+  tool: string;
+  title: string;
+  detail: string;
+  preview: string;
+  danger: boolean;
 }
 
 export interface ChatMessage {

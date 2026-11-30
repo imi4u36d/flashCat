@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Icon } from "../components/Icon";
+import { HubSheet } from "../components/HubSheet";
 import {
   Button,
   Card,
@@ -51,6 +52,7 @@ export function ModelsPage() {
   const [recommendations, setRecommendations] = useState<Record<string, Recommendation[]>>({});
   const [loadingRecs, setLoadingRecs] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ engine: EngineView; model: ModelRow } | null>(null);
   const [switchTarget, setSwitchTarget] = useState<{ engine: EngineView; model: ModelRow } | null>(null);
@@ -59,7 +61,7 @@ export function ModelsPage() {
 
   useEffect(() => {
     if (modelSquareOpen) {
-      setDownloadOpen(true);
+      setHubOpen(true);
       setModelSquareOpen(false);
     }
   }, [modelSquareOpen, setModelSquareOpen]);
@@ -317,6 +319,12 @@ export function ModelsPage() {
           </>
         )}
       </div>
+
+      <HubSheet
+        open={hubOpen}
+        onClose={() => setHubOpen(false)}
+        onManual={() => setDownloadOpen(true)}
+      />
 
       <CustomDownloadModal
         open={downloadOpen}

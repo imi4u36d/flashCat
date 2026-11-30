@@ -56,6 +56,7 @@ export function ChatPage() {
   const selectEngine = useApp((state) => state.selectEngine);
   const setPage = useApp((state) => state.setPage);
   const send = useApp((state) => state.send);
+  const generateImage = useApp((state) => state.generateImage);
   const stop = useApp((state) => state.stop);
   const toast = useApp((state) => state.toast);
   const draft = useApp((state) => state.composerDraft);
@@ -96,6 +97,13 @@ export function ChatPage() {
   const [images, setImages] = useState<string[]>([]);
   const [jumpVisible, setJumpVisible] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const selectedRow = engine?.models.find((row) => row.id === model);
+  const imageCapable = Boolean(
+    engine?.capabilities.includes("image") &&
+      selectedRow?.capabilities.includes("image"),
+  );
+  const supportsChat = selectedRow?.capabilities.includes("chat") ?? true;
+  const [imageMode, setImageMode] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -106,6 +114,14 @@ export function ChatPage() {
     const timer = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(timer);
   }, [streaming]);
+
+  useEffect(() => {
+    if (!imageCapable) {
+      setImageMode(false);
+    } else if (!supportsChat) {
+      setImageMode(true);
+    }
+  }, [imageCapable, supportsChat, engine?.id, model]);
 
   const visibleMessages = useMemo(
     () => conversation.filter((message) => message.role !== "tool"),
@@ -149,6 +165,15 @@ export function ChatPage() {
       return;
     }
     if (streaming) return;
+    if (imageMode && imageCapable) {
+      const ok = await generateImage(text, images);
+      if (ok) {
+        setDraft("");
+        setImages([]);
+        stickRef.current = true;
+      }
+      return;
+    }
     const activeRuntime = snapshot?.engines.find((row) => row.active)?.runtime;
     const crossEngine =
       snapshot?.activeEngine != null &&
@@ -276,6 +301,7 @@ export function ChatPage() {
 
         <div className="mx-auto w-full max-w-[700px]">
           {(streaming ||
+            imageMode ||
             (runtime &&
               runtime.state !== "ready" &&
               runtime.state !== "stopped" &&
@@ -284,8 +310,18 @@ export function ChatPage() {
             {streaming ? (
               <>
                 <Spinner size={10} />
-                <span>{livePhase ?? inferPhase(runtime) ?? "生成中"}</span>
+                <span>
+                  {livePhase ??
+                    (useApp.getState().streaming[activeTurnId ?? ""]?.kind === "image"
+                      ? "正在生成图片"
+                      : inferPhase(runtime) ?? "生成中")}
+                </span>
                 <span className="font-mono">· {duration(elapsed)}</span>
+              </>
+            ) : imageMode ? (
+              <>
+                <Icon name="image" size={11} className="text-accent" />
+                <span>图像模型 · 1024×1024 · 发送后生成一张图</span>
               </>
             ) : (
               <>
@@ -316,6 +352,9 @@ export function ChatPage() {
             onKeyDown={onKeyDown}
             thinkingMode={snapshot.settings.thinkingMode}
             reasoningEffort={snapshot.settings.reasoningEffort}
+            imageMode={imageMode}
+            imageCapable={imageCapable}
+            onToggleImageMode={() => setImageMode((value) => !value)}
             onThinkingChange={(mode, effort) =>
               void useApp.getState().updateSettings({
                 thinkingMode: mode,
@@ -585,7 +624,13 @@ const AssistantMessage = memo(function AssistantMessage({
         />
       ) : null}
 
-      {message.toolCalls.length ? <ToolCalls calls={message.toolCalls} /> : null}
+      {stream?.tools.length ? (
+        <StreamingToolList tools={stream.tools} />
+      ) : message.toolCalls.length ? (
+        <ToolCalls calls={message.toolCalls} results={message.toolResults} />
+      ) : null}
+
+      <MessageMedia message={message} />
 
       {content ? (
         streaming ? (
@@ -602,7 +647,7 @@ const AssistantMessage = memo(function AssistantMessage({
             className="working-orbit flex h-3.5 w-3.5 items-center justify-center rounded-full border border-t-transparent"
             style={{ borderColor: `${accent}66`, borderTopColor: accent }}
           />
-          正在思考
+          {stream?.kind === "image" ? "正在生成图片" : "正在思考"}
           <span className="font-mono text-[10.5px]">{duration(elapsed)}</span>
         </div>
       ) : null}
@@ -701,7 +746,126 @@ function estimateLiveRate(stream: StreamState): number | null {
   return tokens / seconds;
 }
 
-function ToolCalls({ calls }: { calls: ChatMessage["toolCalls"] }) {
+function MessageMedia({ message }: { message: ChatMessage }) {
+  const toast = useApp((state) => state.toast);
+  const paths = message.imagePaths.length
+    ? message.imagePaths
+    : message.imagePath
+      ? [message.imagePath]
+      : [];
+  if (!paths.length && !message.videoPath) return null;
+  const open = (path: string) => {
+    void api.openPath(path).catch((error) => toast("error", errorMessage(error)));
+  };
+  return (
+    <div className="mb-2">
+      {paths.length ? (
+        <div className={paths.length === 1 ? "max-w-[440px]" : "flex flex-wrap gap-1.5"}>
+          {paths.map((path, index) => (
+            <button
+              key={path}
+              type="button"
+              onClick={() => open(path)}
+              className="group relative overflow-hidden rounded-[12px] border border-line bg-well"
+              style={
+                paths.length === 1
+                  ? { width: "100%" }
+                  : { width: 164, height: 164 }
+              }
+            >
+              <LocalImage
+                path={path}
+                className={
+                  paths.length === 1
+                    ? "max-h-[440px] w-full object-contain"
+                    : "h-full w-full object-cover"
+                }
+              />
+              {paths.length > 1 ? (
+                <span className="absolute left-1.5 top-1.5 rounded-full bg-black/45 px-1.5 py-px font-mono text-[9px] text-white">
+                  {index + 1}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {message.videoPath ? (
+        <button
+          type="button"
+          onClick={() => open(message.videoPath!)}
+          className="flex h-[52px] items-center gap-2 rounded-[12px] border border-line bg-well px-3 text-left hover:border-line-strong"
+        >
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surface text-ink2 shadow-sm">
+            <Icon name="play" size={11} />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[11px] font-medium text-ink">
+              {message.videoPath.split("/").pop()}
+            </span>
+            <span className="block text-[9.5px] text-ink3">点击用默认应用打开</span>
+          </span>
+        </button>
+      ) : null}
+      {message.imageNote || message.videoNote ? (
+        <div className="mt-1 font-mono text-[10px] text-ink3">
+          {message.imageNote ?? message.videoNote}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function StreamingToolList({ tools }: { tools: StreamState["tools"] }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="mb-2 rounded-[10px] border border-line bg-well/40">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="flex h-[28px] w-full items-center gap-2 px-2.5 text-left"
+      >
+        <Icon name="tool" size={11} className="text-ink3" />
+        <span className="text-[10.5px] font-medium text-ink2">
+          工具调用 {tools.length} 项
+        </span>
+        <span className="ml-auto text-[9.5px] text-ink3">{open ? "收起" : "展开"}</span>
+      </button>
+      {open ? (
+        <div className="space-y-1 border-t border-line p-2">
+          {tools.map((tool) => (
+            <div key={tool.callId} className="rounded-[8px] bg-surface px-2.5 py-1.5">
+              <div className="flex items-center gap-1.5">
+                {tool.status === "running" ? (
+                  <Spinner size={10} />
+                ) : (
+                  <Icon name="check" size={10} className="text-good" />
+                )}
+                <Tag>{tool.name}</Tag>
+                <span className="truncate font-mono text-[9.5px] text-ink3">
+                  {tool.arguments}
+                </span>
+              </div>
+              {tool.result ? (
+                <pre className="selectable mt-1 max-h-[120px] overflow-auto whitespace-pre-wrap font-mono text-[9.5px] leading-4 text-ink3">
+                  {tool.result.slice(0, 1200)}
+                </pre>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ToolCalls({
+  calls,
+  results = [],
+}: {
+  calls: ChatMessage["toolCalls"];
+  results?: ChatMessage["toolResults"];
+}) {
   const [open, setOpen] = useState(calls.length <= 2);
   if (!calls.length) return null;
   return (
@@ -726,6 +890,11 @@ function ToolCalls({ calls }: { calls: ChatMessage["toolCalls"] }) {
               <pre className="selectable mt-1 max-h-[120px] overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-4 text-ink2">
                 {call.arguments || "{}"}
               </pre>
+              {results.find((result) => result.callId === call.id) ? (
+                <pre className="selectable mt-1 max-h-[160px] overflow-auto whitespace-pre-wrap rounded-[6px] bg-well px-2 py-1.5 font-mono text-[9.5px] leading-4 text-ink3">
+                  {results.find((result) => result.callId === call.id)?.content}
+                </pre>
+              ) : null}
             </div>
           ))}
         </div>
@@ -774,6 +943,9 @@ function Composer({
   onKeyDown,
   thinkingMode,
   reasoningEffort,
+  imageMode,
+  imageCapable,
+  onToggleImageMode,
   onThinkingChange,
 }: {
   value: string;
@@ -792,6 +964,9 @@ function Composer({
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   thinkingMode: Settings["thinkingMode"];
   reasoningEffort: Settings["reasoningEffort"];
+  imageMode: boolean;
+  imageCapable: boolean;
+  onToggleImageMode: () => void;
   onThinkingChange: (mode: Settings["thinkingMode"], effort?: Settings["reasoningEffort"]) => void;
 }) {
   const canSend = value.trim().length > 0 || images.length > 0;
@@ -822,7 +997,7 @@ function Composer({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
-        placeholder="问问 FlashCat"
+        placeholder={imageMode ? "描述想生成的画面…" : "问问 FlashCat"}
         rows={1}
         className="max-h-[180px] min-h-[40px] w-full resize-none bg-transparent px-1.5 py-1 text-[14.5px] leading-[1.6] text-ink outline-none placeholder:text-ink3"
       />
@@ -835,6 +1010,22 @@ function Composer({
         >
           <Icon name="plus" size={15} />
         </button>
+        {imageCapable ? (
+          <button
+            type="button"
+            onClick={onToggleImageMode}
+            title={imageMode ? "切换到对话模式" : "切换到画图模式"}
+            className={cx(
+              "inline-flex h-[28px] items-center gap-1 rounded-full px-2 text-[10.5px]",
+              imageMode
+                ? "bg-accent-soft text-accent"
+                : "text-ink3 hover:bg-well",
+            )}
+          >
+            <Icon name={imageMode ? "image" : "chat"} size={12} />
+            {imageMode ? "画图" : "对话"}
+          </button>
+        ) : null}
         <div className="flex min-w-0 flex-1 justify-center">
           <button
             type="button"

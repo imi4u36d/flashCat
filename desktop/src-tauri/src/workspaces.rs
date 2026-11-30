@@ -63,6 +63,51 @@ impl WorkspaceStore {
         }
     }
 
+    /// Resolve a relative path inside a working directory. Absolute paths,
+    /// `..` components and symlinks that escape the root are rejected before
+    /// the file system is touched.
+    pub fn fenced(&self, id: &str, relative: &str) -> Result<PathBuf, String> {
+        let workspace = self
+            .workspaces
+            .lock()
+            .iter()
+            .find(|workspace| workspace.path == id)
+            .cloned()
+            .ok_or_else(|| "工作目录已不在列表里".to_string())?;
+        let root = std::path::Path::new(&workspace.path)
+            .canonicalize()
+            .map_err(|error| error.to_string())?;
+        let candidate = std::path::Path::new(relative);
+        if candidate.is_absolute()
+            || candidate
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err("只接受工作目录内的相对路径".into());
+        }
+        let mut resolved = root.clone();
+        for component in candidate.components() {
+            let std::path::Component::Normal(part) = component else {
+                continue;
+            };
+            resolved.push(part);
+            if let Ok(metadata) = std::fs::symlink_metadata(&resolved) {
+                if metadata.file_type().is_symlink() {
+                    let target = resolved.canonicalize().map_err(|error| error.to_string())?;
+                    if !crate::paths::contains(&target, &root) {
+                        return Err("符号链接指向工作目录之外".into());
+                    }
+                    resolved = target;
+                }
+            }
+        }
+        let normalized = normalize(&resolved);
+        if !crate::paths::contains(&normalized, &root) {
+            return Err("路径越出了工作目录".into());
+        }
+        Ok(normalized)
+    }
+
     pub fn list(&self) -> Vec<Workspace> {
         self.workspaces.lock().clone()
     }
@@ -125,5 +170,61 @@ impl WorkspaceStore {
         if let Ok(text) = serde_json::to_string(&snapshot) {
             let _ = std::fs::write(&self.path, text);
         }
+    }
+}
+
+
+fn normalize(path: &std::path::Path) -> PathBuf {
+    let mut result = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                result.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => result.push(other.as_os_str()),
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fenced_paths_cannot_escape_or_follow_symlinks_out() {
+        let root = std::env::temp_dir().join(format!("flashcat-workspace-{}", uuid::Uuid::new_v4()));
+        let support = root.join("support");
+        let work = root.join("work");
+        std::fs::create_dir_all(&support).unwrap();
+        std::fs::create_dir_all(work.join("sub")).unwrap();
+        std::fs::write(work.join("sub/file.txt"), b"ok").unwrap();
+        let outside = root.join("outside.txt");
+        std::fs::write(&outside, b"secret").unwrap();
+        std::os::unix::fs::symlink(&outside, work.join("escape.txt")).unwrap();
+        let snapshot = serde_json::json!({
+            "version": 2,
+            "workspaces": [
+                {"path": work.display().to_string(), "name": "work", "sortIndex": 0}
+            ]
+        });
+        std::fs::write(
+            support.join("workspaces.json"),
+            serde_json::to_string(&snapshot).unwrap(),
+        )
+        .unwrap();
+        let paths = Paths {
+            home: root.clone(),
+            support,
+            logs: root.join("logs"),
+        };
+        let store = WorkspaceStore::load(&paths);
+        let id = work.display().to_string();
+        assert!(store.fenced(&id, "sub/file.txt").is_ok());
+        assert!(store.fenced(&id, "../outside.txt").is_err());
+        assert!(store.fenced(&id, "/etc/passwd").is_err());
+        assert!(store.fenced(&id, "escape.txt").is_err());
+        let _ = std::fs::remove_dir_all(root);
     }
 }

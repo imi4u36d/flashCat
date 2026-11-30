@@ -2,7 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -145,6 +145,29 @@ impl PluginRegistry {
                 }
             }
         }
+        // The two first-party packs are also embedded so a release bundle
+        // never loses the toolbox just because Resources/plugins is missing.
+        for (id, text) in [
+            ("com.flashcat.toolbox", include_str!("../../../plugins/com.flashcat.toolbox/plugin.json")),
+            ("com.flashcat.workspace-organizer", include_str!("../../../plugins/com.flashcat.workspace-organizer/plugin.json")),
+        ] {
+            if seen.contains(id) || removed.iter().any(|removed| removed == id) {
+                continue;
+            }
+            if let Ok(manifest) = serde_json::from_str::<PluginManifest>(text) {
+                let root = std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().and_then(Path::parent).map(Path::to_path_buf))
+                    .unwrap_or_else(|| PathBuf::from("/"))
+                    .join("Resources/plugins")
+                    .join(id);
+                loaded.push(Loaded {
+                    manifest,
+                    root,
+                    bundled: true,
+                });
+            }
+        }
         *self.plugins.lock() = loaded;
         *self.issues.lock() = issues;
     }
@@ -170,6 +193,10 @@ impl PluginRegistry {
                 path: loaded.root.display().to_string(),
             })
             .collect()
+    }
+
+    pub fn is_enabled(&self, id: &str) -> bool {
+        *self.state.lock().enabled.get(id).unwrap_or(&true)
     }
 
     pub fn set_enabled(&self, id: &str, enabled: bool) {

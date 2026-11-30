@@ -74,6 +74,19 @@ pub fn spawn(state: Arc<AppState>) {
         let router = Router::new()
             .route("/v1/health", get(health))
             .route("/v1/status", get(status))
+            .route("/v1/chat", get(chat_snapshot))
+            .route("/v1/chat/send", post(chat_send))
+            .route("/v1/chat/stop", post(chat_stop))
+            .route("/v1/tools/approvals", get(tool_approvals))
+            .route("/v1/tools/approve", post(tool_approve))
+            .route("/v1/images/generate", post(image_generate))
+            .route("/v1/hub/search", post(hub_search))
+            .route("/v1/hub/repo", post(hub_repo))
+            .route("/v1/packs", get(pack_index))
+            .route("/v1/packs/tasks", get(pack_tasks))
+            .route("/v1/packs/install", post(pack_install))
+            .route("/v1/packs/remove", post(pack_remove))
+            .route("/v1/packs/cancel", post(pack_cancel))
             .route("/v1/engines", get(engines))
             .route("/v1/engines/reload", post(reload_engines))
             .route("/v1/engines/{id}/{action}", post(engine_action))
@@ -246,6 +259,268 @@ async fn status(State(state): State<ControlState>, headers: HeaderMap) -> Respon
         return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
     }
     json_response(StatusCode::OK, status_document(&state.app, state.port))
+}
+
+#[derive(Debug, Deserialize)]
+struct HubSearchBody {
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    sort: Option<String>,
+    #[serde(default)]
+    format: Option<String>,
+    #[serde(default)]
+    page: Option<u32>,
+    #[serde(default)]
+    source: Option<String>,
+}
+
+async fn hub_search(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Json(body): Json<HubSearchBody>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    let page = crate::hub::search(
+        &state.app,
+        &body.query,
+        body.sort.as_deref().unwrap_or("downloads"),
+        body.format.as_deref().unwrap_or(""),
+        body.page.unwrap_or(0),
+        body.source.as_deref().unwrap_or("huggingFace"),
+    )
+    .await;
+    json_response(StatusCode::OK, serde_json::to_value(page).unwrap_or(Value::Null))
+}
+
+#[derive(Debug, Deserialize)]
+struct HubRepoBody {
+    repo: String,
+}
+
+async fn hub_repo(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Json(body): Json<HubRepoBody>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    let repo = crate::hub::repo(&state.app, &body.repo).await;
+    json_response(StatusCode::OK, serde_json::to_value(repo).unwrap_or(Value::Null))
+}
+
+#[derive(Debug, Deserialize)]
+struct ImageBody {
+    engine: String,
+    model: String,
+    prompt: String,
+}
+
+async fn chat_snapshot(State(state): State<ControlState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    json_response(
+        StatusCode::OK,
+        serde_json::to_value(state.app.chat.snapshot()).unwrap_or(Value::Null),
+    )
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatSendBody {
+    engine: String,
+    model: String,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    images: Option<Vec<String>>,
+    #[serde(default)]
+    workspace_id: Option<String>,
+}
+
+async fn chat_send(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Json(body): Json<ChatSendBody>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    match crate::commands::send_chat_impl(
+        state.app.clone(),
+        body.engine,
+        body.model,
+        body.text,
+        body.images,
+        body.workspace_id,
+    )
+    .await
+    {
+        Ok(receipt) => json_response(
+            StatusCode::OK,
+            serde_json::to_value(receipt).unwrap_or(Value::Null),
+        ),
+        Err(message) => error(StatusCode::BAD_REQUEST, "bad_request", &message),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatStopBody {
+    turn_id: String,
+}
+
+async fn chat_stop(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Json(body): Json<ChatStopBody>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    json_response(
+        StatusCode::OK,
+        json!({"ok": state.app.chat.cancel(&body.turn_id)}),
+    )
+}
+
+async fn tool_approvals(State(state): State<ControlState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    json_response(
+        StatusCode::OK,
+        serde_json::to_value(crate::tools::pending(&state.app)).unwrap_or(Value::Null),
+    )
+}
+
+#[derive(Debug, Deserialize)]
+struct ToolApproveBody {
+    id: String,
+    approved: bool,
+}
+
+async fn tool_approve(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Json(body): Json<ToolApproveBody>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    json_response(
+        StatusCode::OK,
+        json!({"ok": crate::tools::resolve(&state.app, &body.id, body.approved)}),
+    )
+}
+
+async fn image_generate(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Json(body): Json<ImageBody>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    let cancel = CancellationToken::new();
+    match crate::images::generate(
+        &state.app,
+        &body.engine,
+        &body.model,
+        &body.prompt,
+        "control",
+        "control",
+        &cancel,
+    )
+    .await
+    {
+        Ok(image) => json_response(
+            StatusCode::OK,
+            serde_json::to_value(image).unwrap_or(Value::Null),
+        ),
+        Err(message) => error(StatusCode::BAD_GATEWAY, "failed", &message),
+    }
+}
+
+async fn pack_index(State(state): State<ControlState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    json_response(
+        StatusCode::OK,
+        serde_json::to_value(crate::packs::PackInstaller::index(&state.app).await)
+            .unwrap_or(Value::Null),
+    )
+}
+
+async fn pack_tasks(State(state): State<ControlState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    json_response(
+        StatusCode::OK,
+        serde_json::to_value(state.app.packs_installer.tasks()).unwrap_or(Value::Null),
+    )
+}
+
+#[derive(Debug, Deserialize)]
+struct PackAction {
+    engine: String,
+    version: String,
+}
+
+async fn pack_install(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Json(body): Json<PackAction>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    match state
+        .app
+        .packs_installer
+        .start(&state.app, &body.engine, &body.version)
+        .await
+    {
+        Ok(task) => json_response(
+            StatusCode::OK,
+            serde_json::to_value(task).unwrap_or(Value::Null),
+        ),
+        Err(message) => error(StatusCode::BAD_REQUEST, "bad_request", &message),
+    }
+}
+
+async fn pack_remove(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Json(body): Json<PackAction>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    match crate::packs::remove_pack(&state.app, &body.engine, &body.version) {
+        Ok(()) => json_response(StatusCode::OK, json!({"ok": true, "message": "已卸载"})),
+        Err(message) => error(StatusCode::BAD_REQUEST, "bad_request", &message),
+    }
+}
+
+async fn pack_cancel(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    if let Some(id) = body.get("id").and_then(Value::as_str) {
+        state.app.packs_installer.cancel(id);
+    }
+    json_response(StatusCode::OK, json!({"ok": true, "message": "已请求取消"}))
 }
 
 async fn engines(State(state): State<ControlState>, headers: HeaderMap) -> Response {

@@ -4,8 +4,10 @@
 import { create } from "zustand";
 
 import { api, errorMessage, on } from "./lib/api";
+import { copyText } from "./lib/format";
 import type {
   AppSnapshot,
+  ApprovalRequest,
   ChatMessage,
   ChatSnapshot,
   ChatThread,
@@ -15,6 +17,7 @@ import type {
   PageId,
   RuntimeView,
   Settings,
+  ToolActivity,
   ToolCall,
 } from "./lib/types";
 
@@ -24,6 +27,8 @@ export interface StreamState {
   content: string;
   reasoning: string;
   toolCalls: ToolCall[];
+  tools: ToolActivity[];
+  kind: "chat" | "image";
   startedAt: number;
   firstTokenAt: number | null;
 }
@@ -45,6 +50,7 @@ interface Payloads {
     assistant: ChatMessage;
     engine: string;
     model: string;
+    kind?: "chat" | "image";
   };
   "chat://delta": {
     threadId: string;
@@ -68,11 +74,20 @@ interface Payloads {
   };
   "chat://phase": { threadId: string; turnId: string; phase: string };
   "chat://threads": ChatSnapshot;
+  "chat://tool": {
+    threadId: string;
+    turnId: string;
+    call: ToolCall;
+    status: "running" | "done";
+    result?: string;
+  };
+  "tool://approval": ApprovalRequest;
   "download://progress": DownloadTask;
   "settings://changed": Settings;
   "models://changed": { engine: string; model?: string };
   "plugins://changed": { id: string; enabled: boolean };
   "engine://active": { engineId: string };
+  "tray://copy-gateway": string;
 }
 
 interface AppStore {
@@ -85,6 +100,7 @@ interface AppStore {
   streaming: Record<string, StreamState>;
   chatPhase: { threadId: string; turnId: string; phase: string } | null;
   toasts: Toast[];
+  pendingApproval: ApprovalRequest | null;
   sidebarCollapsed: boolean;
   composerDraft: string;
   logsPaused: boolean;
@@ -97,9 +113,11 @@ interface AppStore {
   setSidebarCollapsed: (collapsed: boolean) => void;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   send: (text: string, images?: string[]) => Promise<boolean>;
+  generateImage: (prompt: string, images?: string[]) => Promise<boolean>;
   stop: (turnId: string) => Promise<void>;
   toast: (kind: Toast["kind"], message: string) => void;
   dismissToast: (id: string) => void;
+  resolveApproval: (approved: boolean) => Promise<void>;
   setComposerDraft: (draft: string) => void;
   setLogsPaused: (paused: boolean) => void;
   setModelSquareOpen: (open: boolean) => void;
@@ -168,6 +186,7 @@ export const useApp = create<AppStore>((set, get) => ({
   streaming: {},
   chatPhase: null,
   toasts: [],
+  pendingApproval: null,
   sidebarCollapsed: false,
   composerDraft: "",
   logsPaused: false,
@@ -260,6 +279,8 @@ export const useApp = create<AppStore>((set, get) => ({
               content: "",
               reasoning: "",
               toolCalls: [],
+              tools: [],
+              kind: payload.kind ?? "chat",
               startedAt: Date.now(),
               firstTokenAt: null,
             },
@@ -289,6 +310,42 @@ export const useApp = create<AppStore>((set, get) => ({
           },
         });
       }),
+      on<Payloads["chat://tool"]>("chat://tool", (payload) => {
+        const { streaming } = get();
+        const current = streaming[payload.turnId];
+        if (!current) return;
+        const existing = current.tools.find((tool) => tool.callId === payload.call.id);
+        const next = existing
+          ? current.tools.map((tool) =>
+              tool.callId === payload.call.id
+                ? {
+                    ...tool,
+                    status: payload.status,
+                    result: payload.result ?? tool.result,
+                    arguments: payload.call.arguments || tool.arguments,
+                  }
+                : tool,
+            )
+          : [
+              ...current.tools,
+              {
+                callId: payload.call.id,
+                name: payload.call.name,
+                arguments: payload.call.arguments,
+                status: payload.status,
+                result: payload.result,
+              },
+            ];
+        set({
+          streaming: {
+            ...streaming,
+            [payload.turnId]: { ...current, tools: next },
+          },
+        });
+      }),
+      on<Payloads["tool://approval"]>("tool://approval", (payload) => {
+        set({ pendingApproval: payload });
+      }),
       on<Payloads["chat://done"]>("chat://done", (payload) => {
         const { snapshot, streaming } = get();
         if (!snapshot) return;
@@ -312,6 +369,10 @@ export const useApp = create<AppStore>((set, get) => ({
           },
           streaming: nextStreaming,
           chatPhase: null,
+          pendingApproval:
+            get().pendingApproval?.turnId === payload.turnId
+              ? null
+              : get().pendingApproval,
         });
         if (payload.interrupted) {
           get().toast("info", "已停止生成");
@@ -341,6 +402,10 @@ export const useApp = create<AppStore>((set, get) => ({
           },
           streaming: nextStreaming,
           chatPhase: null,
+          pendingApproval:
+            get().pendingApproval?.turnId === payload.turnId
+              ? null
+              : get().pendingApproval,
         });
         get().toast("error", payload.message);
       }),
@@ -399,6 +464,10 @@ export const useApp = create<AppStore>((set, get) => ({
         const { snapshot } = get();
         if (!snapshot) return;
         set({ snapshot: { ...snapshot, plugins } });
+      }),
+      on<Payloads["tray://copy-gateway"]>("tray://copy-gateway", async (base) => {
+        const ok = await copyText(base || `http://127.0.0.1:${get().snapshot?.settings.gatewayPort ?? 9000}/v1`);
+        if (ok) get().toast("success", "网关地址已复制");
       }),
       on<Payloads["engine://active"]>("engine://active", ({ engineId }) => {
         const { snapshot } = get();
@@ -572,6 +641,89 @@ export const useApp = create<AppStore>((set, get) => ({
               content: "",
               reasoning: "",
               toolCalls: [],
+              tools: [],
+              kind: "chat",
+              startedAt: Date.now(),
+              firstTokenAt: null,
+            },
+          },
+        });
+      }
+      return true;
+    } catch (error) {
+      get().toast("error", errorMessage(error));
+      return false;
+    }
+  },
+
+  generateImage: async (prompt, images = []) => {
+    const { snapshot, selectedEngine, selectedModel } = get();
+    if (!snapshot || !selectedEngine || !selectedModel) {
+      get().toast("warning", "先选择一个图像模型");
+      return false;
+    }
+    try {
+      const receipt = await api.generateImage({
+        engine: selectedEngine,
+        model: selectedModel,
+        prompt,
+        images,
+        workspaceId:
+          snapshot.chat.threads.find(
+            (thread) => thread.id === snapshot.chat.activeThreadId,
+          )?.workspaceId ?? null,
+      });
+      const current = get().snapshot;
+      if (current) {
+        const exists = current.chat.threads.some(
+          (thread) => thread.id === receipt.threadId,
+        );
+        const threads = exists
+          ? current.chat.threads.map((thread) =>
+              thread.id === receipt.threadId
+                ? {
+                    ...thread,
+                    messages: appendMessage(
+                      appendMessage(thread.messages, receipt.user),
+                      receipt.assistant,
+                    ),
+                  }
+                : thread,
+            )
+          : [
+              {
+                id: receipt.threadId,
+                title: receipt.user.content.slice(0, 28) || "新对话",
+                updatedAt: Date.now() / 1000,
+                pinnedAt: null,
+                workspaceId: null,
+                messages: [receipt.user, receipt.assistant],
+              },
+              ...current.chat.threads,
+            ];
+        set({
+          snapshot: {
+            ...current,
+            chat: {
+              ...current.chat,
+              activeThreadId: receipt.threadId,
+              conversation: appendMessage(
+                appendMessage(current.chat.conversation, receipt.user),
+                receipt.assistant,
+              ),
+              threads,
+            },
+          },
+          streaming: {
+            ...get().streaming,
+            [receipt.turnId]: {
+              threadId: receipt.threadId,
+              turnId: receipt.turnId,
+              content: "",
+              reasoning: "",
+              toolCalls: [],
+              tools: [],
+              kind: "image",
               startedAt: Date.now(),
               firstTokenAt: null,
             },
@@ -601,6 +753,17 @@ export const useApp = create<AppStore>((set, get) => ({
 
   dismissToast: (id) =>
     set({ toasts: get().toasts.filter((toast) => toast.id !== id) }),
+
+  resolveApproval: async (approved) => {
+    const pending = get().pendingApproval;
+    if (!pending) return;
+    set({ pendingApproval: null });
+    try {
+      await api.resolveToolApproval(pending.id, approved);
+    } catch (error) {
+      get().toast("error", errorMessage(error));
+    }
+  },
 
   setComposerDraft: (draft) => set({ composerDraft: draft }),
 

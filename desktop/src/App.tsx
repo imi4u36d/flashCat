@@ -5,6 +5,7 @@ import { useEffect } from "react";
 
 import { BootScreen, ThemeSync, ToastHost, Topbar } from "./components/Chrome";
 import { Sidebar } from "./components/Sidebar";
+import { ToolApprovalModal } from "./components/ToolApproval";
 import { useApp } from "./store";
 import { ChatPage } from "./pages/Chat";
 import { EnginesPage } from "./pages/Engines";
@@ -59,6 +60,7 @@ export default function App() {
         </main>
       </div>
       <ToastHost />
+      <ToolApprovalModal />
     </div>
   );
 }

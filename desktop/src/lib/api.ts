@@ -13,6 +13,10 @@ import type {
   GatewayView,
   LogLine,
   ModelRow,
+  HubPage,
+  HubRepo,
+  PackIndexView,
+  PackTaskView,
   MetricsSnapshot,
   PluginView,
   Recommendation,
@@ -50,6 +54,21 @@ export const api = {
 
   engines: () => call<EngineView[]>("engines"),
   refreshPacks: () => call<EngineView[]>("refresh_packs"),
+  hubSearch: (args: {
+    query: string;
+    sort: string;
+    format: string;
+    page: number;
+    source: string;
+  }) => call<HubPage>("hub_search", args),
+  hubRepo: (repo: string) => call<HubRepo>("hub_repo", { repo }),
+  packIndex: () => call<PackIndexView>("pack_index"),
+  packTasks: () => call<PackTaskView[]>("pack_tasks"),
+  installPack: (engine: string, version: string) =>
+    call<PackTaskView>("install_pack", { engine, version }),
+  cancelPackInstall: (id: string) => call<void>("cancel_pack_install", { id }),
+  removePack: (engine: string, version: string) =>
+    call<void>("remove_pack", { engine, version }),
   startEngine: (engine: string, model?: string | null) =>
     call<RuntimeView>("start_engine", { engine, model: model ?? null }),
   stopEngine: (engine: string) => call<void>("stop_engine", { engine }),
@@ -117,7 +136,16 @@ export const api = {
     images?: string[];
     workspaceId?: string | null;
   }) => call<SendReceipt>("send_message", args),
+  generateImage: (args: {
+    engine: string;
+    model: string;
+    prompt: string;
+    images?: string[];
+    workspaceId?: string | null;
+  }) => call<SendReceipt>("generate_image", args),
   stopMessage: (turnId: string) => call<boolean>("stop_message", { turnId }),
+  resolveToolApproval: (id: string, approved: boolean) =>
+    call<boolean>("resolve_tool_approval", { id, approved }),
 
   logs: (limit?: number) => call<LogLine[]>("logs", { limit: limit ?? 400 }),
   clearLogs: (source?: string | null) =>

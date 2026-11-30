@@ -21,6 +21,7 @@ pub struct ModelRow {
     pub modified: f64,
     pub quantization: Option<String>,
     pub family: Option<String>,
+    pub capabilities: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -165,6 +166,7 @@ pub fn installed_models(paths: &Paths, engine: &str, layout: ModelLayout) -> Vec
                             .or_else(|| family_name(base))
                             .unwrap_or_else(|| "Splash".to_string()),
                     ),
+                    capabilities: model_capabilities(&path, base),
                 });
             }
           }
@@ -207,7 +209,86 @@ fn row_for(id: &str, engine: &str, path: &Path) -> ModelRow {
         modified,
         quantization,
         family: family_name(base),
+        capabilities: model_capabilities(path, base),
     }
+}
+
+/// What a weights directory can do, inferred without the engine running. The
+/// names mirror the capability tokens the engine reports when it is up.
+fn model_capabilities(path: &Path, name: &str) -> Vec<String> {
+    let lower_name = name.to_ascii_lowercase();
+    let directory = if path.is_file() {
+        path.parent().unwrap_or(path)
+    } else {
+        path
+    };
+    let index = std::fs::read_to_string(directory.join("model_index.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let config = std::fs::read_to_string(directory.join("config.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    if directory.join("video_vae.safetensors").exists() {
+        return vec!["video".into()];
+    }
+    if let Some(index) = index.as_ref() {
+        let class = index
+            .get("_class_name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if class.contains("video") {
+            return vec!["video".into()];
+        }
+        if class.contains("image") || (index.get("transformer").is_some() && index.get("vae").is_some()) {
+            return vec!["image".into()];
+        }
+    }
+    if let Some(config) = config.as_ref() {
+        let kind = config
+            .get("model_type")
+            .or_else(|| config.get("architecture"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if kind.contains("video") || ["wan", "ltx", "hunyuan"].iter().any(|token| kind.contains(token)) {
+            return vec!["video".into()];
+        }
+        if kind.contains("image") || kind.contains("diffusion") || kind.contains("flux") {
+            return vec!["image".into()];
+        }
+        if config.get("vision_config").is_some() {
+            return vec!["chat".into(), "vision".into()];
+        }
+        if kind.contains("vl") || kind.contains("vision") {
+            return vec!["chat".into(), "vision".into()];
+        }
+    }
+    if ["image", "flux", "diffusion", "qwen-image", "sd3", "sdxl"]
+        .iter()
+        .any(|token| lower_name.contains(token))
+    {
+        return vec!["image".into()];
+    }
+    if ["video", "wan2", "wan-2", "ltx", "hunyuanvideo", "fl2va", "t2v", "i2v"]
+        .iter()
+        .any(|token| lower_name.contains(token))
+    {
+        return vec!["video".into()];
+    }
+    let has_mmproj = std::fs::read_dir(directory)
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                name.contains("mmproj") && name.ends_with(".gguf")
+            })
+        })
+        .unwrap_or(false)
+        || directory.join("vision").exists();
+    if has_mmproj {
+        return vec!["chat".into(), "vision".into()];
+    }
+    vec!["chat".into()]
 }
 
 fn quant_token(name: &str) -> Option<String> {

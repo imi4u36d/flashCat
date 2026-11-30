@@ -89,15 +89,16 @@ desktop/
 | 插件目录扫描、启停、移除/恢复、工具清单 | 已接 |
 | 设置：外观、主题色、端口、对话参数、HF 端点/令牌、登录项 | 已接 |
 | 主题色预设（图标橙/杏桃/玫瑰/青瓷/靛蓝/紫罗兰/自定义） | 已接，首次启动读原生偏好 |
-| 引擎 pack 的应用内下载/安装 | 未接：按钮说明目录与 CLI 安装方式 |
-| 模型广场搜索、排序、翻页 | 未接：目前是「仓库 id + 量化」直接下载 |
-| Agent 工具执行与审批 | 未接：原生 `tool_calls` 已解析并展示，但不执行 |
-| 图像/视频生成、画廊导出 | 未接：画廊会列出历史消息里已有的生成结果 |
-| 菜单栏面板、DFlash2 draft 绑定 UI、上游版本检查 | 未接 |
+| 引擎 pack 的应用内安装 / 更新 / 卸载 | 已接：内嵌 pack-index、SHA-256、tar.gz 解包、引擎页安装面板 |
+| 模型广场搜索、排序、翻页、GGUF 量化选择 | 已接：Hugging Face / HF-Mirror；受限仓库需要令牌 |
+| Agent 工具执行与审批 | 已接：fs.list/read/search/write/mkdir/copy/move/delete；写入与删除弹窗审批；原生与文本工具方言 |
+| 图像生成 | 已接：引擎暴露 `/v1/images/generations` 时可直接出图，结果落盘并可进入画廊 |
+| 菜单栏 | 已接基础托盘菜单：显示窗口、启停默认引擎、复制网关地址、退出 |
+| 视频生成 | 未接：画廊可展示历史消息里已有的视频 |
 | 控制接口的共享模型目录 | 未接 |
 
 已知边界的取舍：先保证「装好的引擎与模型能直接跑、对话与两种网关方言可用、界面与原版
-同构」，再逐项补生成类与安装类能力。未接能力在界面上不伪装成可用。
+同构」，再补齐 pack 安装、模型广场、Agent 工具与图像生成。剩余项在界面上不伪装成可用。
 
 ## 安全与回环
 
@@ -114,12 +115,22 @@ desktop/
 
 ```bash
 cd desktop && npm run build          # tsc --noEmit + vite build
-cd desktop/src-tauri && cargo test   # 9 passed
+cd desktop/src-tauri && cargo test   # 25 passed
 cd desktop && npm run tauri build -- --debug --bundles app
 ```
 
 并用隔离的 `FLASHCAT_SUPPORT_DIR` 启动 `.app`，逐页截图与原生 flashCat 并排对照
-（对话、画廊、概览、模型、引擎、日志、设置）。网关用一个本地假引擎验证过：
+（对话、画廊、概览、模型、引擎、日志、设置、折叠侧栏、深色概览、图像结果）。
+运行时 pack 完整安装/校验/卸载、模型广场搜索与仓库文件枚举、Agent 工具执行与审批、
+图像生成都用本地假引擎实际跑过：
+
+- pack：`mlx-serve 26.11.3` 从 `dist/packs` 安装 → manifest 校验 → 卸载；
+- 模型广场：HF-Mirror 搜索 GGUF、读取 `unsloth/Inkling-2-Mini-GGUF` 的 13 个量化；
+- Agent：`fs.list` 自动执行、`fs.write` 弹审批、拒绝后文件未改；
+- 图像：图像引擎返回 b64 后落盘，聊天与画廊都能渲染；
+- 控制接口的 `/v1/chat`、`/v1/tools/approvals` 也已用于上述自动化。
+
+网关用一个本地假引擎验证过：
 
 - `GET /v1/models` 的 OpenAI 与 Anthropic 两种形状；
 - `POST /v1/chat/completions` 非流式与 SSE 流式；

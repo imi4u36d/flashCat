@@ -405,6 +405,15 @@ impl ChatStore {
         self.state.lock().cancellations.remove(turn_id);
     }
 
+    pub fn thread_workspace(&self, thread_id: &str) -> Option<String> {
+        self.state
+            .lock()
+            .threads
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .and_then(|thread| thread.workspace_id.clone())
+    }
+
     pub fn thread_messages(&self, thread_id: &str) -> Vec<ChatMessage> {
         self.state
             .lock()
@@ -460,6 +469,7 @@ pub struct StreamOutcome {
     pub content: String,
     pub reasoning: String,
     pub tool_calls: Vec<ToolCall>,
+    pub tool_results: Vec<ToolResult>,
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
     pub cached_tokens: u64,
@@ -481,7 +491,20 @@ pub struct StreamRequest<'a> {
 pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, String> {
     let state = request.state;
     let messages = state.chat.thread_messages(request.thread_id);
-    let body = build_request(state, request.engine, request.model, &messages)?;
+    let workspace = state.chat.thread_workspace(request.thread_id);
+    let descriptor = state
+        .packs
+        .read()
+        .latest(request.engine)
+        .map(|pack| pack.descriptor())
+        .unwrap_or_else(|| crate::engine::descriptor::descriptor(request.engine));
+    let tool_capable = descriptor
+        .capabilities
+        .iter()
+        .any(|capability| capability == "tool-use");
+    let tools_enabled = workspace.is_some()
+        && tool_capable
+        && crate::tools::available(state, request.thread_id);
 
     state.emit(
         "chat://phase",
@@ -492,27 +515,7 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         .prepare_model(state, request.engine, request.model)
         .await?;
     let port = view.port.ok_or_else(|| "引擎没有可用端口".to_string())?;
-
     let client = &state.http;
-    let response = client
-        .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
-        .header("Accept", "text/event-stream")
-        .header("Content-Type", "application/json")
-        .json(&body)
-        .timeout(Duration::from_secs(600))
-        .send()
-        .await
-        .map_err(|error| format!("请求引擎失败：{error}"))?;
-    if !response.status().is_success() {
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "引擎返回 {}：{}",
-            status.as_u16(),
-            text.chars().take(400).collect::<String>()
-        ));
-    }
-
     let meter_id = state
         .meter
         .start(request.engine, request.model, "chat", "flashCat");
@@ -520,110 +523,244 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
     let mut first_token_at: Option<f64> = None;
     let mut content = String::new();
     let mut reasoning = String::new();
-    let mut calls: Vec<ToolCall> = Vec::new();
+    let mut all_calls: Vec<ToolCall> = Vec::new();
+    let mut all_results: Vec<ToolResult> = Vec::new();
+    let mut extra: Vec<Value> = Vec::new();
     let mut usage = Usage::default();
     let mut finish_reason = None;
     let mut interrupted = false;
-    let mut buffer = String::new();
-    let mut stream = response.bytes_stream();
+    let mut rounds = 0;
 
-    loop {
-        tokio::select! {
-            _ = request.cancel.cancelled() => {
-                interrupted = true;
-                break;
-            }
-            chunk = stream.next() => {
-                let Some(chunk) = chunk else { break };
-                let chunk = chunk.map_err(|error| format!("读取流失败：{error}"))?;
-                buffer.push_str(&String::from_utf8_lossy(&chunk));
-                while let Some(index) = buffer.find('\n') {
-                    let line = buffer[..index].trim_end_matches('\r').to_string();
-                    buffer.drain(..=index);
-                    let Some(payload) = line.strip_prefix("data:") else { continue };
-                    let payload = payload.trim();
-                    if payload.is_empty() {
-                        continue;
-                    }
-                    if payload == "[DONE]" {
-                        continue;
-                    }
-                    let Ok(value) = serde_json::from_str::<Value>(payload) else { continue };
-                    let delta = value
-                        .get("choices")
-                        .and_then(Value::as_array)
-                        .and_then(|rows| rows.first())
-                        .cloned()
-                        .unwrap_or(Value::Null);
-                    let piece = delta
-                        .get("delta")
-                        .and_then(|delta| delta.get("content"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    let reason = reasoning_text(delta.get("delta").unwrap_or(&Value::Null));
-                    let delta_calls = delta
-                        .get("delta")
-                        .and_then(|delta| delta.get("tool_calls"))
-                        .and_then(Value::as_array);
-                    if !piece.is_empty() || !reason.is_empty() || delta_calls.map(|rows| !rows.is_empty()).unwrap_or(false) {
-                        if first_token_at.is_none() {
-                            first_token_at = Some(now_seconds());
-                            state.meter.first_token(&meter_id);
+    while rounds < 4 {
+        rounds += 1;
+        let settings = state.settings.read().value.clone();
+        let body = build_request(
+            &settings,
+            request.model,
+            &messages,
+            &extra,
+            tools_enabled,
+        )?;
+        let response = client
+            .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
+            .header("Accept", "text/event-stream")
+            .header("Content-Type", "application/json")
+            .json(&body)
+            .timeout(Duration::from_secs(600))
+            .send()
+            .await
+            .map_err(|error| format!("请求引擎失败：{error}"))?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let text = response.text().await.unwrap_or_default();
+            return Err(format!(
+                "引擎返回 {}：{}",
+                status.as_u16(),
+                text.chars().take(400).collect::<String>()
+            ));
+        }
+
+        let mut round_content = String::new();
+        let mut round_reasoning = String::new();
+        let mut round_calls: Vec<ToolCall> = Vec::new();
+        let mut round_usage = Usage::default();
+        let mut buffer = String::new();
+        let mut stream = response.bytes_stream();
+
+        loop {
+            tokio::select! {
+                _ = request.cancel.cancelled() => {
+                    interrupted = true;
+                    break;
+                }
+                chunk = stream.next() => {
+                    let Some(chunk) = chunk else { break };
+                    let chunk = chunk.map_err(|error| format!("读取流失败：{error}"))?;
+                    buffer.push_str(&String::from_utf8_lossy(&chunk));
+                    while let Some(index) = buffer.find('\n') {
+                        let line = buffer[..index].trim_end_matches('\r').to_string();
+                        buffer.drain(..=index);
+                        let Some(payload) = line.strip_prefix("data:") else { continue };
+                        let payload = payload.trim();
+                        if payload.is_empty() || payload == "[DONE]" {
+                            continue;
                         }
+                        let Ok(value) = serde_json::from_str::<Value>(payload) else { continue };
+                        let delta = value
+                            .get("choices")
+                            .and_then(Value::as_array)
+                            .and_then(|rows| rows.first())
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                        let piece = delta
+                            .get("delta")
+                            .and_then(|delta| delta.get("content"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        let reason = reasoning_text(delta.get("delta").unwrap_or(&Value::Null));
+                        let delta_calls = delta
+                            .get("delta")
+                            .and_then(|delta| delta.get("tool_calls"))
+                            .and_then(Value::as_array);
+                        if !piece.is_empty() || !reason.is_empty() || delta_calls.map(|rows| !rows.is_empty()).unwrap_or(false) {
+                            if first_token_at.is_none() {
+                                first_token_at = Some(now_seconds());
+                                state.meter.first_token(&meter_id);
+                            }
+                        }
+                        if !piece.is_empty() {
+                            round_content.push_str(&piece);
+                            state.meter.add_tokens(&meter_id, estimate_tokens(&piece));
+                        }
+                        if !reason.is_empty() {
+                            round_reasoning.push_str(&reason);
+                            state.meter.add_tokens(&meter_id, estimate_tokens(&reason));
+                        }
+                        if let Some(delta_calls) = delta_calls {
+                            merge_tool_calls(&mut round_calls, delta_calls);
+                        }
+                        if let Some(reason) = delta.get("finish_reason").and_then(Value::as_str) {
+                            finish_reason = Some(reason.to_string());
+                        }
+                        if let Some(raw_usage) = value.get("usage").filter(|usage| !usage.is_null()) {
+                            round_usage = Usage::parse(raw_usage);
+                        }
+                        state.emit(
+                            "chat://delta",
+                            json!({
+                                "threadId": request.thread_id,
+                                "turnId": request.turn_id,
+                                "content": piece,
+                                "reasoning": reason,
+                                "toolCalls": round_calls,
+                            }),
+                        );
                     }
-                    if !piece.is_empty() {
-                        content.push_str(&piece);
-                        state.meter.add_tokens(&meter_id, estimate_tokens(&piece));
-                    }
-                    if !reason.is_empty() {
-                        reasoning.push_str(&reason);
-                        state.meter.add_tokens(&meter_id, estimate_tokens(&reason));
-                    }
-                    if let Some(delta_calls) = delta_calls {
-                        merge_tool_calls(&mut calls, delta_calls);
-                    }
-                    if let Some(reason) = delta.get("finish_reason").and_then(Value::as_str) {
-                        finish_reason = Some(reason.to_string());
-                    }
-                    if let Some(raw_usage) = value.get("usage").filter(|usage| !usage.is_null()) {
-                        usage = Usage::parse(raw_usage);
-                    }
-                    state.emit(
-                        "chat://delta",
-                        json!({
-                            "threadId": request.thread_id,
-                            "turnId": request.turn_id,
-                            "content": piece,
-                            "reasoning": reason,
-                            "toolCalls": calls,
-                        }),
-                    );
                 }
             }
         }
-    }
-
-    if !interrupted && buffer.trim().starts_with("data:") {
-        // A final line may arrive without a trailing newline.
-        if let Some(payload) = buffer.trim().strip_prefix("data:") {
-            let payload = payload.trim();
-            if payload != "[DONE]" {
-                if let Ok(value) = serde_json::from_str::<Value>(payload) {
-                    if let Some(choices) = value.get("choices").and_then(Value::as_array) {
-                        if let Some(delta) = choices.first().and_then(|row| row.get("delta")) {
-                            if let Some(piece) = delta.get("content").and_then(Value::as_str) {
-                                content.push_str(piece);
+        if !interrupted && buffer.trim().starts_with("data:") {
+            if let Some(payload) = buffer.trim().strip_prefix("data:") {
+                let payload = payload.trim();
+                if payload != "[DONE]" {
+                    if let Ok(value) = serde_json::from_str::<Value>(payload) {
+                        if let Some(choices) = value.get("choices").and_then(Value::as_array) {
+                            if let Some(delta) = choices.first().and_then(|row| row.get("delta")) {
+                                if let Some(piece) = delta.get("content").and_then(Value::as_str) {
+                                    round_content.push_str(piece);
+                                }
+                                round_reasoning.push_str(&reasoning_text(delta));
                             }
-                            let reason = reasoning_text(delta);
-                            reasoning.push_str(&reason);
                         }
-                    }
-                    if let Some(raw_usage) = value.get("usage").filter(|usage| !usage.is_null()) {
-                        usage = Usage::parse(raw_usage);
+                        if let Some(raw_usage) = value.get("usage").filter(|usage| !usage.is_null()) {
+                            round_usage = Usage::parse(raw_usage);
+                        }
                     }
                 }
             }
+        }
+
+        if !round_content.is_empty() {
+            if !content.is_empty() {
+                content.push_str("\n\n");
+            }
+            content.push_str(&round_content);
+        }
+        if !round_reasoning.is_empty() {
+            if !reasoning.is_empty() {
+                reasoning.push_str("\n\n");
+            }
+            reasoning.push_str(&round_reasoning);
+        }
+        usage.prompt_tokens = round_usage.prompt_tokens.max(if rounds == 1 { usage.prompt_tokens } else { round_usage.prompt_tokens });
+        usage.completion_tokens = usage.completion_tokens.saturating_add(round_usage.completion_tokens);
+        usage.cached_tokens = usage.cached_tokens.saturating_add(round_usage.cached_tokens);
+        if round_usage.reasoning_tokens.is_some() {
+            usage.reasoning_tokens = Some(
+                usage.reasoning_tokens.unwrap_or(0)
+                    + round_usage.reasoning_tokens.unwrap_or(0),
+            );
+        }
+
+        if !interrupted && tools_enabled && round_calls.is_empty() {
+            let parsed = crate::text_tools::parse(&round_content);
+            if !parsed.calls.is_empty() {
+                round_calls = parsed.calls;
+                round_content = parsed.visible;
+            }
+        }
+        if interrupted || !tools_enabled || round_calls.is_empty() {
+            all_calls.extend(round_calls);
+            break;
+        }
+
+        let Some(workspace_id) = workspace.as_ref() else {
+            all_calls.extend(round_calls);
+            break;
+        };
+        let mut round_results: Vec<ToolResult> = Vec::new();
+        for call in &round_calls {
+            state.emit(
+                "chat://tool",
+                json!({
+                    "threadId": request.thread_id,
+                    "turnId": request.turn_id,
+                    "call": call,
+                    "status": "running",
+                }),
+            );
+            let result = crate::tools::execute(
+                state,
+                request.thread_id,
+                request.turn_id,
+                workspace_id,
+                call,
+                &request.cancel,
+            )
+            .await;
+            state.emit(
+                "chat://tool",
+                json!({
+                    "threadId": request.thread_id,
+                    "turnId": request.turn_id,
+                    "call": call,
+                    "status": "done",
+                    "result": result.chars().take(4000).collect::<String>(),
+                }),
+            );
+            round_results.push(ToolResult {
+                call_id: call.id.clone(),
+                content: result,
+            });
+            if request.cancel.is_cancelled() {
+                interrupted = true;
+                break;
+            }
+        }
+        let mut assistant_row = json!({
+            "role": "assistant",
+            "tool_calls": round_calls.iter().map(|call| json!({
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.name, "arguments": call.arguments}
+            })).collect::<Vec<_>>()
+        });
+        if !round_content.is_empty() {
+            assistant_row["content"] = Value::String(round_content);
+        }
+        extra.push(assistant_row);
+        for result in &round_results {
+            extra.push(json!({
+                "role": "tool",
+                "tool_call_id": result.call_id,
+                "content": result.content,
+            }));
+        }
+        all_results.extend(round_results);
+        all_calls.extend(round_calls);
+        if interrupted {
+            break;
         }
     }
 
@@ -635,7 +772,12 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         if usage.completion_tokens > 0 {
             usage.completion_tokens
         } else {
-            estimate_tokens(&content) + estimate_tokens(&reasoning) + calls.iter().map(|call| estimate_tokens(&call.arguments)).sum::<u64>()
+            estimate_tokens(&content)
+                + estimate_tokens(&reasoning)
+                + all_calls
+                    .iter()
+                    .map(|call| estimate_tokens(&call.arguments))
+                    .sum::<u64>()
         },
         usage.cached_tokens,
         finish_reason.clone(),
@@ -645,7 +787,8 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         seconds: elapsed,
         content,
         reasoning,
-        tool_calls: calls,
+        tool_calls: all_calls,
+        tool_results: all_results,
         prompt_tokens: usage.prompt_tokens,
         completion_tokens: usage.completion_tokens,
         cached_tokens: usage.cached_tokens,
@@ -657,12 +800,12 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
 }
 
 fn build_request(
-    state: &Arc<crate::state::AppState>,
-    engine: &str,
+    settings: &crate::settings::Settings,
     model: &str,
     messages: &[ChatMessage],
+    extra: &[Value],
+    tools_enabled: bool,
 ) -> Result<Value, String> {
-    let settings = state.settings.read().value.clone();
     let mut rows: Vec<Value> = Vec::new();
     if !settings.system_prompt.trim().is_empty() {
         rows.push(json!({"role": "system", "content": settings.system_prompt.trim()}));
@@ -699,6 +842,13 @@ fn build_request(
                 row["content"] = Value::String(message.content.clone());
             }
             rows.push(row);
+            for result in &message.tool_results {
+                rows.push(json!({
+                    "role": "tool",
+                    "tool_call_id": result.call_id,
+                    "content": result.content,
+                }));
+            }
             continue;
         }
         if message.content.is_empty() && message.user_image_paths.is_empty() {
@@ -720,6 +870,7 @@ fn build_request(
         }
     }
 
+    rows.extend(extra.iter().cloned());
     let mut body = json!({
         "model": model,
         "messages": rows,
@@ -734,7 +885,10 @@ fn build_request(
     if let Some(effort) = settings.effective_reasoning_effort() {
         body["reasoning_effort"] = json!(effort);
     }
-    let _ = engine;
+    if tools_enabled {
+        body["tools"] = json!(crate::tools::definitions());
+        body["tool_choice"] = json!("auto");
+    }
     Ok(body)
 }
 
@@ -862,6 +1016,7 @@ impl Default for StreamOutcome {
             content: String::new(),
             reasoning: String::new(),
             tool_calls: Vec::new(),
+            tool_results: Vec::new(),
             prompt_tokens: 0,
             completion_tokens: 0,
             cached_tokens: 0,
@@ -870,5 +1025,66 @@ impl Default for StreamOutcome {
             finish_reason: None,
             interrupted: false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(role: &str, content: &str) -> ChatMessage {
+        ChatMessage {
+            role: role.into(),
+            content: content.into(),
+            ..ChatMessage::default()
+        }
+    }
+
+    #[test]
+    fn tools_are_only_added_when_enabled() {
+        let settings = crate::settings::Settings::default();
+        let plain = build_request(&settings, "m", &[message("user", "hi")], &[], false).unwrap();
+        assert!(plain.get("tools").is_none());
+        let tooled = build_request(&settings, "m", &[message("user", "hi")], &[], true).unwrap();
+        assert!(tooled["tools"].as_array().unwrap().len() >= 8);
+        assert_eq!(tooled["tool_choice"], "auto");
+    }
+
+    #[test]
+    fn historical_tool_calls_are_replayed_with_results() {
+        let settings = crate::settings::Settings::default();
+        let mut assistant = message("assistant", "");
+        assistant.tool_calls = vec![ToolCall {
+            id: "call_1".into(),
+            name: "fs.list".into(),
+            arguments: "{\"path\":\".\"}".into(),
+        }];
+        assistant.tool_results = vec![ToolResult {
+            call_id: "call_1".into(),
+            content: "a.txt".into(),
+        }];
+        let body = build_request(
+            &settings,
+            "m",
+            &[message("user", "hi"), assistant],
+            &[],
+            true,
+        )
+        .unwrap();
+        let rows = body["messages"].as_array().unwrap();
+        assert_eq!(rows[1]["role"], "assistant");
+        assert_eq!(rows[1]["tool_calls"][0]["function"]["name"], "fs.list");
+        assert_eq!(rows[2]["role"], "tool");
+        assert_eq!(rows[2]["tool_call_id"], "call_1");
+        assert_eq!(rows[2]["content"], "a.txt");
+    }
+
+    #[test]
+    fn extra_rounds_follow_the_persisted_history() {
+        let settings = crate::settings::Settings::default();
+        let extra = vec![json!({"role": "tool", "tool_call_id": "x", "content": "ok"})];
+        let body = build_request(&settings, "m", &[message("user", "hi")], &extra, true).unwrap();
+        let rows = body["messages"].as_array().unwrap();
+        assert_eq!(rows.last().unwrap()["role"], "tool");
     }
 }

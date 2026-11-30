@@ -138,13 +138,21 @@ export function Sidebar() {
         collapsed ? "w-[68px]" : "w-[226px]",
       )}
     >
-      <div data-tauri-drag-region className="flex h-[52px] shrink-0 items-center justify-end px-2">
-        <IconButton
-          icon="sidebar"
-          label={collapsed ? "展开边栏" : "收起边栏"}
-          onClick={() => setCollapsed(!collapsed)}
-          className="text-ink3"
-        />
+      <div
+        data-tauri-drag-region
+        className={cx(
+          "flex shrink-0 items-center justify-end px-2",
+          collapsed ? "h-[44px]" : "h-[52px]",
+        )}
+      >
+        {!collapsed ? (
+          <IconButton
+            icon="sidebar"
+            label="收起边栏"
+            onClick={() => setCollapsed(true)}
+            className="text-ink3"
+          />
+        ) : null}
       </div>
 
       <nav className={cx("flex shrink-0 flex-col gap-0.5", collapsed ? "px-2" : "px-2")}>
@@ -186,6 +194,13 @@ export function Sidebar() {
               </span>
             </button>
             <div className="flex items-center gap-0.5">
+              {workspaces.length === 0 ? (
+                <IconButton
+                  icon="folder"
+                  label="打开工作目录"
+                  onClick={() => void addWorkspace()}
+                />
+              ) : null}
               <IconButton
                 icon={searchOpen ? "close" : "search"}
                 label="搜索会话"
@@ -382,9 +397,18 @@ export function Sidebar() {
           </div>
         </div>
       ) : (
-        <div className="mt-2 flex flex-1 flex-col items-center gap-2">
+        <div className="mt-1 flex flex-1 flex-col items-center gap-1.5">
           <IconButton icon="compose" label="新建对话" onClick={newChat} />
-          <div className="mt-auto pb-2">
+          <div className="mt-auto flex w-full flex-col items-center gap-1 border-t border-line pb-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCollapsed(false)}
+              className="flex h-9 w-9 items-center justify-center rounded-[9px] text-ink3 hover:bg-well hover:text-ink"
+              title="展开边栏"
+              aria-label="展开边栏"
+            >
+              <Icon name="chevronRight" size={15} />
+            </button>
             <button
               type="button"
               onClick={() => setPage("settings")}

@@ -61,6 +61,64 @@ pub fn update_settings(state: Shared<'_>, settings: Settings) -> Result<Settings
 }
 
 #[tauri::command]
+pub fn resolve_tool_approval(state: Shared<'_>, id: String, approved: bool) -> bool {
+    crate::tools::resolve(&state, &id, approved)
+}
+
+#[tauri::command]
+pub async fn hub_search(
+    state: Shared<'_>,
+    query: String,
+    sort: String,
+    format: String,
+    page: u32,
+    source: String,
+) -> Result<crate::hub::HubPage, String> {
+    let state = state.inner().clone();
+    Ok(crate::hub::search(&state, &query, &sort, &format, page, &source).await)
+}
+
+#[tauri::command]
+pub async fn hub_repo(state: Shared<'_>, repo: String) -> Result<crate::hub::HubRepo, String> {
+    let state = state.inner().clone();
+    Ok(crate::hub::repo(&state, &repo).await)
+}
+
+#[tauri::command]
+pub async fn pack_index(state: Shared<'_>) -> Result<crate::packs::PackIndexView, String> {
+    let state = state.inner().clone();
+    Ok(crate::packs::PackInstaller::index(&state).await)
+}
+
+#[tauri::command]
+pub fn pack_tasks(state: Shared<'_>) -> Vec<crate::packs::PackTaskView> {
+    state.packs_installer.tasks()
+}
+
+#[tauri::command]
+pub async fn install_pack(
+    state: Shared<'_>,
+    engine: String,
+    version: String,
+) -> Result<crate::packs::PackTaskView, String> {
+    let state = state.inner().clone();
+    state
+        .packs_installer
+        .start(&state, &engine, &version)
+        .await
+}
+
+#[tauri::command]
+pub fn cancel_pack_install(state: Shared<'_>, id: String) {
+    state.packs_installer.cancel(&id);
+}
+
+#[tauri::command]
+pub fn remove_pack(state: Shared<'_>, engine: String, version: String) -> Result<(), String> {
+    crate::packs::remove_pack(&state, &engine, &version)
+}
+
+#[tauri::command]
 pub fn engines(state: Shared<'_>) -> Vec<EngineView> {
     state.engine_views()
 }
@@ -324,6 +382,17 @@ pub async fn send_message(
     workspace_id: Option<String>,
 ) -> Result<SendReceipt, String> {
     let state = state.inner().clone();
+    send_chat_impl(state, engine, model, text, images, workspace_id).await
+}
+
+pub async fn send_chat_impl(
+    state: Arc<AppState>,
+    engine: String,
+    model: String,
+    text: String,
+    images: Option<Vec<String>>,
+    workspace_id: Option<String>,
+) -> Result<SendReceipt, String> {
     if model.trim().is_empty() {
         return Err("先选择一个模型".into());
     }
@@ -346,6 +415,7 @@ pub async fn send_message(
             "assistant": assistant,
             "engine": engine,
             "model": model,
+            "kind": "chat",
         }),
     );
 
@@ -377,6 +447,7 @@ pub async fn send_message(
                     Some(outcome.reasoning)
                 };
                 message.tool_calls = outcome.tool_calls;
+                message.tool_results = outcome.tool_results;
                 message.prompt_tokens = Some(outcome.prompt_tokens);
                 message.completion_tokens = Some(outcome.completion_tokens);
                 message.cached_tokens = Some(outcome.cached_tokens);
@@ -433,6 +504,107 @@ pub async fn send_message(
         task_state.emit("chat://threads", &snapshot);
     });
 
+    Ok(SendReceipt {
+        thread_id: thread.id,
+        turn_id,
+        user,
+        assistant,
+    })
+}
+
+#[tauri::command]
+pub async fn generate_image(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+    prompt: String,
+    images: Option<Vec<String>>,
+    workspace_id: Option<String>,
+) -> Result<SendReceipt, String> {
+    let state = state.inner().clone();
+    if prompt.trim().is_empty() && images.as_ref().map(|rows| rows.is_empty()).unwrap_or(true) {
+        return Err("描述是空的".into());
+    }
+    let thread = state.chat.ensure_thread(workspace_id);
+    let user = ChatMessage::user(prompt.clone(), Some(model.clone()), images.unwrap_or_default());
+    let mut assistant = ChatMessage::assistant(model.clone());
+    assistant.streaming = true;
+    state.chat.append(&thread.id, user.clone());
+    state.chat.append(&thread.id, assistant.clone());
+    let turn_id = assistant.id.clone();
+    let cancel = state.chat.register_cancel(&turn_id);
+    state.emit(
+        "chat://start",
+        json!({
+            "threadId": thread.id,
+            "turnId": turn_id,
+            "user": user,
+            "assistant": assistant,
+            "engine": engine,
+            "model": model,
+            "kind": "image",
+        }),
+    );
+    let task_state = state.clone();
+    let thread_id = thread.id.clone();
+    let engine_task = engine.clone();
+    let model_task = model.clone();
+    let prompt_task = prompt.clone();
+    let assistant_task = assistant.clone();
+    let turn_task = turn_id.clone();
+    tauri::async_runtime::spawn(async move {
+        let started = crate::logs::now_seconds();
+        let result = crate::images::generate(
+            &task_state,
+            &engine_task,
+            &model_task,
+            &prompt_task,
+            &thread_id,
+            &turn_task,
+            &cancel,
+        )
+        .await;
+        task_state.chat.forget_cancel(&turn_task);
+        let mut message = assistant_task;
+        message.streaming = false;
+        message.seconds = Some((crate::logs::now_seconds() - started).max(0.0));
+        match result {
+            Ok(generated) => {
+                message.image_paths = generated.paths.clone();
+                message.image_path = generated.paths.first().cloned();
+                message.image_note = Some(generated.note);
+                message.prompt_tokens = Some(0);
+                message.completion_tokens = Some(0);
+                task_state.chat.replace(&thread_id, message.clone());
+                task_state.emit(
+                    "chat://done",
+                    json!({
+                        "threadId": thread_id,
+                        "turnId": turn_task,
+                        "message": message,
+                        "interrupted": false,
+                        "duration": crate::logs::now_seconds() - started,
+                    }),
+                );
+            }
+            Err(error) => {
+                message.interrupted = true;
+                message.error = Some(error.clone());
+                task_state.chat.replace(&thread_id, message.clone());
+                task_state.emit(
+                    "chat://error",
+                    json!({
+                        "threadId": thread_id,
+                        "turnId": turn_task,
+                        "message": error,
+                        "assistant": message,
+                    }),
+                );
+            }
+        }
+        let snapshot = task_state.chat.snapshot();
+        task_state.emit("chat://threads", &snapshot);
+    });
     Ok(SendReceipt {
         thread_id: thread.id,
         turn_id,

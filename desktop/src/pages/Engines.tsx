@@ -17,9 +17,9 @@ import {
   Switch,
   useClickOutside,
 } from "../components/ui";
-import { api, errorMessage } from "../lib/api";
-import { stateLabel } from "../lib/format";
-import type { EngineView, Tuning } from "../lib/types";
+import { api, errorMessage, on } from "../lib/api";
+import { bytes, stateLabel } from "../lib/format";
+import type { EngineView, PackIndexView, PackTaskView, Tuning } from "../lib/types";
 import { useApp } from "../store";
 
 export function EnginesPage() {
@@ -32,10 +32,58 @@ export function EnginesPage() {
   const engines = snapshot?.engines ?? [];
   const [configTarget, setConfigTarget] = useState<EngineView | null>(null);
   const [installTarget, setInstallTarget] = useState<EngineView | null>(null);
+  const [packIndex, setPackIndex] = useState<PackIndexView | null>(null);
+  const [packTasks, setPackTasks] = useState<PackTaskView[]>([]);
+  const [removeTarget, setRemoveTarget] = useState<{ engine: EngineView; version: string } | null>(null);
   const [confirm, setConfirm] = useState<{ kind: "stop" | "restart"; engine: EngineView } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const menuRef = useClickOutside<HTMLDivElement>(() => setMenuFor(null));
+
+  const loadPackIndex = async () => {
+    try {
+      setPackIndex(await api.packIndex());
+    } catch (error) {
+      toast("error", errorMessage(error));
+    }
+  };
+
+  useEffect(() => {
+    void loadPackIndex();
+    void api.packTasks().then(setPackTasks).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+    void on<PackTaskView>("pack://progress", (task) => {
+      setPackTasks((current) => {
+        const exists = current.some((row) => row.id === task.id);
+        return exists ? current.map((row) => (row.id === task.id ? task : row)) : [...current, task];
+      });
+      if (task.state === "done") {
+        toast("success", `${task.engine} ${task.version} 已安装`);
+        void refresh();
+        void loadPackIndex();
+      } else if (task.state === "failed") {
+        toast("error", task.error ?? "运行时安装失败");
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisteners.push(fn);
+    });
+    void on<{ engine: string }>("packs://changed", () => {
+      void refresh();
+      void loadPackIndex();
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisteners.push(fn);
+    });
+    return () => {
+      disposed = true;
+      for (const fn of unlisteners) fn();
+    };
+  }, []);
 
   const start = async (engine: EngineView) => {
     const model = engine.lastModel ?? engine.models[0]?.id ?? null;
@@ -124,6 +172,15 @@ export function EnginesPage() {
                       {engine.active && running ? (
                         <span className="text-[10px] text-ink3">· {stateLabel(runtime.state)}</span>
                       ) : null}
+                      {latestNewer(engine, packIndex) ? (
+                        <button
+                          type="button"
+                          onClick={() => setInstallTarget(engine)}
+                          className="rounded-full border border-accent-line bg-accent-soft px-1.5 py-px text-[9.5px] font-medium text-accent"
+                        >
+                          v{latestNewer(engine, packIndex)} 可更新
+                        </button>
+                      ) : null}
                     </div>
                     <div className="mt-1 flex items-center gap-1 text-[10.5px] text-ink3">
                       <span className="font-mono">
@@ -162,6 +219,17 @@ export function EnginesPage() {
                             <EngineMenuItem icon="refresh" label="重启" onClick={() => { setMenuFor(null); setConfirm({ kind: "restart", engine }); }} />
                             <div className="my-1 h-px bg-line" />
                             <EngineMenuItem icon="pin" label="设为默认" onClick={() => void setDefault(engine)} />
+                            <EngineMenuItem icon="download" label="安装 / 更新运行时…" onClick={() => { setMenuFor(null); setInstallTarget(engine); }} />
+                            {engine.installed?.removable ? (
+                              <EngineMenuItem
+                                icon="trash"
+                                label="卸载运行时…"
+                                onClick={() => {
+                                  setMenuFor(null);
+                                  if (engine.installed) setRemoveTarget({ engine, version: engine.installed.version });
+                                }}
+                              />
+                            ) : null}
                             <EngineMenuItem icon="folder" label="显示 pack" onClick={() => { setMenuFor(null); if (engine.installed) void api.revealPath(engine.installed.root); }} />
                             <EngineMenuItem icon="external" label="上游仓库" onClick={() => { setMenuFor(null); if (engine.upstreamRepository) void api.openPath(`https://github.com/${engine.upstreamRepository}`); }} />
                             <EngineMenuItem icon="logs" label="查看日志" onClick={() => { setMenuFor(null); setPage("logs"); }} />
@@ -225,57 +293,58 @@ export function EnginesPage() {
         }}
       />
 
-      <Modal
-        open={Boolean(installTarget)}
+      <PackSheet
+        engine={installTarget}
+        index={packIndex}
+        tasks={packTasks}
         onClose={() => setInstallTarget(null)}
-        title={`安装 ${installTarget?.name ?? ""} 运行时`}
-        width={520}
+        onReload={() => void loadPackIndex()}
+        onInstall={async (version) => {
+          if (!installTarget) return;
+          try {
+            const task = await api.installPack(installTarget.id, version);
+            setPackTasks((current) => [...current.filter((row) => row.id !== task.id), task]);
+          } catch (error) {
+            toast("error", errorMessage(error));
+          }
+        }}
+        onCancel={(id) => void api.cancelPackInstall(id)}
+      />
+
+      <Modal
+        open={Boolean(removeTarget)}
+        onClose={() => setRemoveTarget(null)}
+        title="卸载运行时"
+        width={430}
         footer={
           <>
-            <Button
-              variant="ghost"
-              icon="folder"
-              onClick={() => {
-                if (!snapshot) return;
-                void api.revealPath(`${snapshot.supportDir}/engines`).catch(() => {
-                  void api.openPath(snapshot.supportDir);
-                });
-              }}
-            >
-              打开 engines 目录
+            <Button variant="ghost" onClick={() => setRemoveTarget(null)}>
+              取消
             </Button>
             <Button
-              variant="secondary"
-              icon="refresh"
+              variant="danger"
               onClick={async () => {
+                if (!removeTarget) return;
                 try {
-                  await api.refreshPacks();
+                  await api.removePack(removeTarget.engine.id, removeTarget.version);
+                  toast("success", "运行时已卸载；模型与设置保留");
+                  setRemoveTarget(null);
                   await refresh();
-                  setInstallTarget(null);
-                  toast("success", "已重新扫描");
+                  await loadPackIndex();
                 } catch (error) {
                   toast("error", errorMessage(error));
                 }
               }}
             >
-              重新扫描
+              卸载
             </Button>
           </>
         }
       >
-        <div className="space-y-3">
-          <p className="text-[12px] leading-5 text-ink2">
-            运行时 pack 不随应用打包。把 <span className="font-mono">{installTarget?.id}</span> 的
-            pack 放进下面的目录，目录里要有 <span className="font-mono">manifest.json</span>，然后重新扫描：
-          </p>
-          <div className="selectable break-all rounded-[9px] bg-well px-2.5 py-2 font-mono text-[10px] text-ink2">
-            {snapshot?.supportDir}/engines/{installTarget?.id}/&lt;version&gt;
-          </div>
-          <p className="text-[10.5px] leading-4 text-ink3">
-            也可以继续用命令行安装：<span className="font-mono">flashcat engines install {installTarget?.id}</span>
-            （新栈的控制接口已兼容状态、引擎启停、模型与设置路由）。
-          </p>
-        </div>
+        <p className="text-[12.5px] leading-5 text-ink2">
+          只删除 <span className="font-mono">{removeTarget?.engine.id}</span> 的运行时目录，不删除模型、
+          会话或设置。卸载后这个引擎不能启动，直到重新安装。
+        </p>
       </Modal>
 
       <Modal
@@ -317,7 +386,7 @@ function EngineMenuItem({
   label,
   onClick,
 }: {
-  icon: "play" | "stop" | "refresh" | "pin" | "folder" | "external" | "logs";
+  icon: "play" | "stop" | "refresh" | "pin" | "folder" | "external" | "logs" | "download" | "trash";
   label: string;
   onClick: () => void;
 }) {
@@ -563,5 +632,243 @@ function ConfigField({
         }}
       />
     </Field>
+  );
+}
+
+
+function latestNewer(engine: EngineView, index: PackIndexView | null): string | null {
+  if (!engine.installed || !index) return null;
+  const latest = index.engines[engine.id]?.[0]?.version;
+  if (!latest) return null;
+  return compareVersion(latest, engine.installed.version) > 0 ? latest : null;
+}
+
+function compareVersion(left: string, right: string): number {
+  const parts = (value: string) =>
+    value
+      .split(/[^0-9A-Za-z]+/)
+      .filter(Boolean)
+      .map((part) => {
+        const number = Number(part);
+        return Number.isNaN(number) ? part.toLowerCase() : number;
+      });
+  const a = parts(left);
+  const b = parts(right);
+  const length = Math.max(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    const one = a[index] ?? 0;
+    const two = b[index] ?? 0;
+    if (one === two) continue;
+    if (typeof one === "number" && typeof two === "number") return one - two;
+    return String(one).localeCompare(String(two));
+  }
+  return 0;
+}
+
+function PackSheet({
+  engine,
+  index,
+  tasks,
+  onClose,
+  onReload,
+  onInstall,
+  onCancel,
+}: {
+  engine: EngineView | null;
+  index: PackIndexView | null;
+  tasks: PackTaskView[];
+  onClose: () => void;
+  onReload: () => void;
+  onInstall: (version: string) => Promise<void>;
+  onCancel: (id: string) => void;
+}) {
+  const releases = engine && index ? index.engines[engine.id] ?? [] : [];
+  const installed = new Set(
+    engine?.installedVersions.map((pack) => pack.version) ?? [],
+  );
+  const [selected, setSelected] = useState("");
+  const [starting, setStarting] = useState(false);
+  const active = tasks.find(
+    (task) =>
+      task.engine === engine?.id &&
+      ["waiting", "downloading", "verifying", "extracting"].includes(task.state),
+  );
+  const selectedTask = tasks.find(
+    (task) => task.engine === engine?.id && task.version === selected,
+  );
+
+  useEffect(() => {
+    if (!engine) return;
+    const next = releases.find((row) => !installed.has(row.version));
+    setSelected(next?.version ?? releases[0]?.version ?? "");
+  }, [engine?.id, index]);
+
+  if (!engine) return null;
+  return (
+    <Modal
+      open={Boolean(engine)}
+      onClose={onClose}
+      title={`${engine.name} 运行时`}
+      width={560}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            关闭
+          </Button>
+          <Button variant="ghost" icon="refresh" onClick={onReload}>
+            重新读取索引
+          </Button>
+          {active ? (
+            <Button variant="danger" onClick={() => onCancel(active.id)}>
+              取消安装
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              icon="download"
+              loading={starting}
+              disabled={!selected || !index?.available || installed.has(selected)}
+              onClick={async () => {
+                if (!selected) return;
+                setStarting(true);
+                try {
+                  await onInstall(selected);
+                } finally {
+                  setStarting(false);
+                }
+              }}
+            >
+              {installed.has(selected) ? "已安装" : "安装"}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="rounded-[9px] border border-line bg-well/50 px-3 py-2 text-[10px] leading-4 text-ink3">
+          <div className="flex items-center gap-1.5">
+            <Icon name="folder" size={11} />
+            索引来源：<span className="selectable font-mono">{index?.source ?? "读取中…"}</span>
+          </div>
+          <p className="mt-1">
+            归档先校验 SHA-256 再解包；安装写入支持目录的 engines/{engine.id}/&lt;version&gt;。
+            pack 不随应用打包。
+          </p>
+        </div>
+
+        {index?.error ? (
+          <div className="rounded-[9px] border border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_8%,transparent)] px-3 py-2 text-[10.5px] leading-4 text-warn">
+            {index.error}
+          </div>
+        ) : null}
+
+        {engine.installedVersions.length ? (
+          <div>
+            <div className="mb-1 text-[10.5px] font-medium text-ink3">已安装</div>
+            <div className="flex flex-wrap gap-1">
+              {engine.installedVersions.map((pack) => (
+                <span
+                  key={`${pack.root}-${pack.version}`}
+                  className="inline-flex h-[22px] items-center gap-1 rounded-full border border-line bg-well px-2 font-mono text-[9.5px] text-ink2"
+                >
+                  v{pack.version}
+                  <span className="text-ink3">{pack.source}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div>
+          <div className="mb-1 flex items-center justify-between">
+            <span className="text-[10.5px] font-medium text-ink3">可安装版本</span>
+            <span className="font-mono text-[9.5px] text-ink3">{releases.length} 个</span>
+          </div>
+          <div className="max-h-[300px] space-y-1 overflow-y-auto pr-1">
+            {releases.length === 0 ? (
+              <div className="rounded-[9px] border border-dashed border-line px-3 py-6 text-center text-[10.5px] text-ink3">
+                索引里没有这个引擎的归档。
+              </div>
+            ) : (
+              releases.map((release) => {
+                const isInstalled = installed.has(release.version);
+                return (
+                  <button
+                    key={release.version}
+                    type="button"
+                    onClick={() => setSelected(release.version)}
+                    className={[
+                      "flex w-full items-center gap-3 rounded-[9px] border px-3 py-2 text-left transition-colors",
+                      selected === release.version
+                        ? "border-accent-line bg-accent-soft"
+                        : "border-line hover:border-line-strong",
+                    ].join(" ")}
+                  >
+                    <span
+                      className={[
+                        "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+                        selected === release.version
+                          ? "border-accent bg-accent text-on-accent"
+                          : "border-line-strong",
+                      ].join(" ")}
+                    >
+                      {selected === release.version ? (
+                        <Icon name="check" size={8} strokeWidth={3} />
+                      ) : null}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[11.5px] font-medium text-ink">
+                          v{release.version}
+                        </span>
+                        {isInstalled ? <Pill tone="good" className="h-[17px] px-1.5 text-[8.5px]">已安装</Pill> : null}
+                        {release.version === releases[0]?.version ? (
+                          <Pill tone="accent" className="h-[17px] px-1.5 text-[8.5px]">最新</Pill>
+                        ) : null}
+                        {release.minMacos ? (
+                          <span className="text-[9px] text-ink3">macOS {release.minMacos}+</span>
+                        ) : null}
+                      </span>
+                      <span className="mt-0.5 flex items-center gap-2 text-[9.5px] text-ink3">
+                        <span className="font-mono">{bytes(release.bytes)}</span>
+                        {release.notes ? <span className="truncate">{release.notes}</span> : null}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {selectedTask ? (
+          <div className="rounded-[9px] border border-line bg-well/50 px-3 py-2">
+            <div className="flex items-center justify-between text-[10px] text-ink3">
+              <span>{selectedTask.phase || selectedTask.state}</span>
+              <span className="font-mono">
+                {selectedTask.total > 0
+                  ? `${Math.round((selectedTask.received / selectedTask.total) * 100)}%`
+                  : ""}
+              </span>
+            </div>
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-[color-mix(in_oklab,var(--ink)_9%,transparent)]">
+              <div
+                className="h-full rounded-full bg-accent-fill transition-[width] duration-200"
+                style={{
+                  width: `${
+                    selectedTask.total > 0
+                      ? Math.min(100, (selectedTask.received / selectedTask.total) * 100)
+                      : 4
+                  }%`,
+                }}
+              />
+            </div>
+            {selectedTask.error ? (
+              <div className="mt-1 text-[9.5px] text-bad">{selectedTask.error}</div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </Modal>
   );
 }

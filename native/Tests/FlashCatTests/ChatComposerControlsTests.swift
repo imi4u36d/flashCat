@@ -278,4 +278,155 @@ final class ChatComposerControlsTests: XCTestCase {
         XCTAssertEqual(controller.phase, .closed)
         XCTAssertEqual(settings.thinkingMode, .off)
     }
+
+    @MainActor
+    private func renderNightSkyRGBA(
+        engine: ThinkingSkyEngine,
+        width: Int,
+        height: Int,
+        now: TimeInterval,
+        revealK: Double,
+        origin: CGPoint,
+        reduceMotion: Bool
+    ) throws -> [UInt8] {
+        let bytesPerRow = width * 4
+        var pixels = [UInt8](repeating: 0, count: bytesPerRow * height)
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let ctx = try XCTUnwrap(
+            CGContext(
+                data: &pixels,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        )
+        ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.translateBy(x: 0, y: CGFloat(height))
+        ctx.scaleBy(x: 1, y: -1)
+        engine.draw(
+            in: ctx,
+            size: CGSize(width: width, height: height),
+            now: now,
+            revealK: revealK,
+            origin: origin,
+            isDark: true,
+            reduceMotion: reduceMotion
+        )
+        return pixels
+    }
+
+    @MainActor
+    func testThinkingSkyNightSceneIsFullyOpaqueAcrossCanvas() throws {
+        let engine = ThinkingSkyEngine()
+        for (width, height) in [(1120, 720), (800, 900)] {
+            let size = CGSize(width: width, height: height)
+            let origin = CGPoint(x: Double(width) * 0.72, y: Double(height) - 48)
+            for pos in [0.0, 2.0, 4.0] {
+                engine.resetForOpen(pos: pos)
+                engine.stepPhysics(
+                    now: 100.0,
+                    size: size,
+                    targetPos: pos,
+                    isDragging: false,
+                    pointer: nil,
+                    isDark: true,
+                    reduceMotion: true
+                )
+                let bytes = try renderNightSkyRGBA(
+                    engine: engine,
+                    width: width,
+                    height: height,
+                    now: 100.0,
+                    revealK: 1.0,
+                    origin: origin,
+                    reduceMotion: true
+                )
+                for pixelIndex in 0..<(width * height) {
+                    let alpha = bytes[pixelIndex * 4 + 3]
+                    if alpha != 255 {
+                        let x = pixelIndex % width
+                        let y = pixelIndex / width
+                        XCTFail(
+                            "Night scene leaked transparent pixel at (\(x), \(y)) for \(width)x\(height), pos=\(pos): alpha=\(alpha)"
+                        )
+                        return
+                    }
+                }
+            }
+        }
+
+        // 收拢/展开遮罩期间即使画面做 zoom 缩放，圆斑覆盖区域内（含右边缘）也不得出现透明缝隙
+        let revealOrigin = CGPoint(x: 800, y: 670)
+        engine.resetForOpen(pos: 2.0)
+        engine.stepPhysics(
+            now: 100.0,
+            size: CGSize(width: 1120, height: 720),
+            targetPos: 2.0,
+            isDragging: false,
+            pointer: nil,
+            isDark: true,
+            reduceMotion: true
+        )
+        let revealBytes = try renderNightSkyRGBA(
+            engine: engine,
+            width: 1120,
+            height: 720,
+            now: 100.0,
+            revealK: 0.5,
+            origin: revealOrigin,
+            reduceMotion: true
+        )
+        let originAlpha = revealBytes[(670 * 1120 + 800) * 4 + 3]
+        let rightEdgeAlpha = revealBytes[(670 * 1120 + 1119) * 4 + 3]
+        XCTAssertEqual(originAlpha, 255)
+        XCTAssertEqual(rightEdgeAlpha, 255)
+    }
+
+    @MainActor
+    func testThinkingSkyNightSceneDoesNotShiftHorizontallyWhenDragging() throws {
+        let width = 1120
+        let height = 720
+        let size = CGSize(width: width, height: height)
+        let origin = CGPoint(x: 800, y: 670)
+        let finalNow: TimeInterval = 100.0
+        let stepCount = 20
+        let dt: TimeInterval = 0.016
+
+        func renderScenario(isDragging: Bool, pointer: CGPoint?) throws -> [UInt8] {
+            let engine = ThinkingSkyEngine()
+            engine.resetForOpen(pos: 2.0)
+            let startNow = finalNow - Double(stepCount - 1) * dt
+            for i in 0..<stepCount {
+                let t = i == stepCount - 1 ? finalNow : startNow + Double(i) * dt
+                engine.stepPhysics(
+                    now: t,
+                    size: size,
+                    targetPos: 2.0,
+                    isDragging: isDragging,
+                    pointer: pointer,
+                    isDark: true,
+                    reduceMotion: false
+                )
+            }
+            return try renderNightSkyRGBA(
+                engine: engine,
+                width: width,
+                height: height,
+                now: finalNow,
+                revealK: 1.0,
+                origin: origin,
+                reduceMotion: false
+            )
+        }
+
+        let baseline = try renderScenario(isDragging: false, pointer: nil)
+        let draggedLeft = try renderScenario(isDragging: true, pointer: CGPoint(x: 120, y: 600))
+        let draggedRight = try renderScenario(isDragging: true, pointer: CGPoint(x: 1000, y: 600))
+
+        XCTAssertEqual(baseline, draggedLeft)
+        XCTAssertEqual(baseline, draggedRight)
+    }
 }

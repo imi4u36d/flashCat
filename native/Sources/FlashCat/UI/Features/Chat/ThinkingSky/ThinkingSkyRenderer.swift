@@ -652,10 +652,10 @@ final class ThinkingSkyEngine {
         let arc = arcPoint(tNorm: ThinkingSkyPalette.clamp(visPos / maxPos, 0, 1), w: w, h: h, isDay: isDay)
         var tx = Double(arc.x)
         var ty = Double(arc.y)
-        if pointerWeight > 0.001 {
+        if isDay && pointerWeight > 0.001 {
             let clampedPtrY = ThinkingSkyPalette.clamp(Double(lastPointer.y), h * 0.14, h * 0.56)
-            tx = ThinkingSkyPalette.lerp(tx, Double(lastPointer.x), (isDay ? 0.35 : 0.65) * pointerWeight)
-            ty = ThinkingSkyPalette.lerp(ty, clampedPtrY, (isDay ? 0.30 : 0.55) * pointerWeight)
+            tx = ThinkingSkyPalette.lerp(tx, Double(lastPointer.x), 0.35 * pointerWeight)
+            ty = ThinkingSkyPalette.lerp(ty, clampedPtrY, 0.30 * pointerWeight)
         }
 
         if !bodyInit || reduceMotion {
@@ -695,7 +695,7 @@ final class ThinkingSkyEngine {
         let arc = arcPoint(tNorm: ThinkingSkyPalette.clamp(pos / maxPos, 0, 1), w: w, h: h, isDay: isDay)
         var fx = bodyInit ? bodyX : Double(arc.x)
         var fy = bodyInit ? bodyY : Double(arc.y)
-        if k < 0.999 {
+        if isDay && k < 0.999 {
             let pull = (1.0 - k) * 0.85
             fx += (ox - fx) * pull
             fy += (oy - fy) * pull
@@ -704,6 +704,10 @@ final class ThinkingSkyEngine {
         let needsRevealMask = k < 0.999
         if needsRevealMask {
             cg.beginTransparencyLayer(auxiliaryInfo: nil)
+            if !isDay {
+                cg.setFillColor(RGBColor(9, 12, 22).cgColor())
+                cg.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            }
         }
 
         cg.saveGState()
@@ -724,8 +728,6 @@ final class ThinkingSkyEngine {
                 nowMs: nowMs,
                 pos: pos,
                 breath: breath,
-                fx: fx,
-                fy: fy,
                 scale: scale,
                 reduceMotion: reduceMotion
             )
@@ -1370,8 +1372,6 @@ final class ThinkingSkyEngine {
         nowMs: Double,
         pos: Double,
         breath: Double,
-        fx: Double,
-        fy: Double,
         scale: Double,
         reduceMotion: Bool
     ) {
@@ -1379,10 +1379,8 @@ final class ThinkingSkyEngine {
         let sprites = ThinkingSkySprites.shared
         let maxPos = Double(ChatThinkingChoice.maxLevelIndex)
         let tNorm = ThinkingSkyPalette.clamp(pos / maxPos, 0, 1)
-        let pxOff = (fx - w * 0.50) * 0.055
-        let pyOff = (fy - h * 0.46) * 0.045
-        let vpX = w * 0.50 + pxOff
-        let vpY = h * 0.44 + pyOff
+        let vpX = w * 0.50
+        let vpY = h * 0.44
 
         func groundY(_ z: Double) -> Double {
             vpY + (h - vpY) * pow(z, 1.25)
@@ -1425,8 +1423,8 @@ final class ThinkingSkyEngine {
         // 夜空微星与残月
         cg.saveGState()
         for st in scene.stars {
-            let sx = (st.dx + 0.5) * w + pxOff * 0.15
-            let sy = ((st.dy + 0.5) * 0.42) * h + pyOff * 0.15
+            let sx = (st.dx + 0.5) * w
+            let sy = ((st.dy + 0.5) * 0.42) * h
             let tw = 0.72 + 0.28 * sin(nowMs / Double(1300 + st.layer * 240) + st.ph)
             cg.setAlpha(st.a * tw * (0.78 - 0.28 * tNorm))
             let starColor =
@@ -1438,7 +1436,7 @@ final class ThinkingSkyEngine {
             cg.fillPath()
         }
         cg.setAlpha(0.34 - 0.08 * tNorm)
-        cg.translateBy(x: w * 0.34 + pxOff * 0.2, y: h * 0.15 + pyOff * 0.2)
+        cg.translateBy(x: w * 0.34, y: h * 0.15)
         cg.rotate(by: -0.32)
         drawSprite(sprites.crescentMoon, in: CGRect(x: -18, y: -18, width: 36, height: 36), cg: cg)
         cg.restoreGState()
@@ -1460,6 +1458,19 @@ final class ThinkingSkyEngine {
                 cg: cg)
         }
         cg.restoreGState()
+
+        // 地平线以下全幅不透明夜色衬底，避免街区远端与建筑背后透出底层页面文字
+        let horizonY = floor(vpY)
+        fillLinearGradient(
+            in: cg,
+            rect: CGRect(x: 0, y: horizonY, width: w, height: h - horizonY + 1),
+            start: CGPoint(x: 0, y: horizonY),
+            end: CGPoint(x: 0, y: h),
+            colors: [
+                (RGBColor(11, 15, 28).cgColor(), 0),
+                (RGBColor(18, 21, 36).cgColor(), 1),
+            ]
+        )
 
         // 2. 远处城市天际线剪影
         cg.saveGState()
@@ -1866,7 +1877,7 @@ final class ThinkingSkyEngine {
             let vis = ThinkingSkyPalette.smoothstep(bk.onAt - 0.10, bk.onAt + 0.15, tNorm)
             if vis <= 0.005 { continue }
             let tw = 0.65 + 0.35 * sin(nowMs / 3200.0 + bk.ph)
-            bloom(cg: cg, x: bk.x * w + pxOff * 0.6, y: bk.y * h + pyOff * 0.6, r: bk.r, rgb: bk.c, a: 0.09 * vis * tw)
+            bloom(cg: cg, x: bk.x * w, y: bk.y * h, r: bk.r, rgb: bk.c, a: 0.09 * vis * tw)
         }
         let moteCnt = max(0, min(scene.motes.count, Int(round(42 * scale))))
         cg.setFillColor(RGBColor(255, 226, 180).cgColor())

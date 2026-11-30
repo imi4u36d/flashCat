@@ -93,6 +93,127 @@ final class StreamingMarkdownPlanTests: XCTestCase {
         XCTAssertTrue(result.chunks.isEmpty)
         XCTAssertTrue(result.tail.isEmpty)
     }
+
+    func testIncrementalCacheMatchesMakeAtEveryCharacter() {
+        let doc = """
+            ## 标题说明
+
+            第一段中文与 emoji 🚀 测试，包含多字节字符。
+
+            ```swift
+            let x = 1
+
+            let y = 2
+            ```
+
+            - 列表项一
+            - 列表项二
+
+            > 引用段落说明。
+
+            | 列1 | 列2 |
+            | --- | --- |
+            | 值1 | 值2 |
+
+            最后一段收尾。   
+            """
+
+        for budget in [4096, 120] {
+            var growingTargetCache = StreamingMarkdownPlanCache()
+            var preloadedTargetCache = StreamingMarkdownPlanCache()
+            var prefix = ""
+            for ch in doc {
+                prefix.append(ch)
+                let expected = StreamingMarkdownPlan.make(
+                    from: prefix, style: .chat, budget: budget)
+                let utf8Count = prefix.utf8.count
+                let actualGrowing = growingTargetCache.plan(
+                    for: prefix, visibleUTF8: utf8Count, style: .chat, budget: budget)
+                let actualPreloaded = preloadedTargetCache.plan(
+                    for: doc, visibleUTF8: utf8Count, style: .chat, budget: budget)
+                XCTAssertEqual(actualGrowing, expected, "budget=\(budget) growing mismatch")
+                XCTAssertEqual(actualPreloaded, expected, "budget=\(budget) preloaded mismatch")
+            }
+        }
+    }
+
+    func testIncrementalCacheResetsOnNonAppendReplacement() {
+        var cache = StreamingMarkdownPlanCache()
+        let first = "第一段。\n\n第二段 <tool_call>foo</tool_call>"
+        _ = cache.plan(for: first, visibleUTF8: first.utf8.count, style: .chat)
+
+        let cleaned = "第一段。\n\n第二段"
+        let actual = cache.plan(for: cleaned, visibleUTF8: cleaned.utf8.count, style: .chat)
+        let expected = StreamingMarkdownPlan.make(from: cleaned, style: .chat)
+        XCTAssertEqual(actual, expected)
+    }
+}
+
+/// 吐字节奏累加器：慢流平滑分帧不抽干、快流紧跟、停顿尾巴按时追平。
+final class StreamingTextPacerTests: XCTestCase {
+    func testSlowStreamSpreadsFramesInsteadOfDrainingEveryChunk() {
+        var pacer = StreamingTextPacer()
+        let dt = 1.0 / 120.0
+        var available = 0
+        var shown = 0
+        var zeroStepFrames = 0
+        var nonZeroStepFrames = 0
+
+        for frame in 0..<60 {
+            // 每 6 帧（50ms）到 2 个字 ≈ 40 字/秒。
+            if frame % 6 == 0 { available += 2 }
+            let step = pacer.advance(dt: dt, behind: available - shown)
+            if step == 0 {
+                zeroStepFrames += 1
+            } else {
+                nonZeroStepFrames += 1
+                shown += step
+            }
+        }
+
+        XCTAssertGreaterThan(zeroStepFrames, 0, "慢流在 120Hz 下应有蓄水帧（返回 0），避免立刻抽干")
+        XCTAssertGreaterThan(nonZeroStepFrames, 10, "慢流应均匀分帧推进")
+        XCTAssertLessThanOrEqual(shown, available)
+        XCTAssertGreaterThanOrEqual(shown, available - 4)
+    }
+
+    func testFastStreamStaysCaughtUp() {
+        var pacer = StreamingTextPacer()
+        let dt = 1.0 / 120.0
+        var available = 0
+        var shown = 0
+        var maxBehind = 0
+
+        for frame in 0..<120 {
+            // 每 2 帧（16.7ms）到 5 个字 ≈ 300 字/秒。
+            if frame % 2 == 0 { available += 5 }
+            let step = pacer.advance(dt: dt, behind: available - shown)
+            shown += step
+            maxBehind = max(maxBehind, available - shown)
+        }
+
+        XCTAssertLessThan(maxBehind, 40)
+        XCTAssertGreaterThan(shown, 260)
+    }
+
+    func testTailDrainsWithin150msAfterPause() {
+        var pacer = StreamingTextPacer()
+        let dt = 1.0 / 120.0
+        var behind = 3
+        for _ in 0..<18 {
+            behind -= pacer.advance(dt: dt, behind: behind)
+        }
+        XCTAssertEqual(behind, 0)
+    }
+
+    func testResetZeroesCarry() {
+        var pacer = StreamingTextPacer()
+        let step = pacer.advance(dt: 1.0 / 120.0, behind: 1)
+        XCTAssertEqual(step, 0)
+        XCTAssertGreaterThan(pacer.carry, 0)
+        pacer.reset()
+        XCTAssertEqual(pacer.carry, 0)
+    }
 }
 
 /// 长代码块流式窗口的切片：只从尾部数换行，不整段 split。

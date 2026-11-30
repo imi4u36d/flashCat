@@ -27,8 +27,9 @@ struct ChatTranscriptView: View {
     @State private var userScrolling = false
     /// 「加载更早」按会话记：换一段会话各算各的，删掉会话也只是留个用不到的键。
     @State private var earlierBatches: [String: Int] = [:]
-    /// 合并同一帧内的多次滚动请求，避免高度变化与状态变更连续两次触发 `scrollTo`。
-    @State private var scrollScheduled = false
+    /// 合并同一帧内的多次滚动请求，避免高度变化与状态变更连续两次触发 `scrollTo`
+    /// 以及写状态触发的额外 `body` 重算。
+    @State private var scrollCoalescer = ScrollCoalescer()
     /// 已结束的轮次只随消息集合变化重算；流式 token 只碰最后一段。
     @State private var turnCache = ConversationTurnCache()
     /// 点过左侧轮次条之后，那一轮保持高亮；回到底部就交还给最后一轮。
@@ -289,10 +290,10 @@ struct ChatTranscriptView: View {
 
     private func scheduleScroll(_ proxy: ScrollViewProxy, animated: Bool = false, force: Bool = false) {
         guard force || (atBottom && !userScrolling) else { return }
-        guard !scrollScheduled else { return }
-        scrollScheduled = true
+        guard !scrollCoalescer.scheduled else { return }
+        scrollCoalescer.scheduled = true
         DispatchQueue.main.async {
-            scrollScheduled = false
+            scrollCoalescer.scheduled = false
             guard force || (atBottom && !userScrolling) else { return }
             scroll(proxy, animated: animated, force: force)
         }
@@ -356,4 +357,9 @@ private final class ConversationTurnCache {
         turns = ConversationTurnBuilder.build(from: messages)
         return turns
     }
+}
+
+@MainActor
+private final class ScrollCoalescer {
+    var scheduled = false
 }

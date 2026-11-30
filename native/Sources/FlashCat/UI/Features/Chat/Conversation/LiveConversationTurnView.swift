@@ -50,7 +50,7 @@ struct LiveConversationTurnView: View {
         if live.content.isEmpty {
             // 正文还没开始：思考仍是「活尾巴」，只露最后一行。
             liveReasoning = live.reasoning
-        } else if !live.reasoning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        } else if live.reasoning.contains(where: { !$0.isWhitespace }) {
             // 正文已经开始：这段思考已经定型，变成工作历史里的可折叠步骤，
             // 和结束后的 builder 行为一致。
             liveReasoning = ""

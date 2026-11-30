@@ -31,13 +31,20 @@ final class ChatClientTests: XCTestCase {
             defer { lock.unlock() }
             return pieces.joined()
         }
+
+        var count: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return pieces.count
+        }
     }
 
     private let fastBody = "新回答完整"
     private let slowChunk = "旧流分片"
 
     /// 起一个只答 SSE 的网关：`model == "slow"` 时每 25ms 吐一片，直到客户端
-    /// 断开；其余请求立刻吐完整段，以 `[DONE]` 收尾。
+    /// 断开；`model == "trailing"` 在 5ms 内发两片后停顿 250ms 再结束；其余请求
+    /// 立刻吐完整段，以 `[DONE]` 收尾。
     private func makeServer() async -> (GatewayHTTPServer, UInt16)? {
         let server = GatewayHTTPServer { [fastBody, slowChunk] request in
             let body = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any]
@@ -49,6 +56,16 @@ final class ChatClientTests: XCTestCase {
                         if !session.write(frame) { return }
                         try? await Task.sleep(nanoseconds: 25_000_000)
                     }
+                    session.close()
+                }
+            }
+            if model == "trailing" {
+                return .sse { session in
+                    _ = session.write("data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\n")
+                    try? await Task.sleep(nanoseconds: 5_000_000)
+                    _ = session.write("data: {\"choices\":[{\"delta\":{\"content\":\"B\"}}]}\n\n")
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    _ = session.write("data: [DONE]\n\n")
                     session.close()
                 }
             }
@@ -129,5 +146,31 @@ final class ChatClientTests: XCTestCase {
             XCTAssertEqual(text, fastBody)
             XCTAssertEqual(collected.joined, fastBody)
         }
+    }
+
+    func testTrailingBufferedDeltaFlushesWithoutWaitingForNextEvent() async throws {
+        guard let (server, port) = await makeServer() else {
+            throw XCTSkip("本地端口都被占用，跳过这条网络回归测试")
+        }
+        defer { server.stop() }
+
+        let client = ChatClient()
+        let collected = Collector()
+        let sendTask = Task {
+            await self.send(client, port: Int(port), model: "trailing") { piece, _ in
+                collected.add(piece)
+            }
+        }
+
+        // 两片在 5ms 内发完，随后服务端停顿 250ms；尾包定时器应在 ~17ms 后把第二片刷出，
+        // 远早于 [DONE] 到达。
+        try await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(collected.joined, "AB", "不足节流间隔的尾包应在定时器到期后自动发出，不该等到 [DONE]")
+
+        let result = await sendTask.value
+        guard case .success(let text) = result else {
+            return XCTFail("请求失败：\(result)")
+        }
+        XCTAssertEqual(text, "AB")
     }
 }

@@ -132,6 +132,14 @@ struct MarkdownView: View, Equatable {
 /// 已封闭的前缀按 `StreamingMarkdownPlan` 拆成稳定的 `MarkdownView`，只有
 /// 最后一段和尾巴随字符生长；否则每来一个字都要把整篇重新排版，长回答在
 /// 120Hz 下根本追不上。
+/// 流式渲染的帧级可变状态。不遵守 `ObservableObject`：没攒够 1 个字符的帧
+/// 返回后不触发视图重求值；切分缓存跨帧复用，同段生长时只重排尾巴。
+@MainActor
+private final class StreamingRuntime {
+    var pacer = StreamingTextPacer()
+    var planCache = StreamingMarkdownPlanCache()
+}
+
 struct StreamingMarkdownView: View {
     let text: String
     let streaming: Bool
@@ -141,12 +149,12 @@ struct StreamingMarkdownView: View {
     var allowsSelection: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown: Int
+    @State private var shownUTF8: Int
     /// 当前要追的正文。放在 `@State` 里而不是直接读 `text`：吐字任务会跨
     /// 多次视图重建存活，读捕获时的 `text` 会停在旧长度，模型停顿时最后
     /// 几个字就永远出不来。
     @State private var target: String
-    @State private var lastTick = Date()
+    @State private var runtime = StreamingRuntime()
 
     init(
         text: String,
@@ -164,18 +172,13 @@ struct StreamingMarkdownView: View {
         self.allowsSelection = allowsSelection
         // 页面打开时已经存在的正文整段显示（Splash 的 `shown[key] ??= text`），
         // 只有之后到达的增量才走逐字节奏。
-        _shown = State(initialValue: text.count)
+        _shownUTF8 = State(initialValue: text.utf8.count)
         _target = State(initialValue: text)
     }
 
     private var isPacing: Bool { streaming && isActive && !reduceMotion }
 
-    private var visibleText: String {
-        guard isPacing, shown < target.count else { return target }
-        return String(target.prefix(shown))
-    }
-
-    private var needsTicks: Bool { isPacing && shown < target.count }
+    private var needsTicks: Bool { isPacing && shownUTF8 < target.utf8.count }
 
     /// 超过这个长度的静止消息继续保留分块树。生成结束切回单个 `Text`
     /// 会把整篇重新排一遍（25KB 一次 17–38ms），120Hz 下会抖一下；分块树
@@ -189,22 +192,16 @@ struct StreamingMarkdownView: View {
     /// 不含代码块的分块在流式/结束之间保持同一个 `streaming` 值，视图值
     /// 不变，结束那一拍不会把整篇重新排版；只有含围栏的块在结束时切到
     /// 非流式，让长代码从「最后 60 行」展开为全文。
-    private func chunkStreamingFlag(for text: String) -> Bool {
-        if streaming { return true }
-        return !Self.containsFence(text)
-    }
-
-    private static func containsFence(_ text: String) -> Bool {
-        text.split(separator: "\n", omittingEmptySubsequences: false).contains { line in
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            return trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~")
-        }
+    private func chunkStreamingFlag(hasFence: Bool) -> Bool {
+        streaming || !hasFence
     }
 
     var body: some View {
         Group {
             if usesChunkedLayout {
-                let plan = StreamingMarkdownPlan.make(from: visibleText, style: style)
+                let visibleUTF8 = isPacing ? min(shownUTF8, target.utf8.count) : target.utf8.count
+                let plan = runtime.planCache.plan(
+                    for: target, visibleUTF8: visibleUTF8, style: style)
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(plan.chunks.enumerated()), id: \.offset) { _, chunk in
                         MarkdownView(
@@ -215,7 +212,7 @@ struct StreamingMarkdownView: View {
                             allowsSelection: allowsSelection,
                             // 整轮生成期间都按流式处理：长代码块只排末尾
                             // 窗口，避免封闭时突然整块展开、抖一大下。
-                            streaming: chunkStreamingFlag(for: chunk.text)
+                            streaming: chunkStreamingFlag(hasFence: chunk.hasFence)
                         )
                         .equatable()
                         .padding(.top, chunk.spacingBefore)
@@ -227,7 +224,7 @@ struct StreamingMarkdownView: View {
                             fillsWidth: fillsWidth,
                             style: style,
                             allowsSelection: allowsSelection,
-                            streaming: chunkStreamingFlag(for: plan.tail)
+                            streaming: chunkStreamingFlag(hasFence: plan.tailHasFence)
                         )
                         .equatable()
                         .padding(.top, plan.tailSpacing)
@@ -247,8 +244,8 @@ struct StreamingMarkdownView: View {
             }
         }
         .background {
-            if needsTicks {
-                DisplayLinkTicker(isRunning: true) { advance() }
+            if isPacing {
+                DisplayLinkTicker(isRunning: needsTicks) { dt in advance(dt: dt) }
                     .frame(width: 1, height: 1)
                     .allowsHitTesting(false)
             }
@@ -261,25 +258,53 @@ struct StreamingMarkdownView: View {
     }
 
     private func sync() {
+        let previous = target
         target = text
+        let totalUTF8 = target.utf8.count
         if !isPacing {
-            shown = target.count
+            shownUTF8 = totalUTF8
+            runtime.pacer.reset()
             return
         }
-        if shown > target.count { shown = target.count }
+        if shownUTF8 > totalUTF8 {
+            shownUTF8 = totalUTF8
+            runtime.pacer.reset()
+            return
+        }
+        if shownUTF8 > 0, previous != target {
+            let prefixMatch =
+                previous.utf8.count >= shownUTF8
+                && previous.utf8.prefix(shownUTF8).elementsEqual(target.utf8.prefix(shownUTF8))
+            if !prefixMatch {
+                shownUTF8 = totalUTF8
+                runtime.pacer.reset()
+                return
+            }
+        }
+        if shownUTF8 >= totalUTF8 {
+            runtime.pacer.reset()
+        }
     }
 
-    /// 一帧的追字量：按「剩余积压的固定比例」推进，积压越多放得越快；
-    /// 每帧至少一个字符，模型停顿时尾巴会在 ~100ms 内追平。
-    private func advance() {
-        let now = Date()
-        let dt = min(0.1, max(1.0 / 240.0, now.timeIntervalSince(lastTick)))
-        lastTick = now
-        guard isPacing, shown < target.count else { return }
-        let behind = target.count - shown
-        let share = 1 - exp(-dt / 0.1)
-        let step = max(1, Int(ceil(Double(behind) * share)))
-        shown = min(target.count, shown + step)
+    /// 按屏幕刷新帧的真实 `dt` 推进吐字游标：慢流由小数累加器平滑分帧，
+    /// 积压较多时按指数比例追上，未攒够 1 个字符的帧直接跳过不重绘。
+    private func advance(dt: TimeInterval) {
+        let totalUTF8 = target.utf8.count
+        guard isPacing, shownUTF8 < totalUTF8 else {
+            runtime.pacer.reset()
+            return
+        }
+        let cursor = target.utf8.index(target.startIndex, offsetBy: shownUTF8)
+        let remainingUTF8 = totalUTF8 - shownUTF8
+        let behind = remainingUTF8 <= 4096 ? target[cursor...].count : max(1, remainingUTF8 / 2)
+        let step = runtime.pacer.advance(dt: dt, behind: behind)
+        guard step > 0 else { return }
+        let nextCursor =
+            target.index(cursor, offsetBy: step, limitedBy: target.endIndex) ?? target.endIndex
+        let nextUTF8 = target.utf8.distance(from: target.startIndex, to: nextCursor)
+        if nextUTF8 != shownUTF8 {
+            shownUTF8 = nextUTF8
+        }
     }
 }
 

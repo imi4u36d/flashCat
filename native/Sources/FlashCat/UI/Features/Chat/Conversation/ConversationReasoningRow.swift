@@ -198,16 +198,21 @@ struct ConversationReasoningRow: View, Equatable {
         }
     }
 
-    /// 流式期间只排最后 2000 字：思考可能累积到几万字，整段每帧重排会把
-    /// 主线程占满（实测 1.5 万字 11.8ms）。结束后完整内容由已提交步骤渲染。
+    /// 流式期间只排最后 ~6000 UTF-8 字节：按字节窗口 O(1) 从尾部截断，
+    /// 避免每次增量都走 `String.count` 全串遍历（实测 1.5 万字 11.8ms）。
     private var liveText: String {
         let text = step.text
-        guard isLive, text.count > 2000 else { return text }
-        let start = text.index(text.endIndex, offsetBy: -2000)
-        if let newline = text[start...].firstIndex(of: "\n") {
+        let byteBudget = 6000
+        guard isLive, text.utf8.count > byteBudget else { return text }
+        var start = text.utf8.index(text.endIndex, offsetBy: -byteBudget)
+        while start < text.endIndex, (text.utf8[start] & 0xC0) == 0x80 {
+            start = text.utf8.index(after: start)
+        }
+        let aligned = start.samePosition(in: text) ?? text.startIndex
+        if let newline = text[aligned...].firstIndex(of: "\n") {
             return String(text[text.index(after: newline)...])
         }
-        return String(text[start...])
+        return String(text[aligned...])
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy) {

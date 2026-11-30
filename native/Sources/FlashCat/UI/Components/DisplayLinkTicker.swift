@@ -13,7 +13,7 @@ import SwiftUI
 /// 追上目标后 `isRunning` 变 false，链路暂停，不空转。
 struct DisplayLinkTicker: NSViewRepresentable {
     var isRunning: Bool
-    let onTick: () -> Void
+    let onTick: (TimeInterval) -> Void
 
     func makeNSView(context: Context) -> TickerView {
         let view = TickerView()
@@ -32,12 +32,15 @@ struct DisplayLinkTicker: NSViewRepresentable {
     }
 
     final class TickerView: NSView {
-        var onTick: (() -> Void)?
+        var onTick: ((TimeInterval) -> Void)?
         var isRunning = false {
-            didSet { sync() }
+            didSet {
+                if oldValue != isRunning { sync() }
+            }
         }
 
         private var link: CADisplayLink?
+        private var lastTimestamp: CFTimeInterval?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -51,11 +54,15 @@ struct DisplayLinkTicker: NSViewRepresentable {
         private func sync() {
             guard window != nil, isRunning else {
                 link?.isPaused = true
+                lastTimestamp = nil
                 return
             }
             let link = link ?? makeLink()
             self.link = link
-            link.isPaused = false
+            if link.isPaused {
+                lastTimestamp = nil
+                link.isPaused = false
+            }
         }
 
         private func makeLink() -> CADisplayLink {
@@ -69,13 +76,60 @@ struct DisplayLinkTicker: NSViewRepresentable {
         }
 
         @objc private func step(_ link: CADisplayLink) {
-            MainActor.assumeIsolated { onTick?() }
+            MainActor.assumeIsolated {
+                let dt: TimeInterval
+                if let previous = lastTimestamp {
+                    dt = max(1.0 / 240.0, min(0.05, link.timestamp - previous))
+                } else {
+                    let nominal = link.targetTimestamp - link.timestamp
+                    dt = nominal > 0 ? max(1.0 / 240.0, min(0.05, nominal)) : (1.0 / 60.0)
+                }
+                lastTimestamp = link.timestamp
+                onTick?(dt)
+            }
         }
 
         func stop() {
             link?.isPaused = true
             link?.invalidate()
             link = nil
+            lastTimestamp = nil
         }
+    }
+}
+
+/// 吐字节奏累加器：把指数追字与最低恒定吐字率合并到一个小数预算里。
+///
+/// 120Hz 下直接 `max(1, ...)` 会把最低消化速度抬到 120 字/秒，低于这个速度的
+/// 模型每来一批字就立刻抽干并停住；小数累加后，慢流会按固定间隔均匀吐出，
+/// 没攒够 1 个字符的帧返回 0，零视图重绘。
+struct StreamingTextPacer: Equatable {
+    static let timeConstant: TimeInterval = 0.085
+    static let minCharsPerSecond: Double = 28.0
+
+    private(set) var carry: Double = 0
+
+    mutating func reset() {
+        carry = 0
+    }
+
+    mutating func advance(dt: TimeInterval, behind: Int) -> Int {
+        guard behind > 0 else {
+            carry = 0
+            return 0
+        }
+        let clamped = max(1.0 / 240.0, min(0.05, dt))
+        let chase = Double(behind) * (1 - exp(-clamped / Self.timeConstant))
+        let floorRate = Self.minCharsPerSecond * clamped
+        carry += max(chase, floorRate)
+        let whole = Int(carry)
+        guard whole > 0 else { return 0 }
+        let step = min(behind, whole)
+        if step >= behind {
+            carry = 0
+        } else {
+            carry -= Double(step)
+        }
+        return step
     }
 }

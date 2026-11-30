@@ -411,8 +411,9 @@ package struct ChatError: Error, Equatable, Sendable {
 package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// 一个请求的全部可变状态。delegate 队列写、`send` 在读 continuation
     /// 恢复之后读；`requests` 表的增删由 `lock` 保护，字段本身不再加锁。
-    private final class Request {
+    private final class Request: @unchecked Sendable {
         let task: URLSessionDataTask
+        let queue: DispatchQueue
         var continuation: CheckedContinuation<Void, Never>?
         var buffer = Data()
         var trailing = Data()
@@ -442,6 +443,7 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
         /// 生成的字」算进 tok/s，否则一次纯工具调用的流会显示 0 tok/s。
         var pendingToolArguments = ""
         var lastDeltaFlush = Date.distantPast
+        var pendingFlushWork: DispatchWorkItem?
         package static let deltaFlushInterval: TimeInterval = 1.0 / 60.0
 
         /// 回调都带上分片到达的时刻：解码测速只该相信网络侧的时钟，不能等主线程
@@ -454,6 +456,7 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
 
         package init(
             task: URLSessionDataTask,
+            queue: DispatchQueue,
             onDelta: @escaping @Sendable (String, Date) -> Void,
             onReasoning: @escaping @Sendable (String, Date) -> Void,
             onToolCall: @escaping @Sendable (String, Date) -> Void,
@@ -461,6 +464,7 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
             onStatus: @escaping @Sendable (String) -> Void
         ) {
             self.task = task
+            self.queue = queue
             self.onDelta = onDelta
             self.onReasoning = onReasoning
             self.onToolCall = onToolCall
@@ -471,6 +475,10 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
         package func cancel() {
             cancelled = true
             task.cancel()
+            queue.async { [weak self] in
+                self?.pendingFlushWork?.cancel()
+                self?.pendingFlushWork = nil
+            }
         }
 
         package func receive(_ data: Data) {
@@ -589,11 +597,34 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
             }
         }
 
-        /// 把攒下的正文/思考分片按节奏交给上层。`force` 用于流结束和 `[DONE]`，
-        /// 保证最后一批不会因为没到间隔而丢掉。
+        /// 把攒下的正文/思考分片按节奏交给上层。不足一帧间隔时挂一条尾包
+        /// 定时器，避免引擎稍有停顿时最后一个 token 滞留在缓冲里；`force`
+        /// 用于流结束、[DONE] 与尾包定时器到期。
         package func flushDelta(force: Bool = false) {
+            let hasPending =
+                !pendingDelta.isEmpty || !pendingReasoning.isEmpty || !pendingToolArguments.isEmpty
+            guard hasPending else {
+                pendingFlushWork?.cancel()
+                pendingFlushWork = nil
+                return
+            }
             let now = Date()
-            guard force || now.timeIntervalSince(lastDeltaFlush) >= Self.deltaFlushInterval else { return }
+            let elapsed = now.timeIntervalSince(lastDeltaFlush)
+            if !force, !finished, !cancelled, elapsed < Self.deltaFlushInterval {
+                if pendingFlushWork == nil {
+                    let delay = max(0.001, Self.deltaFlushInterval - elapsed)
+                    let work = DispatchWorkItem { [weak self] in
+                        guard let self, !self.finished, !self.cancelled else { return }
+                        self.pendingFlushWork = nil
+                        self.flushDelta(force: true)
+                    }
+                    pendingFlushWork = work
+                    queue.asyncAfter(deadline: .now() + delay, execute: work)
+                }
+                return
+            }
+            pendingFlushWork?.cancel()
+            pendingFlushWork = nil
             lastDeltaFlush = now
             if !pendingDelta.isEmpty {
                 let piece = pendingDelta
@@ -825,10 +856,15 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
                     message: "请求体编码失败：\(error.localizedDescription)"))
         }
 
-        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        let streamQueue = DispatchQueue(label: "com.flashcat.chat.stream", qos: .userInitiated)
+        let delegateQueue = OperationQueue()
+        delegateQueue.maxConcurrentOperationCount = 1
+        delegateQueue.underlyingQueue = streamQueue
+        let session = URLSession(
+            configuration: .default, delegate: self, delegateQueue: delegateQueue)
         let dataTask = session.dataTask(with: request)
         let stream = Request(
-            task: dataTask, onDelta: onDelta, onReasoning: onReasoning,
+            task: dataTask, queue: streamQueue, onDelta: onDelta, onReasoning: onReasoning,
             onToolCall: onToolCall, onUsage: onUsage, onStatus: onStatus)
         install(stream)
         onStatus("生成中")
@@ -908,6 +944,8 @@ package final class ChatClient: NSObject, URLSessionDataDelegate, @unchecked Sen
     package func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let request = retire(task) else { return }
         request.transportError = error
+        request.pendingFlushWork?.cancel()
+        request.pendingFlushWork = nil
         request.flushDelta(force: true)
         request.finished = true
         let continuation = request.continuation

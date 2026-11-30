@@ -187,9 +187,28 @@ export interface EngineView {
   lastModel: string | null;
   configuredPort: number | null;
   tuning: Tuning;
+  draftAssignments: Record<string, string> | null;
   active: boolean;
   runtime: RuntimeView;
   models: ModelRow[];
+}
+
+export interface DraftOption {
+  id: string;
+  label: string;
+  path: string;
+  kind: string;
+  bytes: number;
+}
+
+export interface DraftOptions {
+  model: string;
+  editable: boolean;
+  note: string | null;
+  automatic: DraftOption | null;
+  options: DraftOption[];
+  current: "auto" | "off" | "custom";
+  selectedPath: string | null;
 }
 
 export interface ToolCall {

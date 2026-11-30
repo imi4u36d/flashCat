@@ -8,6 +8,7 @@ import type {
   AppSnapshot,
   ChatSnapshot,
   DownloadTask,
+  DraftOptions,
   EngineConfig,
   EngineView,
   GatewayView,
@@ -98,6 +99,10 @@ export const api = {
   allModels: () => call<ModelRow[]>("all_models"),
   deleteModel: (engine: string, model: string) =>
     call<void>("delete_model", { engine, model }),
+  draftOptions: (engine: string, model: string) =>
+    call<DraftOptions>("draft_options", { engine, model }),
+  setDraftAssignment: (engine: string, model: string, choice: string) =>
+    call<EngineView>("set_draft_assignment", { engine, model, choice }),
 
   downloadModel: (engine: string, repo: string, variant?: string | null) =>
     call<DownloadTask>("download_model", {

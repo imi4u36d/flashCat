@@ -87,6 +87,7 @@ desktop/
 | 推荐目录（Splash `suggested-models.tsv`、MTPLX `model_catalog.py`） | 已接 |
 | 直接下载（HF siblings、Range 续传、暂停/继续/取消） | 已接 |
 | 共享模型目录（`shared-models`、`model-shares.json` 授权表、flat/nested 软链） | 已接；Splash 用 `--target` 直读 |
+| DFlash2 草稿头绑定（按模型自动/关闭/指定，写入 `draftAssignments`） | 已接；Splash 启动传 `--draft`，关闭时不传；装配选择关闭/替换时改用 `target` 重新准备 |
 | Splash 专用安装（调用 pack 自己的 `install/models.py prepare`） | 已接 |
 | 流式对话、思考块、工具调用回放、历史/线程/标题/置顶 | 已接 |
 | OpenAI `/v1/chat/completions` 透传与流式 | 已接 |
@@ -143,6 +144,9 @@ cd desktop && npm run tauri build -- --debug --bundles app
   `source:"shared"` 都核对过，重复下载返回 409，删除后软链与授权一起收回；
 - Splash 共享路径：用本地 pack 启动，日志确认 `profile=local`、`--model acme/share-demo`
   和 `--target <shared-models>/acme--share-demo/model-Q4_K_M.gguf`，没有重新下载；
+- DFlash2 绑定：共享模型自动时传模型自带 `--draft`，关闭时不传，指定草稿头时传
+  `acme--DFlash2-alt`；装配自动仍走 `--assembly`，关闭/替换时改用装配的 `target`
+  重新准备并分别不传/传入 `--draft`；模型页的草稿头列表会隐藏独立的 DFlash2 权重行；
 - 控制接口的 `/v1/chat`、`/v1/tools/approvals` 也已用于上述自动化。
 
 网关用一个本地假引擎验证过：

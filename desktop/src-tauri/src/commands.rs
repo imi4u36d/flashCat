@@ -250,6 +250,83 @@ pub fn delete_model(state: Shared<'_>, engine: String, model: String) -> Result<
 }
 
 #[tauri::command]
+pub fn draft_options(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+) -> crate::models::DraftOptionsView {
+    let config = state.config.read().config(&engine);
+    let tuning = state.config.read().tuning(&engine);
+    crate::models::draft_options(
+        &state.paths,
+        &engine,
+        &model,
+        config.draft_assignments.as_ref(),
+        tuning.draft_model.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub fn set_draft_assignment(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+    choice: String,
+) -> Result<crate::state::EngineView, String> {
+    if engine != "splash" {
+        return Err("DFlash2 草稿头目前只用于 Splash".into());
+    }
+    let config = state.config.read().config(&engine);
+    let tuning = state.config.read().tuning(&engine);
+    let options = crate::models::draft_options(
+        &state.paths,
+        &engine,
+        &model,
+        config.draft_assignments.as_ref(),
+        tuning.draft_model.as_deref(),
+    );
+    if !options.editable {
+        return Err(options
+            .note
+            .clone()
+            .unwrap_or_else(|| "这个模型不能单独绑定草稿头".into()));
+    }
+    let choice = match choice.as_str() {
+        "auto" => crate::models::DraftChoice::Auto,
+        "off" => crate::models::DraftChoice::Off,
+        path => {
+            let option = options
+                .options
+                .iter()
+                .find(|option| option.path == path)
+                .ok_or_else(|| "草稿头不在本机可选列表里".to_string())?;
+            crate::models::DraftChoice::Custom(option.path.clone())
+        }
+    };
+    state.update_engine_config(&engine, |entry| {
+        crate::models::apply_draft_choice(&mut entry.draft_assignments, &model, &choice);
+    })?;
+    state.log_line(
+        "app",
+        "info",
+        &format!(
+            "Splash 草稿绑定：{model} → {}",
+            match &choice {
+                crate::models::DraftChoice::Auto => "自动",
+                crate::models::DraftChoice::Off => "关闭",
+                crate::models::DraftChoice::Custom(path) => path,
+            }
+        ),
+    );
+    state.emit("models://changed", json!({"engine": engine, "model": model}));
+    state
+        .engine_views()
+        .into_iter()
+        .find(|view| view.id == engine)
+        .ok_or_else(|| "引擎不存在".into())
+}
+
+#[tauri::command]
 pub fn download_model(
     state: Shared<'_>,
     engine: String,

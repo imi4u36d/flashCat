@@ -191,6 +191,8 @@ pub fn run() {
             commands::models,
             commands::all_models,
             commands::delete_model,
+            commands::draft_options,
+            commands::set_draft_assignment,
             commands::download_model,
             commands::download_shared_model,
             commands::delete_shared_model,

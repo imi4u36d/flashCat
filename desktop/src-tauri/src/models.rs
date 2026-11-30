@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -60,6 +61,18 @@ pub fn installed_model_ids(paths: &Paths, engine: &str, layout: ModelLayout) -> 
 }
 
 pub fn installed_models(paths: &Paths, engine: &str, layout: ModelLayout) -> Vec<ModelRow> {
+    let mut rows = installed_models_with_drafts(paths, engine, layout);
+    // DFlash2 draft heads are auxiliary weights, not launch targets. The model
+    // page offers them from a main model's draft menu instead of as a model.
+    rows.retain(|row| !is_draft_model(&row.id));
+    rows
+}
+
+pub fn installed_models_with_drafts(
+    paths: &Paths,
+    engine: &str,
+    layout: ModelLayout,
+) -> Vec<ModelRow> {
     let root = paths.engine_models_dir(engine);
     let mut rows = Vec::new();
     let shared_root = paths.shared_models_dir();
@@ -386,6 +399,448 @@ pub fn family_name(name: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// DFlash2 draft heads are named after the repository (`…-DFlash2`) and must
+/// never be offered as a main model.
+pub fn is_draft_model(id: &str) -> bool {
+    let base = id.rsplit('/').next().unwrap_or(id);
+    base.to_ascii_lowercase().contains("dflash")
+}
+
+fn has_weight_file(path: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        [".safetensors", ".bin", ".gguf", ".npz"]
+            .iter()
+            .any(|extension| name.ends_with(extension))
+    })
+}
+
+/// A draft is a directory with a tokenizer/config plus its own weights. The
+/// folder itself or its conventional `draft`/`dflash2` child both count.
+pub fn is_draft_directory(path: &Path) -> bool {
+    path.is_dir() && path.join("config.json").is_file() && has_weight_file(path)
+}
+
+pub fn draft_child(path: &Path) -> Option<PathBuf> {
+    for name in ["draft", "dflash2"] {
+        let candidate = path.join(name);
+        if is_draft_directory(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+pub fn draft_directory(path: &Path) -> Option<PathBuf> {
+    if is_draft_directory(path) {
+        return Some(path.to_path_buf());
+    }
+    draft_child(path)
+}
+
+fn draft_path_allowed(paths: &Paths, path: &Path) -> bool {
+    [
+        paths.models_root(),
+        paths.splash_models_dir(),
+        paths.shared_models_dir(),
+    ]
+    .iter()
+    .any(|root| paths::contains(path, root))
+}
+
+/// Keys that may hold the assignment for one model: the exact id, the
+/// repository, and both flat/nested spellings. This keeps a binding alive when
+/// the same weights are addressed through a symlink.
+pub fn draft_keys(model: &str) -> Vec<String> {
+    let base = paths::repository_base(model).to_string();
+    let flat = paths::model_folder_name(&base);
+    let mut keys = vec![model.to_string(), base.clone(), flat.clone()];
+    if flat.contains("--") {
+        keys.push(flat.replace("--", "/"));
+    }
+    let mut seen = BTreeSet::new();
+    keys.retain(|key| seen.insert(key.clone()));
+    keys
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DraftChoice {
+    /// Follow the engine-level draft setting and the model's own draft.
+    Auto,
+    /// Launch without `--draft`, even if the model or engine has one.
+    Off,
+    /// A specific draft directory.
+    Custom(String),
+}
+
+pub fn draft_choice(
+    assignments: Option<&BTreeMap<String, String>>,
+    model: &str,
+) -> DraftChoice {
+    let Some(assignments) = assignments else {
+        return DraftChoice::Auto;
+    };
+    for key in draft_keys(model) {
+        if let Some(value) = assignments.get(&key) {
+            if value.trim().is_empty() {
+                return DraftChoice::Off;
+            }
+            return DraftChoice::Custom(value.clone());
+        }
+    }
+    DraftChoice::Auto
+}
+
+pub fn apply_draft_choice(
+    assignments: &mut Option<BTreeMap<String, String>>,
+    model: &str,
+    choice: &DraftChoice,
+) {
+    let mut map = assignments.take().unwrap_or_default();
+    for key in draft_keys(model) {
+        map.remove(&key);
+    }
+    match choice {
+        DraftChoice::Auto => {}
+        DraftChoice::Off => {
+            map.insert(model.to_string(), String::new());
+        }
+        DraftChoice::Custom(value) => {
+            map.insert(model.to_string(), value.clone());
+        }
+    }
+    *assignments = if map.is_empty() { None } else { Some(map) };
+}
+
+fn resolve_draft_value(
+    paths: &Paths,
+    engine: &str,
+    layout: ModelLayout,
+    value: &str,
+    fenced: bool,
+) -> Option<PathBuf> {
+    let raw = PathBuf::from(value.trim());
+    if raw.as_os_str().is_empty() {
+        return None;
+    }
+    let mut candidates = Vec::new();
+    if raw.is_absolute() {
+        candidates.push(raw);
+    } else {
+        candidates.push(paths.support.join(&raw));
+        candidates.push(paths.models_root().join(&raw));
+        candidates.push(paths.shared_models_dir().join(&raw));
+    }
+    for candidate in candidates {
+        if let Some(directory) = draft_directory(&candidate) {
+            if !fenced || draft_path_allowed(paths, &directory) {
+                return Some(directory);
+            }
+        }
+    }
+    if let Some(model) = crate::sharing::shared_model(paths, value) {
+        if let Some(directory) = draft_directory(&model.path) {
+            if !fenced || draft_path_allowed(paths, &directory) {
+                return Some(directory);
+            }
+        }
+    }
+    let model_path = crate::engine::store::model_path(paths, engine, layout, value);
+    if let Some(directory) = draft_directory(&model_path) {
+        if !fenced || draft_path_allowed(paths, &directory) {
+            return Some(directory);
+        }
+    }
+    None
+}
+
+/// Precedence: an explicit per-model choice wins; Auto uses the engine-level
+/// draft first and then the model's own draft. A missing custom directory falls
+/// back to Auto so a deleted draft head cannot stop the engine from starting.
+pub fn resolve_draft_choice(
+    paths: &Paths,
+    engine: &str,
+    layout: ModelLayout,
+    choice: &DraftChoice,
+    engine_draft: Option<&str>,
+    automatic: Option<PathBuf>,
+) -> (Option<PathBuf>, Option<String>) {
+    match choice {
+        DraftChoice::Off => (None, None),
+        DraftChoice::Auto => {
+            if let Some(value) = engine_draft.map(str::trim).filter(|value| !value.is_empty()) {
+                match resolve_draft_value(paths, engine, layout, value, false) {
+                    Some(path) => (Some(path), None),
+                    None => (
+                        automatic,
+                        Some(format!("引擎设置的草稿头不可用，已回退模型自带：{value}")),
+                    ),
+                }
+            } else {
+                (automatic, None)
+            }
+        }
+        DraftChoice::Custom(value) => match resolve_draft_value(paths, engine, layout, value, true)
+        {
+            Some(path) => (Some(path), None),
+            None => (
+                automatic,
+                Some(format!("绑定的草稿头已找不到，已回退自动：{value}")),
+            ),
+        },
+    }
+}
+
+/// Files Splash's local profile needs: the target GGUF (or directory), the
+/// vision projector, and the model's own draft.
+#[derive(Debug, Clone)]
+pub struct SplashLaunchFiles {
+    pub target: PathBuf,
+    pub mmproj: Option<PathBuf>,
+    pub draft: Option<PathBuf>,
+}
+
+pub fn splash_launch_files(path: &Path) -> Option<SplashLaunchFiles> {
+    if !path.exists() {
+        return None;
+    }
+    let root = if path.is_file() {
+        path.parent().unwrap_or(path).to_path_buf()
+    } else {
+        path.to_path_buf()
+    };
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(&root)
+        .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+        .unwrap_or_default();
+    entries.sort();
+    let mut target = path.is_file().then(|| path.to_path_buf());
+    let mut mmproj = None;
+    for entry in entries {
+        let name = entry
+            .file_name()
+            .map(|name| name.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        if !name.ends_with(".gguf") {
+            continue;
+        }
+        if name.contains("mmproj") || name.contains("projector") {
+            mmproj.get_or_insert(entry);
+        } else if target.is_none() {
+            target = Some(entry);
+        }
+    }
+    Some(SplashLaunchFiles {
+        target: target.unwrap_or(root.clone()),
+        mmproj,
+        draft: draft_child(&root),
+    })
+}
+
+/// Arguments Splash's local profile adds on top of the pack template. Keeping
+/// this pure makes the `--draft` precedence testable without starting a process.
+pub fn splash_launch_arguments(
+    paths: &Paths,
+    engine: &str,
+    layout: ModelLayout,
+    files: &SplashLaunchFiles,
+    choice: &DraftChoice,
+    engine_draft: Option<&str>,
+    dflash_enabled: bool,
+    language_only: bool,
+) -> (Vec<String>, Option<String>) {
+    let mut args = vec![
+        "--target".to_string(),
+        files.target.display().to_string(),
+    ];
+    if !language_only {
+        if let Some(mmproj) = files.mmproj.as_ref() {
+            args.extend(["--mmproj".into(), mmproj.display().to_string()]);
+        }
+    }
+    let (draft, warning) = if dflash_enabled {
+        resolve_draft_choice(
+            paths,
+            engine,
+            layout,
+            choice,
+            engine_draft,
+            files.draft.clone(),
+        )
+    } else {
+        (None, None)
+    };
+    if let Some(draft) = draft {
+        args.extend(["--draft".into(), draft.display().to_string()]);
+    }
+    (args, warning)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftOptionView {
+    pub id: String,
+    pub label: String,
+    pub path: String,
+    pub kind: String,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftOptionsView {
+    pub model: String,
+    pub editable: bool,
+    pub note: Option<String>,
+    pub automatic: Option<DraftOptionView>,
+    pub options: Vec<DraftOptionView>,
+    pub current: String,
+    pub selected_path: Option<String>,
+}
+
+pub fn draft_options(
+    paths: &Paths,
+    engine: &str,
+    model: &str,
+    assignments: Option<&BTreeMap<String, String>>,
+    engine_draft: Option<&str>,
+) -> DraftOptionsView {
+    let layout = pack_layout(paths, engine);
+    let assembly = resolved_assembly(paths, model);
+    let shared = crate::sharing::shared_model(paths, model);
+    let local_path = crate::engine::store::model_path(paths, engine, layout, model);
+
+    let engine_auto = engine_draft
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .and_then(|value| resolve_draft_value(paths, engine, layout, value, false));
+    let model_auto = if let Some(assembly) = assembly.as_ref() {
+        draft_child(assembly)
+    } else if let Some(shared) = shared.as_ref() {
+        shared.draft.clone()
+    } else if local_path.exists() {
+        draft_child(&local_path)
+    } else {
+        None
+    };
+    let automatic = engine_auto.clone().or(model_auto);
+    let auto_kind = if engine_auto.is_some() {
+        "engine"
+    } else if assembly.is_some() {
+        "assembly"
+    } else if shared.is_some() {
+        "shared"
+    } else {
+        "model"
+    };
+    let automatic_view = automatic.as_ref().map(|path| DraftOptionView {
+        id: "auto".into(),
+        label: match auto_kind {
+            "engine" => "引擎设置的草稿头",
+            "assembly" => "装配内置草稿头",
+            "shared" => "共享权重自带草稿头",
+            _ => "模型自带草稿头",
+        }
+        .into(),
+        path: path.display().to_string(),
+        kind: auto_kind.into(),
+        bytes: directory_size(path),
+    });
+
+    let assembly_target = assembly
+        .as_ref()
+        .and_then(|assembly| splash_launch_files(&assembly.join("target")));
+    let editable = engine == "splash"
+        && (if assembly.is_some() {
+            assembly_target.is_some()
+        } else {
+            shared.is_some() || local_path.exists()
+        });
+    let choice = draft_choice(assignments, model);
+    let resolved_custom = match &choice {
+        DraftChoice::Custom(value) => {
+            resolve_draft_value(paths, engine, layout, value, true)
+                .map(|path| path.display().to_string())
+        }
+        _ => None,
+    };
+    let missing_custom = matches!(choice, DraftChoice::Custom(_)) && resolved_custom.is_none();
+    let (current, selected_path) = match &choice {
+        DraftChoice::Auto => ("auto".to_string(), None),
+        DraftChoice::Off => ("off".to_string(), None),
+        DraftChoice::Custom(_) => ("custom".to_string(), resolved_custom),
+    };
+    let note = if engine != "splash" {
+        Some("只有 Splash 把草稿头作为 --draft 启动参数。".to_string())
+    } else if assembly.is_some() && !editable {
+        Some("装配里没有可重新准备的 target 目录，只能使用内置草稿头。".to_string())
+    } else if assembly.is_some() {
+        Some("「自动」直接加载 Splash 已准备的装配；选择关闭或其它草稿头时，会用装配里的 target 重新准备一次，再按 --draft 启动。".to_string())
+    } else if !editable {
+        Some("找不到模型目录，无法绑定草稿头。".to_string())
+    } else if missing_custom {
+        Some("绑定的草稿头已经找不到；重新选择或保存「自动」会回退到模型自带草稿头。".to_string())
+    } else {
+        None
+    };
+
+    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
+    if let Some(path) = automatic.as_ref() {
+        seen.insert(path.clone());
+    }
+    let mut options = Vec::new();
+    for row in installed_models_with_drafts(paths, engine, layout) {
+        let row_path = PathBuf::from(&row.path);
+        let candidate = if is_draft_model(&row.id) {
+            draft_directory(&row_path)
+        } else {
+            draft_child(&row_path)
+        };
+        let Some(candidate) = candidate else {
+            continue;
+        };
+        if !seen.insert(candidate.clone()) {
+            continue;
+        }
+        let draft_row = is_draft_model(&row.id);
+        options.push(DraftOptionView {
+            id: candidate.display().to_string(),
+            label: if draft_row {
+                row.id.clone()
+            } else {
+                format!("{} 的草稿头", row.id)
+            },
+            path: candidate.display().to_string(),
+            kind: if draft_row { "installed" } else { "model" }.into(),
+            bytes: directory_size(&candidate),
+        });
+    }
+    if let Some(path) = selected_path.as_ref().map(PathBuf::from) {
+        let display = path.display().to_string();
+        if is_draft_directory(&path) && !options.iter().any(|option| option.path == display) {
+            options.push(DraftOptionView {
+                id: display.clone(),
+                label: "当前绑定".into(),
+                path: display,
+                kind: "current".into(),
+                bytes: directory_size(&path),
+            });
+        }
+    }
+
+    DraftOptionsView {
+        model: model.to_string(),
+        editable,
+        note,
+        automatic: automatic_view,
+        options,
+        current,
+        selected_path,
+    }
 }
 
 pub fn directory_size(path: &Path) -> u64 {
@@ -750,5 +1205,216 @@ mod tests {
             Some("UD-Q4_K_M")
         );
         assert_eq!(quant_token("Qwen3.8-27B-4bit").as_deref(), Some("4-bit"));
+    }
+
+    fn temp_paths() -> (PathBuf, Paths) {
+        let root = std::env::temp_dir().join(format!("flashcat-draft-{}", uuid::Uuid::new_v4()));
+        let support = root.join("support");
+        std::fs::create_dir_all(&support).unwrap();
+        let paths = Paths {
+            home: root.clone(),
+            support,
+            logs: root.join("logs"),
+        };
+        (root, paths)
+    }
+
+    fn write_draft(path: &Path) {
+        std::fs::create_dir_all(path).unwrap();
+        std::fs::write(path.join("config.json"), br#"{"model_type":"dflash2"}"#).unwrap();
+        std::fs::write(path.join("model.safetensors"), b"draft").unwrap();
+    }
+
+    #[test]
+    fn draft_choice_understands_aliases_and_explicit_off() {
+        let mut assignments = BTreeMap::new();
+        assignments.insert("acme--main".into(), "/tmp/draft".into());
+        assert_eq!(
+            draft_choice(Some(&assignments), "acme/main"),
+            DraftChoice::Custom("/tmp/draft".into())
+        );
+
+        assignments.insert("acme/main".into(), String::new());
+        assert_eq!(draft_choice(Some(&assignments), "acme/main"), DraftChoice::Off);
+
+        let mut stored = Some(assignments);
+        apply_draft_choice(&mut stored, "acme/main", &DraftChoice::Auto);
+        assert!(stored.is_none());
+    }
+
+    #[test]
+    fn draft_rows_are_hidden_but_offered_as_draft_options() {
+        let (root, paths) = temp_paths();
+        let main = paths.models_dir("splash").join("acme/main");
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::write(main.join("model.gguf"), b"main").unwrap();
+        write_draft(&main.join("draft"));
+        let standalone = paths.models_dir("splash").join("acme/DFlash2-Draft");
+        write_draft(&standalone);
+
+        let all = installed_models_with_drafts(&paths, "splash", ModelLayout::Nested);
+        assert_eq!(all.len(), 2);
+        let visible = installed_models(&paths, "splash", ModelLayout::Nested);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].id, "acme/main");
+
+        let options = draft_options(&paths, "splash", "acme/main", None, None);
+        assert!(options.editable);
+        assert_eq!(options.current, "auto");
+        assert_eq!(
+            options.automatic.as_ref().map(|option| option.path.clone()),
+            Some(main.join("draft").display().to_string())
+        );
+        assert!(options.options.iter().any(|option| {
+            option.path == standalone.display().to_string() && option.kind == "installed"
+        }));
+
+        let mut assignments = None;
+        apply_draft_choice(&mut assignments, "acme/main", &DraftChoice::Off);
+        let off = draft_options(
+            &paths,
+            "splash",
+            "acme/main",
+            assignments.as_ref(),
+            None,
+        );
+        assert_eq!(off.current, "off");
+
+        apply_draft_choice(
+            &mut assignments,
+            "acme/main",
+            &DraftChoice::Custom(standalone.display().to_string()),
+        );
+        let custom = draft_options(
+            &paths,
+            "splash",
+            "acme/main",
+            assignments.as_ref(),
+            None,
+        );
+        assert_eq!(custom.current, "custom");
+        assert_eq!(
+            custom.selected_path.as_deref(),
+            Some(standalone.display().to_string().as_str())
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn splash_arguments_respect_auto_off_and_custom_draft() {
+        let (root, paths) = temp_paths();
+        let main = paths.models_dir("splash").join("acme/main");
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::write(main.join("model.gguf"), b"main").unwrap();
+        std::fs::write(main.join("mmproj-model.gguf"), b"vision").unwrap();
+        write_draft(&main.join("draft"));
+        let standalone = paths.models_dir("splash").join("acme/DFlash2-Draft");
+        write_draft(&standalone);
+
+        let files = splash_launch_files(&main).unwrap();
+        let (args, _) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &files,
+            &DraftChoice::Auto,
+            None,
+            true,
+            false,
+        );
+        assert!(args.iter().any(|arg| arg == "--target"));
+        assert!(args.iter().any(|arg| arg == "--mmproj"));
+        assert!(args.contains(&main.join("draft").display().to_string()));
+
+        let (args, _) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &files,
+            &DraftChoice::Off,
+            Some("/ignored"),
+            true,
+            false,
+        );
+        assert!(!args.iter().any(|arg| arg == "--draft"));
+
+        let (args, warning) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &files,
+            &DraftChoice::Custom(standalone.display().to_string()),
+            None,
+            true,
+            false,
+        );
+        assert!(warning.is_none());
+        assert!(args.contains(&standalone.display().to_string()));
+
+        let (args, _) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &files,
+            &DraftChoice::Auto,
+            None,
+            false,
+            false,
+        );
+        assert!(!args.iter().any(|arg| arg == "--draft"));
+
+        let (args, _) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &files,
+            &DraftChoice::Auto,
+            None,
+            true,
+            true,
+        );
+        assert!(!args.iter().any(|arg| arg == "--mmproj"));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn missing_custom_draft_falls_back_to_the_model_draft() {
+        let (root, paths) = temp_paths();
+        let main = paths.models_dir("splash").join("acme/main");
+        std::fs::create_dir_all(&main).unwrap();
+        write_draft(&main.join("draft"));
+        let files = splash_launch_files(&main).unwrap();
+        let (draft, warning) = resolve_draft_choice(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &DraftChoice::Custom("/missing".into()),
+            None,
+            files.draft.clone(),
+        );
+        assert_eq!(draft, files.draft);
+        assert!(warning.is_some());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn assembly_draft_can_be_overridden_through_its_target() {
+        let (root, paths) = temp_paths();
+        let assembly = paths.models_dir("splash").join(".resolved/hash");
+        std::fs::create_dir_all(assembly.join("target")).unwrap();
+        std::fs::write(assembly.join("target/model.gguf"), b"main").unwrap();
+        std::fs::write(assembly.join("model.json"), r#"{"model":"acme/assembly"}"#).unwrap();
+        write_draft(&assembly.join("draft"));
+
+        let options = draft_options(&paths, "splash", "acme/assembly", None, None);
+        assert!(options.editable);
+        assert!(options.note.is_some());
+        assert_eq!(
+            options.automatic.as_ref().map(|option| option.path.clone()),
+            Some(assembly.join("draft").display().to_string())
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -42,6 +42,8 @@ pub struct EngineView {
     pub last_model: Option<String>,
     pub configured_port: Option<u16>,
     pub tuning: crate::engine::manifest::Tuning,
+    /// Model id → draft directory (empty string = explicitly off).
+    pub draft_assignments: Option<std::collections::BTreeMap<String, String>>,
     pub active: bool,
     pub runtime: EngineRuntimeView,
     pub models: Vec<ModelRow>,
@@ -228,6 +230,7 @@ impl AppState {
                     last_model: config_entry.last_model.clone(),
                     configured_port: config_entry.port,
                     tuning: config.tuning(&engine.id),
+                    draft_assignments: config_entry.draft_assignments.clone(),
                     active: active.as_deref() == Some(engine.id.as_str()),
                     runtime: runtime
                         .get(&engine.id)

@@ -1016,11 +1016,26 @@ pub fn build_launch_plan(
     }
     let selected = model.unwrap_or("");
     let splash = descriptor.adapter == crate::engine::descriptor::Adapter::Splash;
+    let config = state.config.read().config(&pack.id);
+    let tuning = Tuning::effective(&pack.id, config.tuning.as_ref());
+    let draft_choice =
+        crate::models::draft_choice(config.draft_assignments.as_ref(), selected);
     let assembly = if splash && !selected.is_empty() {
         crate::models::resolved_assembly(&state.paths, selected)
     } else {
         None
     };
+    let assembly_files = assembly
+        .as_ref()
+        .and_then(|assembly| crate::models::splash_launch_files(&assembly.join("target")));
+    // Selecting "off" or another draft for an installed assembly means serving
+    // its prepared target directory directly: `--assembly` always carries the
+    // draft baked into the assembly. "Auto" keeps the fast `--assembly` path.
+    let assembly_explicit = assembly.is_some()
+        && assembly_files.is_some()
+        && (draft_choice != crate::models::DraftChoice::Auto
+            || tuning.dflash == Some(false));
+    let use_assembly = assembly.is_some() && !assembly_explicit;
     // Shared weights are not a prepared assembly: Splash reads them in place
     // with `--target`, but still needs the local profile so the launcher does
     // not treat the id as something to download again.
@@ -1030,7 +1045,40 @@ pub fn build_launch_plan(
     } else {
         None
     };
-    let (profile_name, profile) = if assembly.is_some() || shared.is_some() {
+    let model_path = if selected.is_empty() {
+        PathBuf::new()
+    } else if let Some(shared) = shared.as_ref() {
+        shared.path.clone()
+    } else if let Some(assembly) = assembly.as_ref() {
+        if assembly_explicit {
+            assembly.join("target")
+        } else {
+            store::model_path(&state.paths, &pack.id, descriptor.model_layout, selected)
+        }
+    } else {
+        store::model_path(&state.paths, &pack.id, descriptor.model_layout, selected)
+    };
+    // A plain local model is served by the same local profile as a shared one;
+    // `--target` hands Splash the file instead of a Hub id.
+    let splash_files = if splash && !use_assembly && !selected.is_empty() {
+        if assembly_explicit {
+            assembly_files.clone()
+        } else {
+            crate::models::splash_launch_files(&model_path)
+        }
+    } else {
+        None
+    };
+    if splash && assembly.is_some() && assembly_files.is_none()
+        && (draft_choice != crate::models::DraftChoice::Auto || tuning.dflash == Some(false))
+    {
+        state.log_line(
+            &pack.id,
+            "warning",
+            "装配里找不到 target 目录，草稿绑定无法生效，继续按装配启动",
+        );
+    }
+    let (profile_name, profile) = if use_assembly || splash_files.is_some() {
         manifest
             .profile("local")
             .map(|profile| ("local".to_string(), profile))
@@ -1039,13 +1087,6 @@ pub fn build_launch_plan(
         manifest.launch_profile(descriptor.adapter)
     }
     .ok_or_else(|| "manifest 里没有可用的 launchProfiles".to_string())?;
-    let model_path = if selected.is_empty() {
-        PathBuf::new()
-    } else if let Some(shared) = shared.as_ref() {
-        shared.path.clone()
-    } else {
-        store::model_path(&state.paths, &pack.id, descriptor.model_layout, selected)
-    };
     let model_id = if selected.is_empty() {
         String::new()
     } else {
@@ -1080,29 +1121,26 @@ pub fn build_launch_plan(
         pack.root.join(working)
     };
     let mut args: Vec<String> = profile.args.iter().map(|arg| context.expand(arg)).collect();
-    if let Some(assembly) = assembly.as_ref() {
-        args.extend(["--assembly".into(), assembly.display().to_string()]);
+    if use_assembly {
+        if let Some(assembly) = assembly.as_ref() {
+            args.extend(["--assembly".into(), assembly.display().to_string()]);
+        }
     }
-    let tuning = Tuning::effective(&pack.id, state.config.read().config(&pack.id).tuning.as_ref());
-    if let Some(shared) = shared.as_ref() {
-        args.extend(["--target".into(), shared.target.display().to_string()]);
-        if tuning.dflash != Some(false) {
-            if let Some(draft) = tuning
-                .draft_model
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-                .or_else(|| shared.draft.clone())
-            {
-                args.extend(["--draft".into(), draft.display().to_string()]);
-            }
+    if let Some(files) = splash_files.as_ref() {
+        let (extra, warning) = crate::models::splash_launch_arguments(
+            &state.paths,
+            &pack.id,
+            descriptor.model_layout,
+            files,
+            &draft_choice,
+            tuning.draft_model.as_deref(),
+            tuning.dflash != Some(false),
+            tuning.language_only == Some(true),
+        );
+        if let Some(warning) = warning {
+            state.log_line(&pack.id, "warning", &warning);
         }
-        if tuning.language_only != Some(true) {
-            if let Some(mmproj) = shared.mmproj.as_ref() {
-                args.extend(["--mmproj".into(), mmproj.display().to_string()]);
-            }
-        }
+        args.extend(extra);
     }
     let cache_dir = state.paths.support.join("prefix-cache").join(&pack.id);
     let _ = std::fs::create_dir_all(&cache_dir);

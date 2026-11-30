@@ -27,6 +27,7 @@ import { api, errorMessage } from "../lib/api";
 import { bytes, displayModel, relativeTime, shortModel } from "../lib/format";
 import type {
   DownloadTask,
+  DraftOptions,
   EngineView,
   ModelRow,
   Recommendation,
@@ -57,6 +58,7 @@ export function ModelsPage() {
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ engine: EngineView; model: ModelRow } | null>(null);
   const [switchTarget, setSwitchTarget] = useState<{ engine: EngineView; model: ModelRow } | null>(null);
+  const [draftTarget, setDraftTarget] = useState<{ engine: EngineView; model: ModelRow } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
 
@@ -272,6 +274,11 @@ export function ModelsPage() {
                         })
                       }
                       onReveal={() => void api.revealPath(model.path)}
+                      onDraft={
+                        engine.id === "splash"
+                          ? () => setDraftTarget({ engine, model })
+                          : undefined
+                      }
                       onDelete={() => setDeleteTarget({ engine, model })}
                     />
                   );
@@ -407,6 +414,11 @@ export function ModelsPage() {
         </div>
       </Modal>
 
+      <DraftBindingModal
+        target={draftTarget}
+        onClose={() => setDraftTarget(null)}
+      />
+
       <Modal
         open={Boolean(switchTarget)}
         onClose={() => setSwitchTarget(null)}
@@ -465,6 +477,7 @@ function ModelRowView({
   onUse,
   onToggleHidden,
   onReveal,
+  onDraft,
   onDelete,
 }: {
   model: ModelRow;
@@ -477,6 +490,7 @@ function ModelRowView({
   onUse: () => void;
   onToggleHidden: () => void;
   onReveal: () => void;
+  onDraft?: () => void;
   onDelete: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -539,6 +553,16 @@ function ModelRowView({
             <div className="absolute right-0 top-[30px] z-30 w-[160px] overflow-hidden rounded-[9px] border border-line bg-surface py-1 shadow-xl animate-fade-in">
               <RowMenu icon="folder" label="显示权重目录" onClick={() => { setMenuOpen(false); onReveal(); }} />
               <RowMenu icon="copy" label="复制模型 id" onClick={() => { setMenuOpen(false); void navigator.clipboard.writeText(model.id); }} />
+              {onDraft ? (
+                <RowMenu
+                  icon="spark"
+                  label="DFlash2 草稿头"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onDraft();
+                  }}
+                />
+              ) : null}
               <div className="my-1 h-px bg-line" />
               <RowMenu
                 icon="trash"
@@ -563,7 +587,7 @@ function RowMenu({
   onClick,
   danger,
 }: {
-  icon: "folder" | "copy" | "trash";
+  icon: "folder" | "copy" | "trash" | "spark";
   label: string;
   onClick: () => void;
   danger?: boolean;
@@ -724,6 +748,228 @@ function DownloadTaskCard({
       {task.state !== "done" ? <Progress value={fraction} className="mt-1.5 h-1" /> : null}
       {task.error ? <div className="mt-1 text-[10px] text-bad">{task.error}</div> : null}
     </div>
+  );
+}
+
+function DraftBindingModal({
+  target,
+  onClose,
+}: {
+  target: { engine: EngineView; model: ModelRow } | null;
+  onClose: () => void;
+}) {
+  const toast = useApp((state) => state.toast);
+  const refresh = useApp((state) => state.refresh);
+  const [options, setOptions] = useState<DraftOptions | null>(null);
+  const [choice, setChoice] = useState("auto");
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!target) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setOptions(null);
+    void api
+      .draftOptions(target.engine.id, target.model.id)
+      .then((data) => {
+        if (cancelled) return;
+        setOptions(data);
+        setChoice(
+          data.current === "off"
+            ? "off"
+            : data.current === "custom" && data.selectedPath
+              ? data.selectedPath
+              : "auto",
+        );
+      })
+      .catch((reason) => {
+        if (!cancelled) setError(errorMessage(reason));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [target]);
+
+  const save = async () => {
+    if (!target) return;
+    setSaving(true);
+    try {
+      await api.setDraftAssignment(target.engine.id, target.model.id, choice);
+      const running =
+        target.engine.runtime.state !== "stopped" &&
+        target.engine.runtime.model === target.model.id;
+      toast(
+        "success",
+        running
+          ? "草稿头设置已保存，重启 Splash 后生效"
+          : "草稿头设置已保存，下次启动生效",
+      );
+      await refresh();
+      onClose();
+    } catch (reason) {
+      toast("error", errorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const dflashOff = target?.engine.tuning.dflash === false;
+  return (
+    <Modal
+      open={Boolean(target)}
+      onClose={onClose}
+      title="DFlash2 草稿头"
+      width={540}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            variant="primary"
+            loading={saving}
+            disabled={!options?.editable || loading || Boolean(error)}
+            onClick={() => void save()}
+          >
+            保存
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="rounded-lg bg-well px-3 py-2">
+          <div className="text-[10px] text-ink3">主模型</div>
+          <div className="mt-0.5 selectable break-all font-mono text-[11px] text-ink">
+            {target?.model.id}
+          </div>
+        </div>
+
+        {dflashOff ? (
+          <div className="flex gap-2 rounded-[9px] border border-warn/30 bg-warn/5 px-3 py-2 text-[10.5px] leading-4 text-ink2">
+            <Icon name="warning" size={13} className="mt-0.5 shrink-0 text-warn" />
+            引擎配置里已关闭「DFlash2 投机解码」。下面保存的绑定会保留，但要先在那里打开，
+            启动时才会传 --draft。
+          </div>
+        ) : null}
+
+        {loading ? (
+          <div className="flex h-[160px] items-center justify-center text-[11px] text-ink3">
+            <Spinner size={12} />
+            <span className="ml-2">正在查找本机草稿头…</span>
+          </div>
+        ) : error ? (
+          <div className="rounded-[9px] border border-bad/30 px-3 py-2 text-[10.5px] text-bad">
+            {error}
+          </div>
+        ) : options ? (
+          options.editable ? (
+            <div className="space-y-3">
+              {options.note ? (
+                <div className="flex gap-2 rounded-[9px] border border-line bg-well/40 px-3 py-2 text-[10px] leading-4 text-ink2">
+                  <Icon name="info" size={12} className="mt-0.5 shrink-0 text-ink3" />
+                  {options.note}
+                </div>
+              ) : null}
+              <div className="space-y-1">
+                <DraftChoiceRow
+                  selected={choice === "auto"}
+                  title="自动"
+                  detail={
+                    options.automatic
+                      ? `${options.automatic.label} · ${options.automatic.path}`
+                      : "没有检测到模型自带草稿头；按无投机解码启动"
+                  }
+                  onClick={() => setChoice("auto")}
+                />
+                <DraftChoiceRow
+                  selected={choice === "off"}
+                  title="关闭草稿头"
+                  detail="启动时不传 --draft，即使模型或引擎里有草稿头也不加载"
+                  onClick={() => setChoice("off")}
+                />
+              </div>
+              {options.options.length > 0 ? (
+                <div>
+                  <div className="mb-1.5 text-[10.5px] font-semibold text-ink">
+                    其他已安装草稿头
+                  </div>
+                  <div className="max-h-[220px] space-y-1 overflow-y-auto pr-1">
+                    {options.options.map((option) => (
+                      <DraftChoiceRow
+                        key={option.id}
+                        selected={choice === option.path}
+                        title={option.label}
+                        detail={`${option.path} · ${bytes(option.bytes)}`}
+                        onClick={() => setChoice(option.path)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              <p className="text-[10px] leading-4 text-ink3">
+                选择只对这个主模型生效，存在 engines.json 的 draftAssignments 里；
+                Splash 下次启动时按这里的路径传 --draft。
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-[9px] border border-line px-3 py-3 text-[10.5px] leading-5 text-ink3">
+              {options.note ?? "这个模型不能单独绑定草稿头。"}
+              {options.automatic ? (
+                <div className="mt-2 selectable break-all rounded-md bg-well px-2 py-1.5 font-mono text-[9.5px] text-ink2">
+                  自动：{options.automatic.path}
+                </div>
+              ) : null}
+            </div>
+          )
+        ) : null}
+      </div>
+    </Modal>
+  );
+}
+
+function DraftChoiceRow({
+  selected,
+  title,
+  detail,
+  onClick,
+}: {
+  selected: boolean;
+  title: string;
+  detail: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cx(
+        "flex w-full items-start gap-2.5 rounded-[9px] border px-3 py-2.5 text-left",
+        selected
+          ? "border-accent-line bg-accent-soft"
+          : "border-line hover:border-line-strong",
+      )}
+    >
+      <span
+        className={cx(
+          "mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+          selected ? "border-accent bg-accent text-on-accent" : "border-line-strong",
+        )}
+      >
+        {selected ? <Icon name="check" size={8} strokeWidth={3} /> : null}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[11.5px] font-medium text-ink">{title}</span>
+        <span className="mt-0.5 block selectable break-all font-mono text-[9.5px] leading-4 text-ink3">
+          {detail}
+        </span>
+      </span>
+    </button>
   );
 }
 

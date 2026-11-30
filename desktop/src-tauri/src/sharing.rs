@@ -23,7 +23,6 @@ pub struct SharedModel {
     pub path: PathBuf,
     pub target: PathBuf,
     pub draft: Option<PathBuf>,
-    pub mmproj: Option<PathBuf>,
     pub bytes: u64,
 }
 
@@ -63,8 +62,6 @@ pub fn shared_model(paths: &Paths, repo: &str) -> Option<SharedModel> {
         return None;
     }
     let mut target = None;
-    let mut mmproj = None;
-    let mut draft = None;
     let mut files: Vec<PathBuf> = std::fs::read_dir(&root)
         .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
         .unwrap_or_default();
@@ -76,24 +73,17 @@ pub fn shared_model(paths: &Paths, repo: &str) -> Option<SharedModel> {
             .unwrap_or_default();
         let lower = name.to_ascii_lowercase();
         if lower.contains("mmproj") && lower.ends_with(".gguf") {
-            mmproj.get_or_insert(path);
+            continue;
         } else if lower.ends_with(".gguf") && !lower.contains("projector") && target.is_none() {
             target = Some(path);
         }
     }
-    for name in ["draft", "dflash2"] {
-        let candidate = root.join(name);
-        if candidate.join("config.json").is_file() {
-            draft = Some(candidate);
-            break;
-        }
-    }
+    let draft = crate::models::draft_child(&root);
     let bytes = crate::models::directory_size(&root);
     Some(SharedModel {
         path: root,
         target: target.unwrap_or_else(|| fallback.clone()),
         draft,
-        mmproj,
         bytes,
     })
 }
@@ -541,6 +531,7 @@ mod tests {
         std::fs::write(folder.join("model.gguf"), b"x").unwrap();
         std::fs::write(folder.join("mmproj-model.gguf"), b"y").unwrap();
         std::fs::write(folder.join("draft/config.json"), b"{}").unwrap();
+        std::fs::write(folder.join("draft/model.safetensors"), b"w").unwrap();
         let paths = Paths {
             home: root.clone(),
             support,
@@ -548,7 +539,6 @@ mod tests {
         };
         let model = shared_model(&paths, "owner/repo").unwrap();
         assert!(model.target.ends_with("model.gguf"));
-        assert!(model.mmproj.is_some());
         assert!(model.draft.is_some());
         let _ = std::fs::remove_dir_all(root);
     }

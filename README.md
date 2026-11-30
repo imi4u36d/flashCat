@@ -9,6 +9,11 @@
 
 简体中文 | [English](README.en.md)
 
+> **框架重构分支。** `refactor/tauri2` 在 `desktop/` 下用 Tauri 2 + Rust + React +
+> Tailwind CSS + Vite 重做了应用层；主线发布仍走 `native/`。构建方式、能力对照与
+> 已知边界见 [desktop/README.md](desktop/README.md)，`make desktop` 可直接产出新的
+> `flashCat.app`。
+
 [![Release](https://img.shields.io/github/v/release/imi4u36d/flashCat?display_name=tag&style=flat-square)](https://github.com/imi4u36d/flashCat/releases/latest)
 [![macOS 26+](https://img.shields.io/badge/macOS-26.0%2B-black?style=flat-square)](https://github.com/imi4u36d/flashCat/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)

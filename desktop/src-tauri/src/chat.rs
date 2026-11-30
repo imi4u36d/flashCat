@@ -1,0 +1,874 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 wangzhuo
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use base64::Engine as _;
+use futures_util::StreamExt;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+
+use crate::logs::now_seconds;
+use crate::paths::Paths;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ToolResult {
+    pub call_id: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ChatMessage {
+    pub id: String,
+    pub role: String,
+    pub content: String,
+    pub model: Option<String>,
+    pub created_at: Option<f64>,
+    pub prompt_tokens: Option<u64>,
+    pub completion_tokens: Option<u64>,
+    pub reasoning_tokens: Option<u64>,
+    pub cached_tokens: Option<u64>,
+    pub finish_reason: Option<String>,
+    pub seconds: Option<f64>,
+    pub tokens_per_second: Option<f64>,
+    pub first_token_seconds: Option<f64>,
+    pub thinking_seconds: Option<f64>,
+    pub reasoning: Option<String>,
+    pub streaming: bool,
+    pub interrupted: bool,
+    pub error: Option<String>,
+    pub tool_calls: Vec<ToolCall>,
+    pub tool_results: Vec<ToolResult>,
+    pub tool_protocol: Option<String>,
+    pub attachment_names: Vec<String>,
+    pub user_image_paths: Vec<String>,
+    pub image_paths: Vec<String>,
+    pub image_path: Option<String>,
+    pub image_note: Option<String>,
+    pub video_path: Option<String>,
+    pub video_note: Option<String>,
+}
+
+impl ChatMessage {
+    pub fn user(content: String, model: Option<String>, images: Vec<String>) -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            role: "user".into(),
+            content,
+            model,
+            created_at: Some(now_seconds()),
+            user_image_paths: images,
+            ..Self::default()
+        }
+    }
+
+    pub fn assistant(model: String) -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            role: "assistant".into(),
+            model: Some(model),
+            created_at: Some(now_seconds()),
+            streaming: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn is_empty_assistant(&self) -> bool {
+        self.role == "assistant"
+            && self.content.is_empty()
+            && self.reasoning.as_deref().unwrap_or("").is_empty()
+            && self.tool_calls.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ChatThread {
+    pub id: String,
+    pub title: String,
+    pub updated_at: f64,
+    pub pinned_at: Option<f64>,
+    pub workspace_id: Option<String>,
+    pub messages: Vec<ChatMessage>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSnapshot {
+    pub threads: Vec<ChatThread>,
+    pub active_thread_id: Option<String>,
+    pub conversation: Vec<ChatMessage>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendReceipt {
+    pub thread_id: String,
+    pub turn_id: String,
+    pub user: ChatMessage,
+    pub assistant: ChatMessage,
+}
+
+struct ChatState {
+    threads: Vec<ChatThread>,
+    conversation: Vec<ChatMessage>,
+    active_thread: Option<String>,
+    cancellations: HashMap<String, CancellationToken>,
+}
+
+pub struct ChatStore {
+    state: Mutex<ChatState>,
+    history_path: PathBuf,
+    conversation_path: PathBuf,
+    active_path: PathBuf,
+}
+
+impl ChatStore {
+    pub fn load(paths: &Paths) -> Self {
+        let history_path = paths.history_file();
+        let conversation_path = paths.conversation_file();
+        let active_path = paths.support.join("chat-active.json");
+        let mut threads: Vec<ChatThread> = std::fs::read_to_string(&history_path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        for thread in &mut threads {
+            if thread.id.is_empty() {
+                thread.id = uuid::Uuid::new_v4().to_string();
+            }
+            for message in &mut thread.messages {
+                if message.id.is_empty() {
+                    message.id = uuid::Uuid::new_v4().to_string();
+                }
+                if message.streaming {
+                    message.streaming = false;
+                    message.interrupted = true;
+                }
+            }
+        }
+        threads.sort_by(|left, right| {
+            right
+                .updated_at
+                .partial_cmp(&left.updated_at)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        threads.truncate(200);
+
+        let mut active: Option<String> = std::fs::read_to_string(&active_path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|value| value.get("threadId").and_then(Value::as_str).map(str::to_string));
+        if active
+            .as_ref()
+            .map(|id| !threads.iter().any(|thread| &thread.id == id))
+            .unwrap_or(false)
+        {
+            active = None;
+        }
+        let conversation = active
+            .as_ref()
+            .and_then(|id| threads.iter().find(|thread| &thread.id == id))
+            .map(|thread| thread.messages.clone())
+            .or_else(|| {
+                std::fs::read_to_string(&conversation_path)
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<Vec<ChatMessage>>(&text).ok())
+            })
+            .unwrap_or_default();
+        Self {
+            state: Mutex::new(ChatState {
+                threads,
+                conversation,
+                active_thread: active,
+                cancellations: HashMap::new(),
+            }),
+            history_path,
+            conversation_path,
+            active_path,
+        }
+    }
+
+    pub fn snapshot(&self) -> ChatSnapshot {
+        let state = self.state.lock();
+        let mut threads = state.threads.clone();
+        threads.sort_by(|left, right| {
+            right
+                .pinned_at
+                .unwrap_or(0.0)
+                .partial_cmp(&left.pinned_at.unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    right
+                        .updated_at
+                        .partial_cmp(&left.updated_at)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+        });
+        ChatSnapshot {
+            threads,
+            active_thread_id: state.active_thread.clone(),
+            conversation: state.conversation.clone(),
+        }
+    }
+
+    pub fn new_thread(&self, workspace_id: Option<String>) -> ChatThread {
+        let thread = ChatThread {
+            id: uuid::Uuid::new_v4().to_string(),
+            title: "新对话".into(),
+            updated_at: now_seconds(),
+            workspace_id,
+            ..ChatThread::default()
+        };
+        let mut state = self.state.lock();
+        state.conversation.clear();
+        state.active_thread = Some(thread.id.clone());
+        state.threads.push(thread.clone());
+        drop(state);
+        self.persist_active();
+        self.persist_conversation(&[]);
+        thread
+    }
+
+    pub fn open_thread(&self, id: &str) -> Option<ChatThread> {
+        let mut state = self.state.lock();
+        let thread = state.threads.iter().find(|thread| thread.id == id)?.clone();
+        state.conversation = thread.messages.clone();
+        state.active_thread = Some(thread.id.clone());
+        drop(state);
+        self.persist_active();
+        self.persist_conversation(&thread.messages);
+        Some(thread)
+    }
+
+    pub fn ensure_thread(&self, workspace_id: Option<String>) -> ChatThread {
+        let existing = {
+            let state = self.state.lock();
+            state
+                .active_thread
+                .as_ref()
+                .and_then(|id| state.threads.iter().find(|thread| &thread.id == id))
+                .cloned()
+        };
+        if let Some(thread) = existing {
+            return thread;
+        }
+        self.new_thread(workspace_id)
+    }
+
+    pub fn append(&self, thread_id: &str, message: ChatMessage) {
+        let mut state = self.state.lock();
+        if let Some(thread) = state.threads.iter_mut().find(|thread| thread.id == thread_id) {
+            thread.messages.push(message.clone());
+            thread.updated_at = now_seconds();
+            if thread.title == "新对话" && message.role == "user" && !message.content.is_empty() {
+                thread.title = auto_title(&message.content);
+            }
+        }
+        state.conversation.push(message.clone());
+        let conversation = state.conversation.clone();
+        let threads = state.threads.clone();
+        drop(state);
+        self.persist_threads(&threads);
+        self.persist_conversation(&conversation);
+    }
+
+    pub fn replace(&self, thread_id: &str, message: ChatMessage) {
+        let mut state = self.state.lock();
+        if let Some(thread) = state.threads.iter_mut().find(|thread| thread.id == thread_id) {
+            if let Some(index) = thread
+                .messages
+                .iter()
+                .position(|candidate| candidate.id == message.id)
+            {
+                thread.messages[index] = message.clone();
+            } else {
+                thread.messages.push(message.clone());
+            }
+            thread.updated_at = now_seconds();
+        }
+        if let Some(index) = state
+            .conversation
+            .iter()
+            .position(|candidate| candidate.id == message.id)
+        {
+            state.conversation[index] = message.clone();
+        } else {
+            state.conversation.push(message.clone());
+        }
+        let conversation = state.conversation.clone();
+        let threads = state.threads.clone();
+        drop(state);
+        self.persist_threads(&threads);
+        self.persist_conversation(&conversation);
+    }
+
+    pub fn delete_thread(&self, id: &str) {
+        let mut state = self.state.lock();
+        state.threads.retain(|thread| thread.id != id);
+        if state.active_thread.as_deref() == Some(id) {
+            state.active_thread = None;
+            state.conversation.clear();
+        }
+        let threads = state.threads.clone();
+        let conversation = state.conversation.clone();
+        drop(state);
+        self.persist_threads(&threads);
+        self.persist_conversation(&conversation);
+        self.persist_active();
+    }
+
+    pub fn rename_thread(&self, id: &str, title: &str) {
+        let mut state = self.state.lock();
+        if let Some(thread) = state.threads.iter_mut().find(|thread| thread.id == id) {
+            thread.title = title.trim().chars().take(60).collect();
+        }
+        let threads = state.threads.clone();
+        drop(state);
+        self.persist_threads(&threads);
+    }
+
+    pub fn pin_thread(&self, id: &str, pinned: bool) {
+        let mut state = self.state.lock();
+        if let Some(thread) = state.threads.iter_mut().find(|thread| thread.id == id) {
+            thread.pinned_at = if pinned { Some(now_seconds()) } else { None };
+        }
+        let threads = state.threads.clone();
+        drop(state);
+        self.persist_threads(&threads);
+    }
+
+    pub fn set_workspace(&self, thread_id: &str, workspace_id: Option<String>) {
+        let mut state = self.state.lock();
+        if let Some(thread) = state.threads.iter_mut().find(|thread| thread.id == thread_id) {
+            thread.workspace_id = workspace_id;
+        }
+        let threads = state.threads.clone();
+        drop(state);
+        self.persist_threads(&threads);
+    }
+
+    pub fn clear_workspace(&self, workspace_id: &str) {
+        let mut state = self.state.lock();
+        for thread in state.threads.iter_mut() {
+            if thread.workspace_id.as_deref() == Some(workspace_id) {
+                thread.workspace_id = None;
+            }
+        }
+        let threads = state.threads.clone();
+        drop(state);
+        self.persist_threads(&threads);
+    }
+
+    pub fn clear_conversation(&self) {
+        let mut state = self.state.lock();
+        state.conversation.clear();
+        state.active_thread = None;
+        drop(state);
+        self.persist_active();
+        self.persist_conversation(&[]);
+    }
+
+    pub fn register_cancel(&self, turn_id: &str) -> CancellationToken {
+        let token = CancellationToken::new();
+        self.state
+            .lock()
+            .cancellations
+            .insert(turn_id.to_string(), token.clone());
+        token
+    }
+
+    pub fn cancel(&self, turn_id: &str) -> bool {
+        if let Some(token) = self.state.lock().cancellations.remove(turn_id) {
+            token.cancel();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn forget_cancel(&self, turn_id: &str) {
+        self.state.lock().cancellations.remove(turn_id);
+    }
+
+    pub fn thread_messages(&self, thread_id: &str) -> Vec<ChatMessage> {
+        self.state
+            .lock()
+            .threads
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .map(|thread| thread.messages.clone())
+            .unwrap_or_default()
+    }
+
+    fn persist_threads(&self, threads: &[ChatThread]) {
+        let mut threads = threads.to_vec();
+        threads.truncate(200);
+        let _ = write_json(&self.history_path, &threads);
+    }
+
+    fn persist_conversation(&self, conversation: &[ChatMessage]) {
+        let _ = write_json(&self.conversation_path, &conversation);
+    }
+
+    fn persist_active(&self) {
+        let active = self.state.lock().active_thread.clone();
+        let value = json!({ "threadId": active });
+        let _ = write_json(&self.active_path, &value);
+    }
+}
+
+fn auto_title(content: &str) -> String {
+    let first = content.lines().next().unwrap_or(content).trim();
+    let mut title: String = first.chars().take(28).collect();
+    if first.chars().count() > 28 {
+        title.push('…');
+    }
+    if title.is_empty() {
+        "新对话".into()
+    } else {
+        title
+    }
+}
+
+fn write_json<T: Serialize>(path: &PathBuf, value: &T) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let text = serde_json::to_string(value).map_err(|error| error.to_string())?;
+    let temp = path.with_extension("tmp");
+    std::fs::write(&temp, text).map_err(|error| error.to_string())?;
+    std::fs::rename(&temp, path).map_err(|error| error.to_string())
+}
+
+pub struct StreamOutcome {
+    pub seconds: f64,
+    pub content: String,
+    pub reasoning: String,
+    pub tool_calls: Vec<ToolCall>,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub cached_tokens: u64,
+    pub reasoning_tokens: Option<u64>,
+    pub first_token_seconds: Option<f64>,
+    pub finish_reason: Option<String>,
+    pub interrupted: bool,
+}
+
+pub struct StreamRequest<'a> {
+    pub state: &'a Arc<crate::state::AppState>,
+    pub engine: &'a str,
+    pub model: &'a str,
+    pub thread_id: &'a str,
+    pub turn_id: &'a str,
+    pub cancel: CancellationToken,
+}
+
+pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, String> {
+    let state = request.state;
+    let messages = state.chat.thread_messages(request.thread_id);
+    let body = build_request(state, request.engine, request.model, &messages)?;
+
+    state.emit(
+        "chat://phase",
+        json!({"threadId": request.thread_id, "turnId": request.turn_id, "phase": "准备模型"}),
+    );
+    let view = state
+        .runtime
+        .prepare_model(state, request.engine, request.model)
+        .await?;
+    let port = view.port.ok_or_else(|| "引擎没有可用端口".to_string())?;
+
+    let client = &state.http;
+    let response = client
+        .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
+        .header("Accept", "text/event-stream")
+        .header("Content-Type", "application/json")
+        .json(&body)
+        .timeout(Duration::from_secs(600))
+        .send()
+        .await
+        .map_err(|error| format!("请求引擎失败：{error}"))?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        return Err(format!(
+            "引擎返回 {}：{}",
+            status.as_u16(),
+            text.chars().take(400).collect::<String>()
+        ));
+    }
+
+    let meter_id = state
+        .meter
+        .start(request.engine, request.model, "chat", "flashCat");
+    let started = now_seconds();
+    let mut first_token_at: Option<f64> = None;
+    let mut content = String::new();
+    let mut reasoning = String::new();
+    let mut calls: Vec<ToolCall> = Vec::new();
+    let mut usage = Usage::default();
+    let mut finish_reason = None;
+    let mut interrupted = false;
+    let mut buffer = String::new();
+    let mut stream = response.bytes_stream();
+
+    loop {
+        tokio::select! {
+            _ = request.cancel.cancelled() => {
+                interrupted = true;
+                break;
+            }
+            chunk = stream.next() => {
+                let Some(chunk) = chunk else { break };
+                let chunk = chunk.map_err(|error| format!("读取流失败：{error}"))?;
+                buffer.push_str(&String::from_utf8_lossy(&chunk));
+                while let Some(index) = buffer.find('\n') {
+                    let line = buffer[..index].trim_end_matches('\r').to_string();
+                    buffer.drain(..=index);
+                    let Some(payload) = line.strip_prefix("data:") else { continue };
+                    let payload = payload.trim();
+                    if payload.is_empty() {
+                        continue;
+                    }
+                    if payload == "[DONE]" {
+                        continue;
+                    }
+                    let Ok(value) = serde_json::from_str::<Value>(payload) else { continue };
+                    let delta = value
+                        .get("choices")
+                        .and_then(Value::as_array)
+                        .and_then(|rows| rows.first())
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    let piece = delta
+                        .get("delta")
+                        .and_then(|delta| delta.get("content"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let reason = reasoning_text(delta.get("delta").unwrap_or(&Value::Null));
+                    let delta_calls = delta
+                        .get("delta")
+                        .and_then(|delta| delta.get("tool_calls"))
+                        .and_then(Value::as_array);
+                    if !piece.is_empty() || !reason.is_empty() || delta_calls.map(|rows| !rows.is_empty()).unwrap_or(false) {
+                        if first_token_at.is_none() {
+                            first_token_at = Some(now_seconds());
+                            state.meter.first_token(&meter_id);
+                        }
+                    }
+                    if !piece.is_empty() {
+                        content.push_str(&piece);
+                        state.meter.add_tokens(&meter_id, estimate_tokens(&piece));
+                    }
+                    if !reason.is_empty() {
+                        reasoning.push_str(&reason);
+                        state.meter.add_tokens(&meter_id, estimate_tokens(&reason));
+                    }
+                    if let Some(delta_calls) = delta_calls {
+                        merge_tool_calls(&mut calls, delta_calls);
+                    }
+                    if let Some(reason) = delta.get("finish_reason").and_then(Value::as_str) {
+                        finish_reason = Some(reason.to_string());
+                    }
+                    if let Some(raw_usage) = value.get("usage").filter(|usage| !usage.is_null()) {
+                        usage = Usage::parse(raw_usage);
+                    }
+                    state.emit(
+                        "chat://delta",
+                        json!({
+                            "threadId": request.thread_id,
+                            "turnId": request.turn_id,
+                            "content": piece,
+                            "reasoning": reason,
+                            "toolCalls": calls,
+                        }),
+                    );
+                }
+            }
+        }
+    }
+
+    if !interrupted && buffer.trim().starts_with("data:") {
+        // A final line may arrive without a trailing newline.
+        if let Some(payload) = buffer.trim().strip_prefix("data:") {
+            let payload = payload.trim();
+            if payload != "[DONE]" {
+                if let Ok(value) = serde_json::from_str::<Value>(payload) {
+                    if let Some(choices) = value.get("choices").and_then(Value::as_array) {
+                        if let Some(delta) = choices.first().and_then(|row| row.get("delta")) {
+                            if let Some(piece) = delta.get("content").and_then(Value::as_str) {
+                                content.push_str(piece);
+                            }
+                            let reason = reasoning_text(delta);
+                            reasoning.push_str(&reason);
+                        }
+                    }
+                    if let Some(raw_usage) = value.get("usage").filter(|usage| !usage.is_null()) {
+                        usage = Usage::parse(raw_usage);
+                    }
+                }
+            }
+        }
+    }
+
+    let elapsed = (now_seconds() - started).max(0.0);
+    let first_token_seconds = first_token_at.map(|at| (at - started).max(0.0));
+    let _ = state.meter.finish(
+        &meter_id,
+        usage.prompt_tokens,
+        if usage.completion_tokens > 0 {
+            usage.completion_tokens
+        } else {
+            estimate_tokens(&content) + estimate_tokens(&reasoning) + calls.iter().map(|call| estimate_tokens(&call.arguments)).sum::<u64>()
+        },
+        usage.cached_tokens,
+        finish_reason.clone(),
+        None,
+    );
+    Ok(StreamOutcome {
+        seconds: elapsed,
+        content,
+        reasoning,
+        tool_calls: calls,
+        prompt_tokens: usage.prompt_tokens,
+        completion_tokens: usage.completion_tokens,
+        cached_tokens: usage.cached_tokens,
+        reasoning_tokens: usage.reasoning_tokens,
+        first_token_seconds,
+        finish_reason,
+        interrupted,
+    })
+}
+
+fn build_request(
+    state: &Arc<crate::state::AppState>,
+    engine: &str,
+    model: &str,
+    messages: &[ChatMessage],
+) -> Result<Value, String> {
+    let settings = state.settings.read().value.clone();
+    let mut rows: Vec<Value> = Vec::new();
+    if !settings.system_prompt.trim().is_empty() {
+        rows.push(json!({"role": "system", "content": settings.system_prompt.trim()}));
+    }
+    for message in messages {
+        if message.role == "assistant" && message.is_empty_assistant() {
+            continue;
+        }
+        if message.role == "tool" {
+            let Some(call_id) = message
+                .tool_results
+                .first()
+                .map(|result| result.call_id.clone())
+            else {
+                continue;
+            };
+            rows.push(json!({"role": "tool", "tool_call_id": call_id, "content": message.content}));
+            continue;
+        }
+        if !message.tool_calls.is_empty() {
+            let calls: Vec<Value> = message
+                .tool_calls
+                .iter()
+                .map(|call| {
+                    json!({
+                        "id": call.id,
+                        "type": "function",
+                        "function": {"name": call.name, "arguments": call.arguments}
+                    })
+                })
+                .collect();
+            let mut row = json!({"role": "assistant", "tool_calls": calls});
+            if !message.content.is_empty() {
+                row["content"] = Value::String(message.content.clone());
+            }
+            rows.push(row);
+            continue;
+        }
+        if message.content.is_empty() && message.user_image_paths.is_empty() {
+            continue;
+        }
+        if message.user_image_paths.is_empty() {
+            rows.push(json!({"role": message.role, "content": message.content}));
+        } else {
+            let mut parts: Vec<Value> = Vec::new();
+            if !message.content.is_empty() {
+                parts.push(json!({"type": "text", "text": message.content}));
+            }
+            for path in message.user_image_paths.iter().take(4) {
+                if let Some(url) = image_data_url(path) {
+                    parts.push(json!({"type": "image_url", "image_url": {"url": url}}));
+                }
+            }
+            rows.push(json!({"role": message.role, "content": parts}));
+        }
+    }
+
+    let mut body = json!({
+        "model": model,
+        "messages": rows,
+        "stream": true,
+        "stream_options": {"include_usage": true},
+        "temperature": settings.temperature,
+        "top_p": settings.top_p,
+    });
+    if settings.max_tokens > 0 {
+        body["max_tokens"] = json!(settings.max_tokens);
+    }
+    if let Some(effort) = settings.effective_reasoning_effort() {
+        body["reasoning_effort"] = json!(effort);
+    }
+    let _ = engine;
+    Ok(body)
+}
+
+fn image_data_url(path: &str) -> Option<String> {
+    let data = std::fs::read(path).ok()?;
+    if data.len() > 24 * 1024 * 1024 {
+        return None;
+    }
+    let mime = match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => "image/png",
+    };
+    let encoded = base64::engine::general_purpose::STANDARD.encode(data);
+    Some(format!("data:{mime};base64,{encoded}"))
+}
+
+fn reasoning_text(delta: &Value) -> String {
+    if let Some(text) = delta
+        .get("reasoning_content")
+        .or_else(|| delta.get("reasoning"))
+        .or_else(|| delta.get("thinking"))
+        .and_then(Value::as_str)
+    {
+        return text.to_string();
+    }
+    if let Some(rows) = delta.get("reasoning_details").and_then(Value::as_array) {
+        for row in rows {
+            if let Some(text) = row
+                .get("text")
+                .or_else(|| row.get("content"))
+                .or_else(|| row.get("reasoning"))
+                .and_then(Value::as_str)
+            {
+                return text.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn merge_tool_calls(calls: &mut Vec<ToolCall>, deltas: &[Value]) {
+    for delta in deltas {
+        let index = delta
+            .get("index")
+            .and_then(Value::as_u64)
+            .map(|value| value as usize)
+            .unwrap_or(calls.len().saturating_sub(1));
+        while calls.len() <= index {
+            calls.push(ToolCall::default());
+        }
+        let target = &mut calls[index];
+        if let Some(id) = delta.get("id").and_then(Value::as_str) {
+            if !id.is_empty() {
+                target.id = id.to_string();
+            }
+        }
+        if let Some(function) = delta.get("function") {
+            if let Some(name) = function.get("name").and_then(Value::as_str) {
+                if !name.is_empty() {
+                    target.name = name.to_string();
+                }
+            }
+            if let Some(arguments) = function.get("arguments").and_then(Value::as_str) {
+                target.arguments.push_str(arguments);
+            }
+        }
+    }
+}
+
+fn estimate_tokens(text: &str) -> u64 {
+    // Conservative live estimate for the meter; the final usage block overrides
+    // it whenever the engine reports one.
+    let chars = text.chars().count() as u64;
+    chars.div_ceil(3).max(1)
+}
+
+#[derive(Debug, Default)]
+struct Usage {
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    cached_tokens: u64,
+    reasoning_tokens: Option<u64>,
+}
+
+impl Usage {
+    fn parse(value: &Value) -> Self {
+        let prompt = value
+            .get("prompt_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let completion = value
+            .get("completion_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let cached = value
+            .get("prompt_tokens_details")
+            .and_then(|details| details.get("cached_tokens"))
+            .and_then(Value::as_u64)
+            .or_else(|| {
+                value
+                    .get("input_tokens_details")
+                    .and_then(|details| details.get("cached_tokens"))
+                    .and_then(Value::as_u64)
+            })
+            .unwrap_or(0);
+        let reasoning = value
+            .get("completion_tokens_details")
+            .and_then(|details| details.get("reasoning_tokens"))
+            .and_then(Value::as_u64);
+        Self {
+            prompt_tokens: prompt,
+            completion_tokens: completion,
+            cached_tokens: cached,
+            reasoning_tokens: reasoning,
+        }
+    }
+}
+
+impl Default for StreamOutcome {
+    fn default() -> Self {
+        Self {
+            seconds: 0.0,
+            content: String::new(),
+            reasoning: String::new(),
+            tool_calls: Vec::new(),
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            cached_tokens: 0,
+            reasoning_tokens: None,
+            first_token_seconds: None,
+            finish_reason: None,
+            interrupted: false,
+        }
+    }
+}

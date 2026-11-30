@@ -1,0 +1,789 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 wangzhuo
+
+import { useEffect, useMemo, useState } from "react";
+
+import { Icon } from "../components/Icon";
+import {
+  Button,
+  Card,
+  Drawer,
+  EngineMark,
+  Field,
+  IconButton,
+  Input,
+  Modal,
+  Pill,
+  Progress,
+  Segmented,
+  Spinner,
+  Tag,
+  cx,
+  useClickOutside,
+} from "../components/ui";
+import { api, errorMessage } from "../lib/api";
+import { bytes, displayModel, relativeTime, shortModel } from "../lib/format";
+import type {
+  DownloadTask,
+  EngineView,
+  ModelRow,
+  Recommendation,
+} from "../lib/types";
+import { useApp } from "../store";
+
+export function ModelsPage() {
+  const snapshot = useApp((state) => state.snapshot);
+  const selectedEngineId = useApp((state) => state.selectedEngine);
+  const selectEngine = useApp((state) => state.selectEngine);
+  const setPage = useApp((state) => state.setPage);
+  const toast = useApp((state) => state.toast);
+  const refresh = useApp((state) => state.refresh);
+  const modelSquareOpen = useApp((state) => state.modelSquareOpen);
+  const setModelSquareOpen = useApp((state) => state.setModelSquareOpen);
+
+  const engines = snapshot?.engines ?? [];
+  const installed = engines.filter((engine) => engine.installed);
+  const [tab, setTab] = useState<string>(
+    selectedEngineId && installed.some((engine) => engine.id === selectedEngineId)
+      ? selectedEngineId
+      : installed[0]?.id ?? "all",
+  );
+  const [recommendations, setRecommendations] = useState<Record<string, Recommendation[]>>({});
+  const [loadingRecs, setLoadingRecs] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ engine: EngineView; model: ModelRow } | null>(null);
+  const [switchTarget, setSwitchTarget] = useState<{ engine: EngineView; model: ModelRow } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (modelSquareOpen) {
+      setDownloadOpen(true);
+      setModelSquareOpen(false);
+    }
+  }, [modelSquareOpen, setModelSquareOpen]);
+
+  useEffect(() => {
+    const targets = installed.filter(
+      (engine) => engine.id === "splash" || engine.id === "mtplx",
+    );
+    if (!targets.length) return;
+    let alive = true;
+    setLoadingRecs(true);
+    Promise.all(
+      targets.map(async (engine) => {
+        const rows = await api.recommendations(engine.id);
+        return [engine.id, rows] as const;
+      }),
+    )
+      .then((entries) => {
+        if (alive) setRecommendations(Object.fromEntries(entries));
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setLoadingRecs(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [installed.map((engine) => `${engine.id}:${engine.installed?.version}`).join("|")]);
+
+  const scope = engines.find((engine) => engine.id === tab) ?? null;
+  const scopeModels = scope ? scope.models : installed.flatMap((engine) => engine.models);
+  const activeTasks = (snapshot?.downloads ?? []).filter(
+    (task) =>
+      task.state === "downloading" || task.state === "pending" || task.state === "paused",
+  );
+  const wholeDownloading = activeTasks.filter(
+    (task) => task.state === "downloading" || task.state === "pending",
+  ).length;
+
+  const recs = (scope ? recommendations[scope.id] ?? [] : []).filter(
+    (row) => !row.installed,
+  );
+  const recMeta = useMemo(() => {
+    const map = new Map<string, Recommendation>();
+    for (const rows of Object.values(recommendations)) {
+      for (const row of rows) {
+        map.set(row.id, row);
+      }
+    }
+    return map;
+  }, [recommendations]);
+
+  const useModel = async (engine: EngineView, model: ModelRow) => {
+    selectEngine(engine.id, model.id);
+    if (engine.runtime.state === "ready") {
+      if (engine.runtime.model === model.id) return;
+      setSwitchTarget({ engine, model });
+      return;
+    }
+    setBusy(`use:${engine.id}:${model.id}`);
+    try {
+      await api.startEngine(engine.id, model.id);
+      toast("info", `${engine.name} 正在加载 ${shortModel(model.id)}`);
+    } catch (error) {
+      toast("error", errorMessage(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const confirmSwitch = async () => {
+    if (!switchTarget) return;
+    setBusy("switch");
+    try {
+      await api.switchModel(switchTarget.engine.id, switchTarget.model.id);
+      toast("success", `已切换到 ${shortModel(switchTarget.model.id)}`);
+      setSwitchTarget(null);
+    } catch (error) {
+      toast("error", errorMessage(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeModel = async () => {
+    if (!deleteTarget) return;
+    setBusy("delete");
+    try {
+      await api.deleteModel(deleteTarget.engine.id, deleteTarget.model.id);
+      toast("success", "权重目录已删除");
+      setDeleteTarget(null);
+      await refresh();
+    } catch (error) {
+      toast("error", errorMessage(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const downloadRecommendation = async (engine: EngineView, row: Recommendation) => {
+    try {
+      await api.downloadModel(engine.id, row.repo, row.variant);
+      toast("info", `开始下载 ${row.name}`);
+    } catch (error) {
+      toast("error", errorMessage(error));
+    }
+  };
+
+  if (!snapshot) return null;
+
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-[1180px] px-6 pb-10 pt-4">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {engines.map((engine) => {
+            const count = engine.installed ? engine.models.length : 0;
+            const active = tab === engine.id;
+            return (
+              <button
+                key={engine.id}
+                type="button"
+                onClick={() => setTab(engine.id)}
+                disabled={!engine.installed}
+                className={cx(
+                  "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition-colors",
+                  active
+                    ? "border-accent-line bg-accent-soft text-ink"
+                    : "border-line bg-surface text-ink2 hover:border-line-strong",
+                  !engine.installed && "opacity-45",
+                )}
+              >
+                <EngineMark engine={engine.id} accent={engine.accent} size={16} />
+                <span>{engine.name}</span>
+                {engine.installed ? (
+                  <span className="font-mono text-[9.5px] text-ink3">{count}</span>
+                ) : (
+                  <span className="text-[9.5px] text-ink3">未安装</span>
+                )}
+              </button>
+            );
+          })}
+          <div className="ml-auto flex items-center gap-1.5">
+            {activeTasks.length ? (
+              <button
+                type="button"
+                onClick={() => setDownloadsOpen(true)}
+                className="inline-flex h-[28px] items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[10.5px] text-ink2 hover:border-line-strong"
+              >
+                {wholeDownloading ? <Spinner size={10} /> : <Icon name="pause" size={10} />}
+                下载中心 {activeTasks.length}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {installed.length === 0 ? (
+          <Card className="mt-4">
+            <div className="flex flex-col items-center px-6 py-14 text-center">
+              <Icon name="engines" size={22} className="text-ink3" />
+              <div className="mt-3 text-[12.5px] font-semibold">还没有安装引擎运行时</div>
+              <p className="mt-1 max-w-[360px] text-[11px] leading-5 text-ink3">
+                模型归属由引擎决定。先安装一个 pack，本机权重与推荐才会出现在这里。
+              </p>
+              <Button variant="primary" className="mt-3" size="sm" onClick={() => setPage("engines")}>
+                去引擎页
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          <>
+            <SectionTitle title="已安装" count={scopeModels.length} className="mt-6" />
+            <div className="space-y-1.5">
+              {scopeModels.length === 0 ? (
+                <div className="rounded-[12px] border border-dashed border-line px-4 py-8 text-center text-[11px] text-ink3">
+                  这个引擎还没有权重。从下面的推荐里挑一个，或从模型广场自定义下载。
+                </div>
+              ) : (
+                scopeModels.map((model) => {
+                  const engine = engines.find((row) => row.id === model.engine)!;
+                  const key = `${model.engine}:${model.id}`;
+                  const resident =
+                    engine.runtime.model === model.id ||
+                    engine.lastModel === model.id;
+                  const current = selectedEngineId === engine.id && resident;
+                  return (
+                    <ModelRowView
+                      key={key}
+                      model={model}
+                      resident={resident}
+                      current={current}
+                      memoryGb={recMeta.get(model.id)?.memoryGb}
+                      quant={recMeta.get(model.id)?.quant ?? model.quantization}
+                      hidden={hidden.has(key)}
+                      busy={busy === `use:${model.engine}:${model.id}`}
+                      onUse={() => void useModel(engine, model)}
+                      onToggleHidden={() =>
+                        setHidden((value) => {
+                          const next = new Set(value);
+                          if (next.has(key)) next.delete(key);
+                          else next.add(key);
+                          return next;
+                        })
+                      }
+                      onReveal={() => void api.revealPath(model.path)}
+                      onDelete={() => setDeleteTarget({ engine, model })}
+                    />
+                  );
+                })
+              )}
+            </div>
+
+            {scope && (scope.id === "splash" || scope.id === "mtplx") ? (
+              <>
+                <SectionTitle
+                  title="推荐"
+                  count={recs.length}
+                  className="mt-7"
+                  trailing={
+                    loadingRecs && !recs.length ? (
+                      <span className="flex items-center gap-1 text-[10px] text-ink3">
+                        <Spinner size={10} /> 读取 pack 目录
+                      </span>
+                    ) : null
+                  }
+                />
+                {recs.length === 0 ? (
+                  <div className="rounded-[12px] border border-line px-4 py-5 text-[11px] leading-5 text-ink3">
+                    {loadingRecs
+                      ? "正在读取 pack 里的推荐目录…"
+                      : "按这台 Mac 的内存没有可推荐档位；可以从模型广场自定义下载一个更小的权重。"}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {recs.map((row) => {
+                      const task = snapshot.downloads.find(
+                        (item) =>
+                          item.engine === scope.id &&
+                          (item.repo === row.repo || item.model === row.id),
+                      );
+                      return (
+                        <RecommendationRow
+                          key={row.id}
+                          row={row}
+                          task={task}
+                          onDownload={() => void downloadRecommendation(scope, row)}
+                          onPause={() => task && void api.pauseDownload(task.id)}
+                          onResume={() => task && void api.resumeDownload(task.id)}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            ) : null}
+          </>
+        )}
+      </div>
+
+      <CustomDownloadModal
+        open={downloadOpen}
+        onClose={() => setDownloadOpen(false)}
+        engines={installed}
+        initialEngine={tab !== "all" ? tab : selectedEngineId ?? installed[0]?.id ?? ""}
+        onStart={async (engine, repo, variant) => {
+          try {
+            await api.downloadModel(engine, repo, variant || null);
+            toast("info", `开始下载 ${repo}`);
+            setDownloadOpen(false);
+          } catch (error) {
+            toast("error", errorMessage(error));
+          }
+        }}
+      />
+
+      <Drawer
+        open={downloadsOpen}
+        onClose={() => setDownloadsOpen(false)}
+        title="下载中心"
+        width={420}
+      >
+        <div className="space-y-2">
+          {snapshot.downloads.length === 0 ? (
+            <div className="py-8 text-center text-[11px] text-ink3">还没有下载任务。</div>
+          ) : (
+            snapshot.downloads.map((task) => (
+              <DownloadTaskCard
+                key={task.id}
+                task={task}
+                onPause={() => void api.pauseDownload(task.id)}
+                onResume={() => void api.resumeDownload(task.id)}
+                onCancel={() => void api.cancelDownload(task.id)}
+                onRemove={() => void api.removeDownload(task.id).then(() => refresh())}
+              />
+            ))
+          )}
+        </div>
+      </Drawer>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="删除权重"
+        width={440}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
+              取消
+            </Button>
+            <Button variant="danger" loading={busy === "delete"} onClick={() => void removeModel()}>
+              删除
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[12.5px] leading-5 text-ink2">
+          这会直接删除磁盘上的权重目录，无法撤销。如果它正被引擎常驻，请先切换或停止引擎。
+        </p>
+        <div className="mt-2 space-y-1 rounded-lg bg-well px-2.5 py-2">
+          <div className="font-mono text-[11px] text-ink">{deleteTarget?.model.id}</div>
+          <div className="selectable break-all font-mono text-[9.5px] text-ink3">
+            {deleteTarget?.model.path}
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(switchTarget)}
+        onClose={() => setSwitchTarget(null)}
+        title="切换模型"
+        width={420}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setSwitchTarget(null)}>
+              取消
+            </Button>
+            <Button variant="primary" loading={busy === "switch"} onClick={() => void confirmSwitch()}>
+              切换
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[12.5px] leading-5 text-ink2">
+          切换会先卸下当前常驻权重，{switchTarget?.engine.name} 会短暂不可用。
+        </p>
+        <div className="mt-2 rounded-lg bg-well px-2.5 py-2 font-mono text-[11px] text-ink">
+          {switchTarget?.model.id}
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+function SectionTitle({
+  title,
+  count,
+  trailing,
+  className,
+}: {
+  title: string;
+  count: number;
+  trailing?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cx("mb-2 flex items-center gap-1.5", className)}>
+      <span className="text-[13px] font-semibold text-ink">{title}</span>
+      <span className="font-mono text-[11px] text-ink3">{count}</span>
+      {trailing ? <span className="ml-auto">{trailing}</span> : null}
+    </div>
+  );
+}
+
+function ModelRowView({
+  model,
+  resident,
+  current,
+  memoryGb,
+  quant,
+  hidden,
+  busy,
+  onUse,
+  onToggleHidden,
+  onReveal,
+  onDelete,
+}: {
+  model: ModelRow;
+  resident: boolean;
+  current: boolean;
+  memoryGb?: number;
+  quant?: string | null;
+  hidden: boolean;
+  busy: boolean;
+  onUse: () => void;
+  onToggleHidden: () => void;
+  onReveal: () => void;
+  onDelete: () => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const ref = useClickOutside<HTMLDivElement>(() => setMenuOpen(false));
+  return (
+    <div
+      className={cx(
+        "group flex h-[58px] items-center gap-3 rounded-[12px] border px-3.5 transition-colors",
+        current
+          ? "border-accent-line bg-accent-soft"
+          : "border-line bg-surface hover:border-line-strong",
+        hidden && "opacity-55",
+      )}
+    >
+      <ModelMark size={30} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span className="truncate text-[13px] font-semibold text-ink">{displayModel(model.id)}</span>
+          <button
+            type="button"
+            onClick={onToggleHidden}
+            title={hidden ? "显示这个模型" : "隐藏这个模型"}
+            className="shrink-0 text-ink3 hover:text-ink2"
+          >
+            <Icon name="eye" size={12} />
+          </button>
+        </div>
+        <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-ink3">
+          {quant ? <Tag>{quant}</Tag> : null}
+          <span className="font-mono">{bytes(model.bytes)}</span>
+          {memoryGb ? <span>· {memoryGb} GB 内存起</span> : null}
+          <span>· {relativeTime(model.modified)}</span>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {resident ? (
+          <span className="inline-flex h-[26px] items-center rounded-full border border-accent-line bg-accent-soft px-2.5 text-[11px] font-medium text-accent">
+            使用中
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={onUse}
+            disabled={busy}
+            className="inline-flex h-[26px] min-w-[52px] items-center justify-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)]"
+          >
+            {busy ? <Spinner size={10} /> : "使用"}
+          </button>
+        )}
+        <div className="relative" ref={ref}>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((value) => !value)}
+            className="flex h-[26px] w-[26px] items-center justify-center rounded-full border border-line text-ink3 hover:text-ink"
+            aria-label="模型操作"
+          >
+            <Icon name="more" size={13} />
+          </button>
+          {menuOpen ? (
+            <div className="absolute right-0 top-[30px] z-30 w-[160px] overflow-hidden rounded-[9px] border border-line bg-surface py-1 shadow-xl animate-fade-in">
+              <RowMenu icon="folder" label="显示权重目录" onClick={() => { setMenuOpen(false); onReveal(); }} />
+              <RowMenu icon="copy" label="复制模型 id" onClick={() => { setMenuOpen(false); void navigator.clipboard.writeText(model.id); }} />
+              <div className="my-1 h-px bg-line" />
+              <RowMenu
+                icon="trash"
+                label="删除"
+                danger
+                onClick={() => {
+                  setMenuOpen(false);
+                  onDelete();
+                }}
+              />
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RowMenu({
+  icon,
+  label,
+  onClick,
+  danger,
+}: {
+  icon: "folder" | "copy" | "trash";
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cx(
+        "flex h-[27px] w-full items-center gap-2 px-2.5 text-left text-[11.5px] hover:bg-well",
+        danger ? "text-bad" : "text-ink2",
+      )}
+    >
+      <Icon name={icon} size={12} />
+      {label}
+    </button>
+  );
+}
+
+function RecommendationRow({
+  row,
+  task,
+  onDownload,
+  onPause,
+  onResume,
+}: {
+  row: Recommendation;
+  task?: DownloadTask;
+  onDownload: () => void;
+  onPause: () => void;
+  onResume: () => void;
+}) {
+  const active =
+    task && (task.state === "downloading" || task.state === "pending" || task.state === "paused");
+  const fraction = task && task.total > 0 ? task.received / task.total : 0;
+  return (
+    <div className="group flex h-[58px] items-center gap-3 rounded-[12px] border border-line bg-surface px-3.5 transition-colors hover:border-line-strong">
+      <ModelMark size={30} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[12.5px] font-semibold text-ink">{row.name}</div>
+        <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-ink3">
+          {row.variant ? <Tag>{row.variant}</Tag> : null}
+          <span className="font-mono">≈{row.sizeGb} GB</span>
+          <span>· {row.memoryGb} GB 内存起</span>
+          {task?.state === "downloading" ? (
+            <span className="ml-1 font-mono text-accent">{Math.round(fraction * 100)}%</span>
+          ) : null}
+        </div>
+        {active ? <Progress value={fraction} className="mt-1.5 h-1" /> : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {row.installed ? (
+          <span className="inline-flex h-[26px] items-center rounded-full bg-well px-2.5 text-[11px] text-ink3">
+            已安装
+          </span>
+        ) : active ? (
+          <button
+            type="button"
+            onClick={task?.state === "paused" ? onResume : onPause}
+            className="inline-flex h-[26px] items-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2"
+          >
+            <Icon name={task?.state === "paused" ? "play" : "pause"} size={10} />
+            {task?.state === "paused" ? "继续" : "暂停"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onDownload}
+            className="inline-flex h-[26px] items-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)]"
+          >
+            <Icon name="download" size={11} />
+            下载
+          </button>
+        )}
+        <button
+          type="button"
+          className="flex h-[26px] w-[26px] items-center justify-center rounded-full border border-line text-ink3 hover:text-ink"
+          onClick={onDownload}
+          aria-label="下载"
+        >
+          <Icon name="more" size={13} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DownloadTaskCard({
+  task,
+  onPause,
+  onResume,
+  onCancel,
+  onRemove,
+}: {
+  task: DownloadTask;
+  onPause: () => void;
+  onResume: () => void;
+  onCancel: () => void;
+  onRemove: () => void;
+}) {
+  const fraction = task.total > 0 ? task.received / task.total : 0;
+  const active = task.state === "downloading" || task.state === "pending";
+  return (
+    <div className="rounded-[10px] border border-line px-3 py-2.5">
+      <div className="flex items-center gap-2">
+        <span className="truncate text-[11.5px] font-medium text-ink">{task.model}</span>
+        <Pill
+          tone={
+            task.state === "done"
+              ? "good"
+              : task.state === "failed"
+                ? "bad"
+                : task.state === "paused"
+                  ? "warn"
+                  : "neutral"
+          }
+          className="ml-auto"
+        >
+          {task.state === "downloading"
+            ? "下载中"
+            : task.state === "paused"
+              ? "已暂停"
+              : task.state === "done"
+                ? "已完成"
+                : task.state === "failed"
+                  ? "失败"
+                  : task.state === "cancelled"
+                    ? "已取消"
+                    : "等待中"}
+        </Pill>
+      </div>
+      <div className="mt-1 flex items-center gap-2 text-[10px] text-ink3">
+        <span className="font-mono">
+          {bytes(task.received)} / {bytes(task.total)}
+        </span>
+        <span className="font-mono">{Math.round(fraction * 100)}%</span>
+        <div className="ml-auto flex items-center gap-1">
+          {active ? <IconButton icon="pause" label="暂停" onClick={onPause} /> : null}
+          {task.state === "paused" ? <IconButton icon="play" label="继续" onClick={onResume} /> : null}
+          {active || task.state === "paused" ? (
+            <IconButton icon="close" label="取消" onClick={onCancel} />
+          ) : (
+            <IconButton icon="trash" label="清理记录" onClick={onRemove} />
+          )}
+        </div>
+      </div>
+      {task.state !== "done" ? <Progress value={fraction} className="mt-1.5 h-1" /> : null}
+      {task.error ? <div className="mt-1 text-[10px] text-bad">{task.error}</div> : null}
+    </div>
+  );
+}
+
+function CustomDownloadModal({
+  open,
+  onClose,
+  engines,
+  initialEngine,
+  onStart,
+}: {
+  open: boolean;
+  onClose: () => void;
+  engines: EngineView[];
+  initialEngine: string;
+  onStart: (engine: string, repo: string, variant: string) => Promise<void>;
+}) {
+  const [engine, setEngine] = useState(initialEngine);
+  const [repo, setRepo] = useState("");
+  const [variant, setVariant] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setEngine(initialEngine);
+      setRepo("");
+      setVariant("");
+    }
+  }, [open, initialEngine]);
+  const valid = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(repo.trim());
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="模型广场"
+      width={520}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            variant="primary"
+            icon="download"
+            loading={busy}
+            disabled={!valid || !engine}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onStart(engine, repo.trim(), variant.trim());
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            开始下载
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <Field label="下载到哪个引擎">
+          <Segmented
+            value={engine}
+            onChange={setEngine}
+            options={engines.map((row) => ({ value: row.id, label: row.name }))}
+          />
+        </Field>
+        <Field label="Hugging Face 仓库" hint={valid || !repo ? "owner/name" : "格式应为 owner/name"}>
+          <Input
+            autoFocus
+            value={repo}
+            placeholder="mlx-community/Qwen3-8B-4bit"
+            onChange={(event) => setRepo(event.target.value)}
+          />
+        </Field>
+        <Field label="GGUF 量化（可选）" hint="只有 Splash 的 GGUF 仓库需要">
+          <Input value={variant} placeholder="UD-Q4_K_M" onChange={(event) => setVariant(event.target.value)} />
+        </Field>
+        <p className="text-[10.5px] leading-4 text-ink3">
+          权重会落在所选引擎自己的模型目录。Splash 的仓库由 pack 自带的安装器装配，视觉投影与
+          DFlash2 draft 会一起准备。
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
+function ModelMark({ size = 30 }: { size?: number }) {
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-center rounded-[8px] bg-[color-mix(in_oklab,#3B82F6_12%,var(--surface))] text-[#3B82F6]"
+      style={{ width: size, height: size }}
+    >
+      <Icon name="models" size={size * 0.52} />
+    </span>
+  );
+}

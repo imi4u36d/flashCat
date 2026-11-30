@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 wangzhuo
+
+export function bytes(value: number | null | undefined, digits = 1): string {
+  if (!value || value <= 0) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let size = value;
+  let index = 0;
+  while (size >= 1000 && index < units.length - 1) {
+    size /= 1000;
+    index += 1;
+  }
+  const fixed = index === 0 ? 0 : digits;
+  return `${size.toFixed(fixed)} ${units[index]}`;
+}
+
+export function gb(value: number | null | undefined): string {
+  if (!value) return "—";
+  return `${(value / 1024 ** 3).toFixed(0)} GB`;
+}
+
+export function number(value: number | null | undefined, digits = 0): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "—";
+  return value.toFixed(digits);
+}
+
+export function percent(value: number | null | undefined, digits = 0): string {
+  if (value === null || value === undefined) return "—";
+  return `${(value * 100).toFixed(digits)}%`;
+}
+
+export function relativeTime(seconds: number | null | undefined): string {
+  if (!seconds) return "";
+  const delta = Date.now() / 1000 - seconds;
+  if (delta < 60) return "刚刚";
+  if (delta < 3600) return `${Math.floor(delta / 60)}m`;
+  const date = new Date(seconds * 1000);
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) {
+    return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    date.getFullYear() === yesterday.getFullYear() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getDate() === yesterday.getDate();
+  if (isYesterday) {
+    return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  }
+  if (delta < 30 * 86400) {
+    return `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  }
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+export function clock(seconds: number | null | undefined): string {
+  if (!seconds) return "";
+  const date = new Date(seconds * 1000);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`;
+}
+
+export function duration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined) return "—";
+  if (seconds < 1) return `${Math.round(seconds * 1000)} ms`;
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ${Math.round(seconds % 60)}s`;
+}
+
+export function uptime(startedAt: number | null | undefined): string {
+  if (!startedAt) return "";
+  const delta = Math.max(0, Date.now() / 1000 - startedAt);
+  if (delta < 60) return `${Math.floor(delta)}s`;
+  if (delta < 3600) return `${Math.floor(delta / 60)}m`;
+  return `${Math.floor(delta / 3600)}h ${Math.floor((delta % 3600) / 60)}m`;
+}
+
+export function shortModel(model: string | null | undefined): string {
+  if (!model) return "未选择模型";
+  const base = model.split(":")[0];
+  if (!base.includes("/") && base.includes("--")) {
+    return base.split("--").slice(1).join("--");
+  }
+  const parts = base.split("/");
+  return parts.length > 1 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : base;
+}
+
+export function displayModel(model: string | null | undefined): string {
+  if (!model) return "未选择模型";
+  const base = model.split(":")[0];
+  const variant = model.includes(":") ? model.split(":").slice(1).join(":") : "";
+  const name = base.includes("/")
+    ? base.split("/").filter(Boolean).pop() ?? base
+    : base.includes("--")
+      ? base.split("--").slice(1).join("--")
+      : base;
+  return variant ? `${name}:${variant}` : name;
+}
+
+export function modelQuant(model: string | null | undefined): string | null {
+  if (!model) return null;
+  const upper = model.toUpperCase();
+  const candidates = [
+    "UD-Q4_K_M",
+    "UD-Q4_K_XL",
+    "UD-Q2_K_XL",
+    "UD-IQ3_XXS",
+    "Q4_K_M",
+    "Q4_K_S",
+    "Q5_K_M",
+    "Q6_K",
+    "Q8_0",
+    "IQ3_S",
+    "Q2_0",
+    "BF16",
+    "FP16",
+  ];
+  for (const token of candidates) {
+    if (upper.includes(token)) return token;
+  }
+  for (const token of ["8-BIT", "6-BIT", "4-BIT", "3-BIT", "2-BIT", "8BIT", "4BIT"]) {
+    if (upper.includes(token)) return token.replace("BIT", "-bit");
+  }
+  return null;
+}
+
+export function repoFromModel(model: string | null | undefined): string | null {
+  if (!model) return null;
+  if (model.includes("/")) return model;
+  const parts = model.split("--");
+  if (parts.length >= 2) return `${parts[0]}/${parts.slice(1).join("--")}`;
+  return null;
+}
+
+export function variantFromModel(model: string | null | undefined): string | null {
+  if (!model) return null;
+  const index = model.indexOf(":");
+  return index >= 0 ? model.slice(index + 1) : null;
+}
+
+export function greeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 5) return "夜深了";
+  if (hour < 9) return "早上好";
+  if (hour < 12) return "上午好";
+  if (hour < 14) return "中午好";
+  if (hour < 18) return "下午好";
+  if (hour < 22) return "晚上好";
+  return "夜深了";
+}
+
+export function dateKey(seconds: number): string {
+  const date = new Date(seconds * 1000);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+export function todayKey(): string {
+  return dateKey(Date.now() / 1000);
+}
+
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  }
+}
+
+export function cx(...values: Array<string | false | null | undefined>): string {
+  return values.filter(Boolean).join(" ");
+}
+
+export function stateLabel(state: string): string {
+  switch (state) {
+    case "stopped":
+      return "已停止";
+    case "starting":
+      return "启动中";
+    case "loading":
+      return "加载模型";
+    case "ready":
+      return "运行中";
+    case "unreachable":
+      return "无响应";
+    case "failed":
+      return "失败";
+    default:
+      return state;
+  }
+}

@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 wangzhuo
+
+export type PageId =
+  | "chat"
+  | "gallery"
+  | "overview"
+  | "models"
+  | "engines"
+  | "logs"
+  | "settings"
+  | "plugins";
+
+export interface Settings {
+  appearance: "system" | "light" | "dark";
+  accentPreset: string;
+  accentSeed: number | null;
+  gatewayPort: number;
+  autoStartEngine: boolean;
+  launchAtLogin: boolean;
+  defaultEngine: string | null;
+  defaultModel: string | null;
+  temperature: number;
+  topP: number;
+  maxTokens: number;
+  thinkingMode: "automatic" | "off" | "on";
+  reasoningEffort: "low" | "medium" | "high" | "xhigh";
+  systemPrompt: string;
+  hfEndpoint: string;
+  hfToken: string;
+  hubSource: string;
+  sidebarVisible: boolean;
+  chatColumnWidth: number;
+  lastPage: PageId;
+  enabledPlugins: Record<string, boolean>;
+  reduceMotion: boolean;
+}
+
+export interface PackView {
+  id: string;
+  version: string;
+  root: string;
+  source: "user" | "override" | "vendor" | "bundle";
+  removable: boolean;
+}
+
+export interface RuntimeView {
+  state: "stopped" | "starting" | "loading" | "ready" | "unreachable" | "failed";
+  phase: string | null;
+  pid: number | null;
+  port: number | null;
+  model: string | null;
+  startedAt: number | null;
+  error: string | null;
+  version: string | null;
+  loadedModels: string[];
+  activeRequests: number | null;
+  waitingRequests: number | null;
+  memoryBytes: number | null;
+  peakMemoryBytes: number | null;
+  contextWindow: number | null;
+  avgDecodeTps: number | null;
+  avgPrefillTps: number | null;
+  chip: string | null;
+  unifiedMemoryBytes: number | null;
+  draftAcceptance: number | null;
+}
+
+export interface ModelRow {
+  id: string;
+  engine: string;
+  name: string;
+  path: string;
+  bytes: number;
+  modified: number;
+  quantization: string | null;
+  family: string | null;
+}
+
+export interface Recommendation {
+  id: string;
+  engine: string;
+  name: string;
+  detail: string;
+  memoryGb: number;
+  sizeGb: number;
+  installed: boolean;
+  repo: string;
+  variant: string | null;
+  quant: string | null;
+}
+
+export interface EngineView {
+  id: string;
+  name: string;
+  summary: string;
+  accent: string;
+  adapter: string;
+  defaultPort: number;
+  minMacos: string;
+  switchMode: "hot" | "restart";
+  capabilities: string[];
+  license: string | null;
+  upstreamRepository: string | null;
+  installed: PackView | null;
+  installedVersions: PackView[];
+  enabled: boolean;
+  autoStart: boolean;
+  lastModel: string | null;
+  configuredPort: number | null;
+  tuning: Tuning;
+  active: boolean;
+  runtime: RuntimeView;
+  models: ModelRow[];
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+export interface ToolResult {
+  callId: string;
+  content: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant" | "tool" | "system";
+  content: string;
+  model: string | null;
+  createdAt: number | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  reasoningTokens: number | null;
+  cachedTokens: number | null;
+  finishReason: string | null;
+  seconds: number | null;
+  tokensPerSecond: number | null;
+  firstTokenSeconds: number | null;
+  thinkingSeconds: number | null;
+  reasoning: string | null;
+  streaming: boolean;
+  interrupted: boolean;
+  error: string | null;
+  toolCalls: ToolCall[];
+  toolResults: ToolResult[];
+  toolProtocol: string | null;
+  attachmentNames: string[];
+  userImagePaths: string[];
+  imagePaths: string[];
+  imagePath: string | null;
+  imageNote: string | null;
+  videoPath: string | null;
+  videoNote: string | null;
+}
+
+export interface ChatThread {
+  id: string;
+  title: string;
+  updatedAt: number;
+  pinnedAt: number | null;
+  workspaceId: string | null;
+  messages: ChatMessage[];
+}
+
+export interface ChatSnapshot {
+  threads: ChatThread[];
+  activeThreadId: string | null;
+  conversation: ChatMessage[];
+}
+
+export interface Workspace {
+  path: string;
+  name: string;
+  sortIndex: number;
+  pinnedAt: number | null;
+}
+
+export interface PluginPermission {
+  id: string;
+  title: string;
+  detail: string;
+  mode: "automatic" | "ask" | "denied" | string;
+}
+
+export interface PluginTool {
+  id: string;
+  title: string;
+  summary: string;
+  metaAction?: string;
+  parameters?: unknown[];
+  steps?: unknown[];
+}
+
+export interface PluginView {
+  id: string;
+  name: string;
+  version: string;
+  summary: string;
+  icon: string;
+  detail: string;
+  capabilities: string[];
+  permissions: PluginPermission[];
+  tools: PluginTool[];
+  sidebar: { title?: string; generalGroupTitle?: string } | null;
+  enabled: boolean;
+  bundled: boolean;
+  path: string;
+}
+
+export interface DownloadTask {
+  id: string;
+  engine: string;
+  repo: string;
+  variant: string | null;
+  model: string;
+  state:
+    | "pending"
+    | "downloading"
+    | "paused"
+    | "done"
+    | "failed"
+    | "cancelled";
+  received: number;
+  total: number;
+  filesDone: number;
+  filesTotal: number;
+  destination: string;
+  error: string | null;
+  startedAt: number;
+  updatedAt: number;
+}
+
+export interface Hardware {
+  chip: string;
+  cpuCores: number;
+  memoryBytes: number;
+  diskFreeBytes: number;
+  platform: string;
+}
+
+export interface GatewayView {
+  running: boolean;
+  port: number;
+  baseUrl: string;
+  failure: string | null;
+}
+
+export interface RateSample {
+  at: number;
+  tps: number;
+}
+
+export interface RequestRecord {
+  id: string;
+  at: number;
+  model: string;
+  engine: string;
+  protocol: string;
+  client: string;
+  promptTokens: number;
+  completionTokens: number;
+  cachedTokens: number;
+  firstTokenMs: number | null;
+  durationMs: number;
+  decodeTps: number | null;
+  finishReason: string | null;
+  error: string | null;
+}
+
+export interface ActiveProgress {
+  id: string;
+  model: string;
+  engine: string;
+  protocol: string;
+  tokens: number;
+  elapsed: number;
+  firstTokenSeconds: number | null;
+  tps: number | null;
+}
+
+export interface UsageDay {
+  requests: number;
+  promptTokens: number;
+  completionTokens: number;
+}
+
+export interface MetricsSnapshot {
+  recent: RequestRecord[];
+  samples: RateSample[];
+  active: ActiveProgress[];
+  usage: { days: Record<string, UsageDay> };
+  liveTps: number;
+}
+
+export interface LogLine {
+  seq: number;
+  at: number;
+  source: string;
+  level: "debug" | "info" | "warning" | "error" | string;
+  text: string;
+}
+
+export interface AppSnapshot {
+  version: string;
+  supportDir: string;
+  hardware: Hardware;
+  settings: Settings;
+  engines: EngineView[];
+  activeEngine: string | null;
+  defaultEngine: string | null;
+  chat: ChatSnapshot;
+  workspaces: Workspace[];
+  plugins: PluginView[];
+  downloads: DownloadTask[];
+  gateway: GatewayView;
+  metrics: MetricsSnapshot;
+  logs: LogLine[];
+  issues: string[];
+  startedAt: number;
+}
+
+export interface Tuning {
+  mtp?: boolean | null;
+  mtpDepth?: number | null;
+  loadMtp?: boolean | null;
+  mtpQuantBits?: number | null;
+  dflash?: boolean | null;
+  draftModel?: string | null;
+  maxMemory?: string | null;
+  maxContext?: string | null;
+  languageOnly?: boolean | null;
+  idleReleaseOff?: boolean | null;
+  pleMemory?: string | null;
+  pleSsdOffload?: boolean | null;
+  thinkingBudget?: number | null;
+  extraArguments?: string | null;
+  prefixCacheDiskGb?: number | null;
+}
+
+export interface EngineConfig {
+  enabled: boolean;
+  version: string | null;
+  port: number | null;
+  lastModel: string | null;
+  autoStart: boolean;
+  tuning: Tuning | null;
+  draftAssignments: Record<string, string> | null;
+}
+
+export interface SendReceipt {
+  threadId: string;
+  turnId: string;
+  user: ChatMessage;
+  assistant: ChatMessage;
+}

@@ -1,0 +1,668 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 wangzhuo
+
+use std::sync::Arc;
+
+use base64::Engine as _;
+use serde_json::json;
+use tauri::State;
+
+use crate::chat::{ChatMessage, ChatSnapshot, SendReceipt, StreamRequest};
+use crate::downloads::DownloadTask;
+use crate::engine::manifest::Tuning;
+use crate::engine::runtime::EngineRuntimeView;
+use crate::engine::store::EngineConfig;
+use crate::logs::LogLine;
+use crate::models::{Hardware, ModelRow, Recommendation};
+use crate::plugins::PluginView;
+use crate::settings::Settings;
+use crate::state::{AppSnapshot, AppState, EngineView};
+use crate::workspaces::Workspace;
+
+type Shared<'a> = State<'a, Arc<AppState>>;
+
+#[tauri::command]
+pub fn log_js(state: Shared<'_>, message: String) {
+    state.log_line("app", "warning", &format!("webview: {message}"));
+}
+
+#[tauri::command]
+pub fn bootstrap(state: Shared<'_>) -> AppSnapshot {
+    state.snapshot()
+}
+
+#[tauri::command]
+pub fn refresh(state: Shared<'_>) -> AppSnapshot {
+    state.refresh_packs();
+    state.snapshot()
+}
+
+#[tauri::command]
+pub fn app_info(state: Shared<'_>) -> serde_json::Value {
+    json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "supportDir": state.paths.support.display().to_string(),
+        "logsDir": state.paths.logs.display().to_string(),
+        "startedAt": state.started_at,
+    })
+}
+
+#[tauri::command]
+pub fn hardware_info() -> Hardware {
+    crate::models::hardware()
+}
+
+#[tauri::command]
+pub fn update_settings(state: Shared<'_>, settings: Settings) -> Result<Settings, String> {
+    let mut store = state.settings.write();
+    let saved = store.update(settings)?;
+    state.emit("settings://changed", saved.clone());
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn engines(state: Shared<'_>) -> Vec<EngineView> {
+    state.engine_views()
+}
+
+#[tauri::command]
+pub fn refresh_packs(state: Shared<'_>) -> Vec<EngineView> {
+    state.refresh_packs();
+    state.engine_views()
+}
+
+#[tauri::command]
+pub async fn start_engine(
+    state: Shared<'_>,
+    engine: String,
+    model: Option<String>,
+) -> Result<EngineRuntimeView, String> {
+    let state = state.inner().clone();
+    state.log_line("app", "info", &format!("请求启动引擎 {engine}"));
+    state.runtime.start(&state, &engine, model).await
+}
+
+#[tauri::command]
+pub async fn stop_engine(state: Shared<'_>, engine: String) -> Result<(), String> {
+    let state = state.inner().clone();
+    state.runtime.stop(&state, &engine).await
+}
+
+#[tauri::command]
+pub async fn restart_engine(
+    state: Shared<'_>,
+    engine: String,
+    model: Option<String>,
+) -> Result<EngineRuntimeView, String> {
+    let state = state.inner().clone();
+    state.runtime.restart(&state, &engine, model).await
+}
+
+#[tauri::command]
+pub async fn activate_engine(
+    state: Shared<'_>,
+    engine: String,
+    model: Option<String>,
+) -> Result<EngineRuntimeView, String> {
+    let state = state.inner().clone();
+    state.runtime.activate(&state, &engine, model).await
+}
+
+#[tauri::command]
+pub async fn switch_model(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+) -> Result<EngineRuntimeView, String> {
+    let state = state.inner().clone();
+    let view = state.runtime.prepare_model(&state, &engine, &model).await?;
+    state.emit("models://changed", json!({"engine": engine, "model": model}));
+    Ok(view)
+}
+
+#[tauri::command]
+pub fn update_engine_config(
+    state: Shared<'_>,
+    engine: String,
+    enabled: Option<bool>,
+    auto_start: Option<bool>,
+    port: Option<u16>,
+    last_model: Option<String>,
+    tuning: Option<Tuning>,
+    make_default: Option<bool>,
+) -> Result<EngineView, String> {
+    state.update_engine_config(&engine, |entry| {
+        if let Some(enabled) = enabled {
+            entry.enabled = enabled;
+        }
+        if let Some(auto_start) = auto_start {
+            entry.auto_start = auto_start;
+        }
+        if let Some(port) = port {
+            entry.port = Some(port);
+        }
+        if let Some(model) = last_model.clone() {
+            entry.last_model = Some(model);
+        }
+        if let Some(tuning) = tuning.clone() {
+            entry.tuning = Some(tuning);
+        }
+    })?;
+    if make_default == Some(true) {
+        state.config.write().set_default(&engine)?;
+    }
+    state
+        .engine_views()
+        .into_iter()
+        .find(|view| view.id == engine)
+        .ok_or_else(|| "引擎不存在".into())
+}
+
+#[tauri::command]
+pub fn engine_recommendations(state: Shared<'_>, engine: String) -> Vec<Recommendation> {
+    state.recommendations_for(&engine)
+}
+
+#[tauri::command]
+pub fn set_default_engine(state: Shared<'_>, engine: String) -> Result<(), String> {
+    state.config.write().set_default(&engine)
+}
+
+#[tauri::command]
+pub fn models(state: Shared<'_>, engine: String) -> Vec<ModelRow> {
+    let layout = crate::models::pack_layout(&state.paths, &engine);
+    crate::models::installed_models(&state.paths, &engine, layout)
+}
+
+#[tauri::command]
+pub fn all_models(state: Shared<'_>) -> Vec<ModelRow> {
+    let mut rows = Vec::new();
+    for view in state.engine_views() {
+        rows.extend(view.models);
+    }
+    rows
+}
+
+#[tauri::command]
+pub fn delete_model(state: Shared<'_>, engine: String, model: String) -> Result<(), String> {
+    crate::models::remove_model(&state.paths, &engine, &model)?;
+    state.log_line("app", "info", &format!("删除模型 {engine}/{model}"));
+    state.emit("models://changed", json!({"engine": engine}));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn download_model(
+    state: Shared<'_>,
+    engine: String,
+    repo: String,
+    variant: Option<String>,
+) -> Result<DownloadTask, String> {
+    let state = state.inner().clone();
+    let task = state.downloads.start(&state, &engine, &repo, variant)?;
+    state.emit("download://progress", task.clone());
+    Ok(task)
+}
+
+#[tauri::command]
+pub fn download_tasks(state: Shared<'_>) -> Vec<DownloadTask> {
+    state.downloads.list()
+}
+
+#[tauri::command]
+pub fn pause_download(state: Shared<'_>, id: String) {
+    state.downloads.pause(&id);
+    state.downloads.emit_all(&state);
+}
+
+#[tauri::command]
+pub fn resume_download(state: Shared<'_>, id: String) -> Result<DownloadTask, String> {
+    let task = state
+        .downloads
+        .list()
+        .into_iter()
+        .find(|task| task.id == id)
+        .ok_or_else(|| "没有这个下载任务".to_string())?;
+    let started = state
+        .downloads
+        .start(&state, &task.engine, &task.repo, task.variant.clone())?;
+    state.emit("download://progress", started.clone());
+    Ok(started)
+}
+
+#[tauri::command]
+pub fn cancel_download(state: Shared<'_>, id: String) {
+    state.downloads.cancel(&id);
+    state.downloads.emit_all(&state);
+}
+
+#[tauri::command]
+pub fn remove_download(state: Shared<'_>, id: String) -> Result<(), String> {
+    state.downloads.remove(&id)
+}
+
+#[tauri::command]
+pub fn metrics(state: Shared<'_>) -> crate::metrics::MetricsSnapshot {
+    state.meter.snapshot()
+}
+
+#[tauri::command]
+pub fn chat_snapshot(state: Shared<'_>) -> ChatSnapshot {
+    state.chat.snapshot()
+}
+
+#[tauri::command]
+pub fn new_chat(state: Shared<'_>, workspace_id: Option<String>) -> ChatSnapshot {
+    state.chat.new_thread(workspace_id);
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+pub fn open_chat(state: Shared<'_>, thread_id: String) -> Result<ChatSnapshot, String> {
+    state
+        .chat
+        .open_thread(&thread_id)
+        .ok_or_else(|| "会话不存在".to_string())?;
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    Ok(snapshot)
+}
+
+#[tauri::command]
+pub fn delete_chat(state: Shared<'_>, thread_id: String) -> ChatSnapshot {
+    state.chat.delete_thread(&thread_id);
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+pub fn rename_chat(state: Shared<'_>, thread_id: String, title: String) -> ChatSnapshot {
+    state.chat.rename_thread(&thread_id, &title);
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+pub fn pin_chat(state: Shared<'_>, thread_id: String, pinned: bool) -> ChatSnapshot {
+    state.chat.pin_thread(&thread_id, pinned);
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+pub fn move_chat(
+    state: Shared<'_>,
+    thread_id: String,
+    workspace_id: Option<String>,
+) -> ChatSnapshot {
+    state.chat.set_workspace(&thread_id, workspace_id);
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+pub fn clear_chat(state: Shared<'_>) -> ChatSnapshot {
+    state.chat.clear_conversation();
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+pub async fn send_message(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+    text: String,
+    images: Option<Vec<String>>,
+    workspace_id: Option<String>,
+) -> Result<SendReceipt, String> {
+    let state = state.inner().clone();
+    if model.trim().is_empty() {
+        return Err("先选择一个模型".into());
+    }
+    if text.trim().is_empty() && images.as_ref().map(|rows| rows.is_empty()).unwrap_or(true) {
+        return Err("消息是空的".into());
+    }
+    let thread = state.chat.ensure_thread(workspace_id);
+    let user = ChatMessage::user(text, Some(model.clone()), images.unwrap_or_default());
+    let assistant = ChatMessage::assistant(model.clone());
+    state.chat.append(&thread.id, user.clone());
+    state.chat.append(&thread.id, assistant.clone());
+    let turn_id = assistant.id.clone();
+    let cancel = state.chat.register_cancel(&turn_id);
+    state.emit(
+        "chat://start",
+        json!({
+            "threadId": thread.id,
+            "turnId": turn_id,
+            "user": user,
+            "assistant": assistant,
+            "engine": engine,
+            "model": model,
+        }),
+    );
+
+    let task_state = state.clone();
+    let thread_id = thread.id.clone();
+    let engine_for_task = engine.clone();
+    let model_for_task = model.clone();
+    let assistant_for_task = assistant.clone();
+    let turn_for_task = turn_id.clone();
+    tauri::async_runtime::spawn(async move {
+        let started = crate::logs::now_seconds();
+        let outcome = crate::chat::run_turn(StreamRequest {
+            state: &task_state,
+            engine: &engine_for_task,
+            model: &model_for_task,
+            thread_id: &thread_id,
+            turn_id: &turn_for_task,
+            cancel,
+        })
+        .await;
+        task_state.chat.forget_cancel(&turn_for_task);
+        let mut message = assistant_for_task;
+        match outcome {
+            Ok(outcome) => {
+                message.content = outcome.content;
+                message.reasoning = if outcome.reasoning.is_empty() {
+                    None
+                } else {
+                    Some(outcome.reasoning)
+                };
+                message.tool_calls = outcome.tool_calls;
+                message.prompt_tokens = Some(outcome.prompt_tokens);
+                message.completion_tokens = Some(outcome.completion_tokens);
+                message.cached_tokens = Some(outcome.cached_tokens);
+                message.reasoning_tokens = outcome.reasoning_tokens;
+                message.finish_reason = outcome.finish_reason;
+                message.first_token_seconds = outcome.first_token_seconds;
+                message.thinking_seconds = outcome.first_token_seconds;
+                message.seconds = Some(outcome.seconds.max(0.0));
+                message.interrupted = outcome.interrupted;
+                message.streaming = false;
+                let decode = (outcome.seconds - outcome.first_token_seconds.unwrap_or(0.0)).max(0.05);
+                let completion = if outcome.completion_tokens > 0 {
+                    outcome.completion_tokens
+                } else {
+                    estimate_tokens(&message.content)
+                        + estimate_tokens(message.reasoning.as_deref().unwrap_or(""))
+                };
+                message.tokens_per_second = if completion > 0 {
+                    Some(completion as f64 / decode)
+                } else {
+                    None
+                };
+                task_state.chat.replace(&thread_id, message.clone());
+                task_state.emit(
+                    "chat://done",
+                    json!({
+                        "threadId": thread_id,
+                        "turnId": turn_for_task,
+                        "message": message,
+                        "interrupted": outcome.interrupted,
+                        "duration": crate::logs::now_seconds() - started,
+                    }),
+                );
+            }
+            Err(error) => {
+                message.content = String::new();
+                message.streaming = false;
+                message.interrupted = true;
+                message.error = Some(error.clone());
+                message.seconds = Some((crate::logs::now_seconds() - started).max(0.0));
+                task_state.chat.replace(&thread_id, message.clone());
+                task_state.emit(
+                    "chat://error",
+                    json!({
+                        "threadId": thread_id,
+                        "turnId": turn_for_task,
+                        "message": error,
+                        "assistant": message,
+                    }),
+                );
+            }
+        }
+        let snapshot = task_state.chat.snapshot();
+        task_state.emit("chat://threads", &snapshot);
+    });
+
+    Ok(SendReceipt {
+        thread_id: thread.id,
+        turn_id,
+        user,
+        assistant,
+    })
+}
+
+#[tauri::command]
+pub fn stop_message(state: Shared<'_>, turn_id: String) -> bool {
+    state.chat.cancel(&turn_id)
+}
+
+#[tauri::command]
+pub fn logs(state: Shared<'_>, limit: Option<usize>) -> Vec<LogLine> {
+    let logs = state.logs.read();
+    let limit = limit.unwrap_or(400);
+    logs.lines
+        .iter()
+        .rev()
+        .take(limit)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect()
+}
+
+#[tauri::command]
+pub fn clear_logs(state: Shared<'_>, source: Option<String>) {
+    state.logs.write().clear(source.as_deref());
+    state.emit("logs://cleared", json!({"source": source}));
+}
+
+#[tauri::command]
+pub fn plugins(state: Shared<'_>) -> Vec<PluginView> {
+    state.plugins.list()
+}
+
+#[tauri::command]
+pub fn toggle_plugin(state: Shared<'_>, id: String, enabled: bool) -> Vec<PluginView> {
+    state.plugins.set_enabled(&id, enabled);
+    state.emit("plugins://changed", json!({"id": id, "enabled": enabled}));
+    state.plugins.list()
+}
+
+#[tauri::command]
+pub fn remove_plugin(state: Shared<'_>, id: String) -> Result<Vec<PluginView>, String> {
+    state.plugins.remove(&id)?;
+    state.plugins.rescan(&state.paths);
+    Ok(state.plugins.list())
+}
+
+#[tauri::command]
+pub fn restore_plugin(state: Shared<'_>, id: String) -> Result<Vec<PluginView>, String> {
+    state.plugins.restore(&id)?;
+    state.plugins.rescan(&state.paths);
+    Ok(state.plugins.list())
+}
+
+#[tauri::command]
+pub fn removed_plugins(state: Shared<'_>) -> Vec<String> {
+    state.plugins.removed()
+}
+
+#[tauri::command]
+pub fn rescan_plugins(state: Shared<'_>) -> Vec<PluginView> {
+    state.plugins.rescan(&state.paths);
+    state.plugins.list()
+}
+
+#[tauri::command]
+pub fn workspaces(state: Shared<'_>) -> Vec<Workspace> {
+    state.workspaces.list()
+}
+
+#[tauri::command]
+pub fn add_workspace(state: Shared<'_>, path: String) -> Result<Vec<Workspace>, String> {
+    state.workspaces.add(&path)?;
+    Ok(state.workspaces.list())
+}
+
+#[tauri::command]
+pub async fn choose_workspace(state: Shared<'_>) -> Result<Option<Vec<Workspace>>, String> {
+    let Some(folder) = rfd::AsyncFileDialog::new()
+        .set_title("选择工作目录")
+        .pick_folder()
+        .await
+    else {
+        return Ok(None);
+    };
+    state.workspaces.add(&folder.path().display().to_string())?;
+    Ok(Some(state.workspaces.list()))
+}
+
+#[tauri::command]
+pub fn remove_workspace(state: Shared<'_>, id: String) -> Vec<Workspace> {
+    state.workspaces.remove(&id);
+    state.chat.clear_workspace(&id);
+    state.workspaces.list()
+}
+
+#[tauri::command]
+pub fn pin_workspace(state: Shared<'_>, id: String, pinned: bool) -> Vec<Workspace> {
+    state.workspaces.set_pinned(&id, pinned);
+    state.workspaces.list()
+}
+
+#[tauri::command]
+pub fn gateway_info(state: Shared<'_>) -> crate::gateway::GatewayView {
+    state.gateway.read().clone()
+}
+
+#[tauri::command]
+pub fn restart_gateway(state: Shared<'_>, port: Option<u16>) -> Result<crate::gateway::GatewayView, String> {
+    let port = port.unwrap_or_else(|| state.settings.read().value.gateway_port);
+    {
+        let mut settings = state.settings.write();
+        let mut next = settings.value.clone();
+        next.gateway_port = port;
+        settings.update(next)?;
+    }
+    state.downloads.emit_all(&state);
+    crate::gateway::spawn(state.inner().clone(), port);
+    Ok(state.gateway.read().clone())
+}
+
+#[tauri::command]
+pub async fn pick_images() -> Vec<String> {
+    let Some(files) = rfd::AsyncFileDialog::new()
+        .set_title("选择图片")
+        .add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif"])
+        .pick_files()
+        .await
+    else {
+        return Vec::new();
+    };
+    files
+        .into_iter()
+        .map(|file| file.path().display().to_string())
+        .collect()
+}
+
+#[tauri::command]
+pub fn image_data_url(path: String) -> Result<String, String> {
+    let data = std::fs::read(&path).map_err(|error| error.to_string())?;
+    let mime = match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => "image/png",
+    };
+    let encoded = base64::engine::general_purpose::STANDARD.encode(data);
+    Ok(format!("data:{mime};base64,{encoded}"))
+}
+
+#[tauri::command]
+pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| "找不到 HOME".to_string())?;
+    let path = home.join("Library/LaunchAgents/com.zhuo.flashCat.plist");
+    if !enabled {
+        if path.exists() {
+            std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+        }
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut app = exe;
+    for _ in 0..3 {
+        app.pop();
+    }
+    if !app.extension().map(|value| value == "app").unwrap_or(false) {
+        return Err("当前不是从 .app 启动，无法写入登录项".into());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>com.zhuo.flashCat</string><key>ProgramArguments</key><array><string>/usr/bin/open</string><string>-a</string><string>{}</string></array><key>RunAtLoad</key><true/></dict></plist>\n",
+        app.display()
+    );
+    std::fs::write(&path, xml).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn open_path(path: String) -> Result<(), String> {
+    let target = if path.starts_with("http://") || path.starts_with("https://") {
+        path
+    } else {
+        let path = std::path::PathBuf::from(&path);
+        if !path.exists() {
+            return Err("路径不存在".into());
+        }
+        path.display().to_string()
+    };
+    std::process::Command::new("open")
+        .arg(&target)
+        .status()
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn reveal_path(path: String) -> Result<(), String> {
+    let target = std::path::PathBuf::from(&path);
+    if !target.exists() {
+        return Err("路径不存在".into());
+    }
+    std::process::Command::new("open")
+        .arg("-R")
+        .arg(&target)
+        .status()
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_engine_tuning(
+    state: Shared<'_>,
+    engine: String,
+    tuning: Tuning,
+) -> Result<EngineConfig, String> {
+    state.update_engine_config(&engine, |entry| {
+        entry.tuning = Some(tuning.clone());
+    })?;
+    Ok(state.config.read().config(&engine))
+}
+
+fn estimate_tokens(text: &str) -> u64 {
+    (text.chars().count() as u64).div_ceil(3).max(1)
+}

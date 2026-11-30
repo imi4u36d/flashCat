@@ -8,7 +8,8 @@ SPLASH_VERSION ?= 1.4.0
 
 INSTALLED_APP := /Applications/flashCat.app
 
-.PHONY: all app install pkg dmg verify run uninstall splash-pack pack-index clean test
+.PHONY: all app install pkg dmg verify run uninstall splash-pack pack-index clean test \
+	desktop desktop-dev desktop-web desktop-test desktop-bundle
 
 all: app
 
@@ -66,6 +67,26 @@ pack-index:
 ## Swift unit tests (kit + app shell). Fast, no UI.
 test:
 	cd native && swift test
+
+# ——— Tauri 2 rewrite ———
+# `cargo` is installed through rustup but not on PATH for non-login shells.
+RUST_BIN ?= $(shell ls -d $(HOME)/.rustup/toolchains/stable-* 2>/dev/null | head -1)/bin
+
+## Release .app of the Tauri rewrite (desktop/src-tauri/target/release/bundle/macos).
+desktop desktop-bundle:
+	cd desktop && PATH="$(RUST_BIN):$$PATH" npm run tauri build -- --bundles app
+
+## Tauri dev server + window.
+desktop-dev:
+	cd desktop && PATH="$(RUST_BIN):$$PATH" npm run tauri dev
+
+## Frontend typecheck and production assets only.
+desktop-web:
+	cd desktop && npm run build
+
+## Rust tests for the rewrite.
+desktop-test:
+	cd desktop/src-tauri && PATH="$(RUST_BIN):$$PATH" cargo test
 
 ## Remove build output (the installed app and the installers are kept).
 clean:

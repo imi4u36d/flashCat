@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 wangzhuo
+
+import { Children, isValidElement, memo, type ReactNode } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+import { api, errorMessage } from "../lib/api";
+import { copyText } from "../lib/format";
+import { useApp } from "../store";
+import { CopyButton } from "./ui";
+
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const child = Children.toArray(children)[0];
+  if (!isValidElement(child)) {
+    return <pre>{children}</pre>;
+  }
+  const props = child.props as { className?: string; children?: ReactNode };
+  const text = String(props.children ?? "").replace(/\n$/, "");
+  const language = /language-([\w+#-]+)/.exec(props.className ?? "")?.[1];
+  return (
+    <div className="my-2 overflow-hidden rounded-[11px] border border-line bg-well">
+      <div className="flex h-8 items-center justify-between border-b border-line px-2.5">
+        <span className="font-mono text-[10px] text-ink3">{language ?? "text"}</span>
+        <CopyButton text={text} label="复制代码" />
+      </div>
+      <pre className="max-h-[520px] overflow-auto bg-transparent p-3 text-[12px]">
+        <code>{text}</code>
+      </pre>
+    </div>
+  );
+}
+
+export const MarkdownView = memo(function MarkdownView({ text }: { text: string }) {
+  const toast = useApp((state) => state.toast);
+  return (
+    <div className="md">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+          a: ({ href, children }) => (
+            <a
+              href={href}
+              onClick={(event) => {
+                event.preventDefault();
+                if (!href) return;
+                if (href.startsWith("http://") || href.startsWith("https://")) {
+                  api.openPath(href).catch((error) => toast("error", errorMessage(error)));
+                } else {
+                  void copyText(href).then((ok) => {
+                    if (ok) toast("success", "链接已复制");
+                  });
+                }
+              }}
+            >
+              {children}
+            </a>
+          ),
+          table: ({ children }) => (
+            <div className="my-2 overflow-x-auto rounded-[10px] border border-line">
+              <table className="!my-0">{children}</table>
+            </div>
+          ),
+        }}
+      >
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+});

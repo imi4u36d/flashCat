@@ -1,0 +1,610 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 wangzhuo
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
+
+use crate::logs::now_seconds;
+use crate::paths::{self, Paths};
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DownloadTask {
+    pub id: String,
+    pub engine: String,
+    pub repo: String,
+    pub variant: Option<String>,
+    pub model: String,
+    pub state: String,
+    pub received: u64,
+    pub total: u64,
+    pub files_done: u64,
+    pub files_total: u64,
+    pub destination: String,
+    pub error: Option<String>,
+    pub started_at: f64,
+    pub updated_at: f64,
+}
+
+struct TaskRuntime {
+    task: DownloadTask,
+    cancel: CancellationToken,
+}
+
+pub struct DownloadManager {
+    tasks: Mutex<HashMap<String, TaskRuntime>>,
+    path: PathBuf,
+}
+
+impl DownloadManager {
+    pub fn load(paths: &Paths) -> Self {
+        let path = paths.download_tasks_file();
+        let mut tasks = HashMap::new();
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(stored) = serde_json::from_str::<Vec<DownloadTask>>(&text) {
+                for mut task in stored {
+                    // A download cannot survive the process that was writing it;
+                    // paused tasks keep their partial files and resume later.
+                    if task.state == "downloading" || task.state == "pending" {
+                        task.state = "paused".into();
+                    }
+                    tasks.insert(
+                        task.id.clone(),
+                        TaskRuntime {
+                            task,
+                            cancel: CancellationToken::new(),
+                        },
+                    );
+                }
+            }
+        }
+        Self {
+            tasks: Mutex::new(tasks),
+            path,
+        }
+    }
+
+    pub fn list(&self) -> Vec<DownloadTask> {
+        let mut tasks: Vec<DownloadTask> = self
+            .tasks
+            .lock()
+            .values()
+            .map(|runtime| runtime.task.clone())
+            .collect();
+        tasks.sort_by(|left, right| right.updated_at.partial_cmp(&left.updated_at).unwrap_or(std::cmp::Ordering::Equal));
+        tasks
+    }
+
+    pub fn pause(&self, id: &str) {
+        let mut tasks = self.tasks.lock();
+        if let Some(runtime) = tasks.get_mut(id) {
+            runtime.cancel.cancel();
+            runtime.task.state = "paused".into();
+            runtime.task.updated_at = now_seconds();
+        }
+        drop(tasks);
+        self.persist();
+    }
+
+    pub fn cancel(&self, id: &str) {
+        let mut tasks = self.tasks.lock();
+        if let Some(runtime) = tasks.get_mut(id) {
+            runtime.cancel.cancel();
+            runtime.task.state = "cancelled".into();
+            runtime.task.error = None;
+            runtime.task.updated_at = now_seconds();
+        }
+        drop(tasks);
+        self.persist();
+    }
+
+    pub fn remove(&self, id: &str) -> Result<(), String> {
+        let runtime = self.tasks.lock().remove(id);
+        if let Some(runtime) = runtime {
+            runtime.cancel.cancel();
+            let destination = PathBuf::from(&runtime.task.destination);
+            if destination.exists() && runtime.task.state != "done" {
+                let _ = std::fs::remove_dir_all(&destination);
+            }
+        }
+        self.persist();
+        Ok(())
+    }
+
+    pub fn start(
+        self: &Arc<Self>,
+        state: &Arc<crate::state::AppState>,
+        engine: &str,
+        repo: &str,
+        variant: Option<String>,
+    ) -> Result<DownloadTask, String> {
+        let repo = repo.trim().to_string();
+        let base = paths::repository_base(&repo).to_string();
+        if !paths::is_safe_repository(&base) {
+            return Err("仓库名必须是 owner/name".into());
+        }
+        let layout = crate::models::pack_layout(&state.paths, engine);
+        let destination = if engine == "splash" {
+            state.paths.models_dir(engine)
+        } else {
+            crate::engine::store::model_path(&state.paths, engine, layout, &repo)
+        };
+        if !paths::contains(&destination, &state.paths.models_root()) {
+            return Err("下载目标不在模型目录内".into());
+        }
+        let id = format!(
+            "{engine}:{}{}",
+            paths::model_folder_name(&base),
+            variant
+                .as_deref()
+                .map(|value| format!(":{value}"))
+                .unwrap_or_default()
+        );
+        {
+            let tasks = self.tasks.lock();
+            if let Some(runtime) = tasks.get(&id) {
+                if matches!(runtime.task.state.as_str(), "downloading" | "pending") {
+                    return Ok(runtime.task.clone());
+                }
+            }
+        }
+        let model = match layout {
+            _ if engine == "splash" => match variant.as_deref() {
+                Some(value) => format!("{base}:{value}"),
+                None => base.clone(),
+            },
+            crate::engine::descriptor::ModelLayout::Nested => base.clone(),
+            _ => paths::model_folder_name(&base),
+        };
+        let task = DownloadTask {
+            id: id.clone(),
+            engine: engine.to_string(),
+            repo: base.clone(),
+            variant: variant.clone(),
+            model,
+            state: "pending".into(),
+            destination: destination.display().to_string(),
+            started_at: now_seconds(),
+            updated_at: now_seconds(),
+            ..DownloadTask::default()
+        };
+        let cancel = CancellationToken::new();
+        self.tasks.lock().insert(
+            id.clone(),
+            TaskRuntime {
+                task: task.clone(),
+                cancel: cancel.clone(),
+            },
+        );
+        self.persist();
+        let manager = Arc::clone(self);
+        let state = state.clone();
+        tauri::async_runtime::spawn(async move {
+            manager.run(state, id, cancel).await;
+        });
+        Ok(task)
+    }
+
+    async fn run(
+        self: Arc<Self>,
+        state: Arc<crate::state::AppState>,
+        id: String,
+        cancel: CancellationToken,
+    ) {
+        let (engine, repo, variant, destination) = {
+            let tasks = self.tasks.lock();
+            let Some(runtime) = tasks.get(&id) else { return };
+            (
+                runtime.task.engine.clone(),
+                runtime.task.repo.clone(),
+                runtime.task.variant.clone(),
+                PathBuf::from(&runtime.task.destination),
+            )
+        };
+        self.set_state(&id, "downloading", None);
+        let result = if engine == "splash" {
+            self.prepare_splash(&state, &id, &repo, variant.as_deref(), &cancel).await
+        } else {
+            self.download_all(&state, &id, &engine, &repo, variant.as_deref(), &destination, &cancel)
+                .await
+        };
+        if let Err(error) = result {
+            let paused = cancel.is_cancelled();
+            self.set_state(&id, if paused { "paused" } else { "failed" }, Some(error));
+            return;
+        }
+        self.set_state(&id, "done", None);
+        state.log_line(
+            "app",
+            "info",
+            &format!("模型下载完成：{repo} → {}", destination.display()),
+        );
+    }
+
+    /// Splash's pack owns its model layout: a repository becomes a prepared
+    /// assembly, with the DFlash2 draft attached. The pack's own installer is
+    /// the only thing that knows how, so run it and translate its JSON progress
+    /// lines rather than writing raw HF files into a folder Splash never reads.
+    async fn prepare_splash(
+        self: &Arc<Self>,
+        state: &Arc<crate::state::AppState>,
+        id: &str,
+        repo: &str,
+        variant: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Result<(), String> {
+        let pack = {
+            let packs = state.packs.read();
+            packs
+                .latest("splash")
+                .cloned()
+                .ok_or_else(|| "Splash 还没有安装运行时 pack".to_string())?
+        };
+        let python = pack.root.join("python/bin/python3");
+        if !python.exists() {
+            return Err("Splash pack 里找不到 python/bin/python3".into());
+        }
+        let model = match variant {
+            Some(variant) if !variant.is_empty() => format!("{repo}:{variant}"),
+            _ => repo.to_string(),
+        };
+        let mut command = tokio::process::Command::new(&python);
+        command
+            .arg("-u")
+            .arg("install/models.py")
+            .arg("prepare")
+            .arg("--models")
+            .arg(state.paths.models_dir("splash"))
+            .arg("--model")
+            .arg(&model)
+            .arg("--json-progress")
+            .current_dir(&pack.root)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .process_group(0);
+        if let Ok(endpoint) = std::env::var("HF_ENDPOINT") {
+            command.env("HF_ENDPOINT", endpoint);
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|error| format!("启动 Splash 安装器失败：{error}"))?;
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let stderr_task = stderr.map(|stream| {
+            tauri::async_runtime::spawn(async move {
+                use tokio::io::AsyncBufReadExt;
+                let mut lines = tokio::io::BufReader::new(stream).lines();
+                let mut tail: Vec<String> = Vec::new();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    tail.push(line);
+                    if tail.len() > 12 {
+                        tail.remove(0);
+                    }
+                }
+                tail
+            })
+        });
+        let mut total = 0u64;
+        let mut received = 0u64;
+        if let Some(stdout) = stdout {
+            use tokio::io::AsyncBufReadExt;
+            let mut lines = tokio::io::BufReader::new(stdout).lines();
+            loop {
+                let line = tokio::select! {
+                    _ = cancel.cancelled() => {
+                        crate::engine::runtime::kill_process_group(child.id().unwrap_or(0));
+                        let _ = child.wait().await;
+                        return Err("paused".into());
+                    }
+                    line = lines.next_line() => line,
+                };
+                let Ok(Some(line)) = line else { break };
+                if let Ok(value) = serde_json::from_str::<Value>(&line) {
+                    match value.get("event").and_then(Value::as_str) {
+                        Some("download") => {
+                            total = value
+                                .get("total")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(total);
+                            received = value
+                                .get("done")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(received);
+                            self.progress(state, id, received, total, 0, 0);
+                        }
+                        Some("prepared") => {
+                            if let Some(outcome) = value.get("outcome") {
+                                if let Some(bytes) = outcome.get("bytes").and_then(Value::as_u64) {
+                                    total = bytes;
+                                    received = bytes;
+                                }
+                            }
+                        }
+                        Some("error") => {
+                            let message = value
+                                .get("message")
+                                .and_then(Value::as_str)
+                                .unwrap_or("Splash 安装失败");
+                            return Err(message.to_string());
+                        }
+                        _ => {}
+                    }
+                } else if line.starts_with("error:") {
+                    state.log_line("splash", "error", &line);
+                }
+            }
+        }
+        let status = child.wait().await.map_err(|error| error.to_string())?;
+        if !status.success() {
+            let tail = match stderr_task {
+                Some(task) => task.await.unwrap_or_default(),
+                None => Vec::new(),
+            };
+            let detail = tail.last().cloned().unwrap_or_else(|| "查看日志".into());
+            return Err(format!("Splash 安装失败：{detail}"));
+        }
+        self.progress(state, id, received.max(total), total.max(received), 1, 1);
+        Ok(())
+    }
+
+    async fn download_all(
+        self: &Arc<Self>,
+        state: &Arc<crate::state::AppState>,
+        id: &str,
+        engine: &str,
+        repo: &str,
+        variant: Option<&str>,
+        destination: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<(), String> {
+        let api = format!("{}/api/models/{repo}?blobs=true", state.settings.read().value.hf_base());
+        let mut request = state.http.get(&api);
+        let token = state.settings.read().value.hf_token.clone();
+        if !token.is_empty() {
+            request = request.header("Authorization", format!("Bearer {token}"));
+        }
+        let response = request
+            .timeout(Duration::from_secs(40))
+            .send()
+            .await
+            .map_err(|error| format!("读取仓库信息失败：{error}"))?;
+        if !response.status().is_success() {
+            return Err(format!("读取仓库信息失败：HTTP {}", response.status().as_u16()));
+        }
+        let info: Value = response
+            .json()
+            .await
+            .map_err(|error| format!("仓库信息解析失败：{error}"))?;
+        let mut files: Vec<(String, u64)> = Vec::new();
+        if let Some(rows) = info.get("siblings").and_then(Value::as_array) {
+            for row in rows {
+                let Some(name) = row.get("rfilename").and_then(Value::as_str) else {
+                    continue;
+                };
+                if should_skip(name) {
+                    continue;
+                }
+                if let Some(variant) = variant {
+                    if !variant_matches(name, variant) {
+                        continue;
+                    }
+                }
+                let size = row
+                    .get("size")
+                    .and_then(Value::as_u64)
+                    .or_else(|| {
+                        row.get("lfs")
+                            .and_then(|lfs| lfs.get("size"))
+                            .and_then(Value::as_u64)
+                    })
+                    .unwrap_or(0);
+                files.push((name.to_string(), size));
+            }
+        }
+        if files.is_empty() {
+            return Err("仓库里没有可下载的权重文件".into());
+        }
+        let total: u64 = files.iter().map(|(_, size)| *size).sum();
+        {
+            let mut tasks = self.tasks.lock();
+            if let Some(runtime) = tasks.get_mut(id) {
+                runtime.task.total = total;
+                runtime.task.files_total = files.len() as u64;
+            }
+        }
+        self.emit(state, id);
+        std::fs::create_dir_all(destination).map_err(|error| error.to_string())?;
+
+        let mut received_total = 0u64;
+        for (index, (name, size)) in files.iter().enumerate() {
+            if cancel.is_cancelled() {
+                return Err("paused".into());
+            }
+            let target = destination.join(name);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+            }
+            if target.exists()
+                && std::fs::metadata(&target)
+                    .map(|metadata| *size > 0 && metadata.len() == *size)
+                    .unwrap_or(false)
+            {
+                received_total = received_total.saturating_add(*size);
+                self.progress(state, id, received_total, total, index as u64 + 1, files.len() as u64);
+                continue;
+            }
+            let partial = target.with_extension(format!(
+                "{}incomplete",
+                target
+                    .extension()
+                    .map(|value| format!("{}.", value.to_string_lossy()))
+                    .unwrap_or_default()
+            ));
+            let already = std::fs::metadata(&partial).map(|value| value.len()).unwrap_or(0);
+            let mut request = state.http.get(format!(
+                "{}/{repo}/resolve/main/{name}?download=true",
+                state.settings.read().value.hf_base()
+            ));
+            if already > 0 {
+                request = request.header("Range", format!("bytes={already}-"));
+            }
+            let token = state.settings.read().value.hf_token.clone();
+            if !token.is_empty() {
+                request = request.header("Authorization", format!("Bearer {token}"));
+            }
+            let response = tokio::select! {
+                _ = cancel.cancelled() => return Err("paused".into()),
+                result = request.send() => result.map_err(|error| format!("下载 {name} 失败：{error}"))?,
+            };
+            if !response.status().is_success() {
+                return Err(format!("下载 {name} 失败：HTTP {}", response.status().as_u16()));
+            }
+            let append = already > 0 && response.status().as_u16() == 206;
+            let mut file = tokio::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .append(append)
+                .truncate(!append)
+                .open(&partial)
+                .await
+                .map_err(|error| error.to_string())?;
+            let mut file_received = if append { already } else { 0 };
+            let mut stream = response.bytes_stream();
+            let mut last_emit = std::time::Instant::now();
+            loop {
+                let chunk = tokio::select! {
+                    _ = cancel.cancelled() => {
+                        let _ = file.flush().await;
+                        return Err("paused".into());
+                    }
+                    chunk = stream.next() => chunk,
+                };
+                let Some(chunk) = chunk else { break };
+                let chunk = chunk.map_err(|error| format!("下载 {name} 中断：{error}"))?;
+                file.write_all(&chunk).await.map_err(|error| error.to_string())?;
+                file_received = file_received.saturating_add(chunk.len() as u64);
+                let done = received_total.saturating_add(file_received);
+                if last_emit.elapsed() >= Duration::from_millis(200) {
+                    last_emit = std::time::Instant::now();
+                    self.progress(state, id, done, total, index as u64, files.len() as u64);
+                }
+            }
+            file.flush().await.map_err(|error| error.to_string())?;
+            drop(file);
+            std::fs::rename(&partial, &target).map_err(|error| error.to_string())?;
+            received_total = received_total.saturating_add(file_received);
+            self.progress(state, id, received_total, total, index as u64 + 1, files.len() as u64);
+        }
+        let _ = engine;
+        Ok(())
+    }
+
+    fn progress(
+        &self,
+        state: &Arc<crate::state::AppState>,
+        id: &str,
+        received: u64,
+        total: u64,
+        files_done: u64,
+        files_total: u64,
+    ) {
+        {
+            let mut tasks = self.tasks.lock();
+            if let Some(runtime) = tasks.get_mut(id) {
+                runtime.task.received = received;
+                runtime.task.total = total;
+                runtime.task.files_done = files_done;
+                runtime.task.files_total = files_total;
+                runtime.task.updated_at = now_seconds();
+            }
+        }
+        self.emit(state, id);
+    }
+
+    fn set_state(&self, id: &str, state: &str, error: Option<String>) {
+        {
+            let mut tasks = self.tasks.lock();
+            if let Some(runtime) = tasks.get_mut(id) {
+                runtime.task.state = state.into();
+                runtime.task.error = error;
+                runtime.task.updated_at = now_seconds();
+            }
+        }
+        self.persist();
+    }
+
+    fn emit(&self, state: &Arc<crate::state::AppState>, id: &str) {
+        if let Some(task) = self
+            .tasks
+            .lock()
+            .get(id)
+            .map(|runtime| runtime.task.clone())
+        {
+            state.emit("download://progress", task);
+        }
+    }
+
+    pub fn emit_all(&self, state: &Arc<crate::state::AppState>) {
+        for id in self.tasks.lock().keys().cloned().collect::<Vec<_>>() {
+            self.emit(state, &id);
+        }
+    }
+
+    fn persist(&self) {
+        let tasks: Vec<DownloadTask> = self
+            .tasks
+            .lock()
+            .values()
+            .map(|runtime| runtime.task.clone())
+            .collect();
+        if let Some(parent) = self.path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(text) = serde_json::to_string_pretty(&tasks) {
+            let _ = std::fs::write(&self.path, text);
+        }
+    }
+}
+
+fn should_skip(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".md")
+        || lower.ends_with(".gitattributes")
+        || lower.starts_with('.')
+        || lower.contains("readme")
+        || lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".gif")
+}
+
+fn variant_matches(name: &str, variant: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    let variant = variant.to_ascii_uppercase();
+    if upper.contains(&variant) {
+        return true;
+    }
+    // A vision projector is part of every variant of a GGUF repository.
+    upper.contains("MMPROJ") || upper.contains("PROJECTOR")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variants_keep_projectors() {
+        assert!(variant_matches("model-UD-Q4_K_M.gguf", "UD-Q4_K_M"));
+        assert!(variant_matches("mmproj-model-f16.gguf", "UD-Q4_K_M"));
+        assert!(!variant_matches("model-Q2_K.gguf", "UD-Q4_K_M"));
+    }
+}

@@ -44,7 +44,12 @@ struct ConversationTurnView: View, Equatable {
             && lhs.animateStreaming == rhs.animateStreaming
     }
 
-    private var allowsSelection: Bool { isLast || hasHovered }
+    /// 可选文本在 macOS 上是一份独立的可选择实现，每段正文一份。最后一条
+    /// 静止的消息默认可选；正在流式的那一轮要悬停才开——流式每帧都会重排
+    /// 尾巴，可选文本会让这一帧的成本接近翻倍（实测 25KB 正文 17ms → 38ms）。
+    private var allowsSelection: Bool {
+        hasHovered || (isLast && turn.assistant?.streaming != true)
+    }
     private var showsActions: Bool { hoveringRow || isLast }
     /// ZCode 的用户气泡固定收在 576pt 内；列再宽也不让提问横贯整页。
     private var resolvedBubbleWidth: CGFloat { min(maxBubbleWidth, 576) }

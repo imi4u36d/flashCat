@@ -333,6 +333,8 @@ final class ChatRunner {
             setNotice("还没有选择模型")
             return
         }
+        // 上一轮如果留下半截 live（取消/失败），新的一轮开始前先清掉。
+        chat.live.reset()
         // 新一轮开始：上一轮的打点 id 立刻失效，上下文估算不能读到旧会话。
         activeMeterID = nil
         if activeModelSupportsVideo {
@@ -406,6 +408,7 @@ final class ChatRunner {
         messages.append(
             ChatMessage(role: "assistant", content: "", model: selectedModel, createdAt: Date(), streaming: true))
         streamMessageID = messages[messages.count - 1].id.uuidString
+        chat.live.begin(messageID: streamMessageID)
         // 先把「问题」这条写进最近对话：这样切走之后它在列表里就有自己的
         // 一行（标着「生成中」），后台跑完再原地覆盖成完整的一问一答。
         // 不给占位的话，一段刚开始的对话在跑完之前根本点不回来。
@@ -473,6 +476,7 @@ final class ChatRunner {
                         message.content = "出错：\(reason)"
                         message.streaming = false
                     }
+                    self.chat.live.reset()
                     self.chatStartupStage = nil
                     self.generating = false
                     self.persistStreamingConversation()
@@ -492,27 +496,22 @@ final class ChatRunner {
                     GatewayMeter.shared.addTokens(meterID, TokenEstimator.fractional(piece), at: at)
                     Task { @MainActor in
                         guard self.sendGeneration == generation else { return }
-                        self.updateStreamingMessage { message in
-                            if message.firstTokenSeconds == nil {
-                                let ttft = at.timeIntervalSince(started)
-                                message.firstTokenSeconds = ttft
-                                // 正文首字之前的这段时间就是思考阶段；记下来，回答结束后
-                                // 折叠的思考块仍能给出真实时长。
-                                message.thinkingSeconds = ttft
-                            }
-                            message.content += piece
-                        }
+                        // 逐 token 只碰 live store；messages 不再每个分片发布。
+                        // 正文首字之前的这段时间就是思考阶段，结束后仍能给出
+                        // 折叠思考块的真实时长。
+                        self.chat.live.noteFirstToken(seconds: at.timeIntervalSince(started))
+                        self.chat.live.appendContent(piece)
                     }
                 },
                 onReasoning: { piece, at in
                     GatewayMeter.shared.addTokens(meterID, TokenEstimator.fractional(piece), at: at)
                     Task { @MainActor in
                         guard self.sendGeneration == generation else { return }
-                        self.updateStreamingMessage { message in
-                            message.reasoning = (message.reasoning ?? "") + piece
-                            if message.content.isEmpty {
-                                self.generationStatus = "思考中"
-                            }
+                        self.chat.live.appendReasoning(piece)
+                        if self.chat.live.content.isEmpty,
+                            self.generationStatus != "思考中"
+                        {
+                            self.generationStatus = "思考中"
                         }
                     }
                 },
@@ -550,7 +549,7 @@ final class ChatRunner {
                 onStatus: { status in
                     Task { @MainActor in
                         guard self.sendGeneration == generation else { return }
-                        self.generationStatus = status
+                        if self.generationStatus != status { self.generationStatus = status }
                     }
                 })
 
@@ -566,8 +565,16 @@ final class ChatRunner {
                 // 消息级读数与概览曲线同一份打点：usage 缺席时用网关会话的
                 // 估算 token 兜底，分母取首分片 → 末分片的真实解码时长。
                 let progress = GatewayMeter.shared.progress(meterID)
+                let liveContent = self.chat.live.content
+                let liveReasoning = self.chat.live.reasoning
+                let liveFirst = self.chat.live.firstTokenSeconds
+                let liveThinking = self.chat.live.thinkingSeconds
                 self.updateStreamingMessage { message in
-                    message.content = text
+                    // 流式期间正文只进 live store；收尾这一拍才写回消息。
+                    message.content = text.isEmpty ? liveContent : text
+                    if !liveReasoning.isEmpty { message.reasoning = liveReasoning }
+                    if let liveFirst { message.firstTokenSeconds = liveFirst }
+                    if let liveThinking { message.thinkingSeconds = liveThinking }
                     message.seconds = elapsed
                     let finalUsage = chatClient.lastUsage
                     if finalUsage.completionTokens > 0 { message.usage = finalUsage }
@@ -588,21 +595,30 @@ final class ChatRunner {
                         message.tokensPerSecond = Double(tokens) / seconds
                     }
                 }
+                self.chat.live.reset()
             case .failure(let error):
                 GatewayMeter.shared.finish(meterID, failed: !error.isCancellation)
                 guard !stale else { return }
+                let liveContent = self.chat.live.content
+                let liveReasoning = self.chat.live.reasoning
+                let liveFirst = self.chat.live.firstTokenSeconds
+                let liveThinking = self.chat.live.thinkingSeconds
                 self.updateStreamingMessage { message in
+                    if !liveContent.isEmpty { message.content = liveContent }
+                    if !liveReasoning.isEmpty { message.reasoning = liveReasoning }
+                    if let liveFirst { message.firstTokenSeconds = liveFirst }
+                    if let liveThinking { message.thinkingSeconds = liveThinking }
                     if message.content.isEmpty {
                         message.content = "出错：\(error.message)"
                     }
                 }
+                self.chat.live.reset()
                 if !error.isCancellation { setNotice(error.message) }
             }
-            updateStreamingMessage { $0.streaming = false }
-            // 这一轮已经被取消时不要再落盘：`messages` 现在可能已经是另一段
-            // 对话，按新的 `threadID` 写回会把那段对话整条覆盖掉。取消路径
-            // 自己负责把这一轮存盘。
+            // 这一轮已经被取消时不要再动消息：取消路径已经 settle 过，新的
+            // 一轮可能已经拿到 streamMessageID；这里再写会把新消息标成结束。
             guard self.sendGeneration == generation else { return }
+            updateStreamingMessage { $0.streaming = false }
             generating = false
             // 读者早就切走了：回答落回它自己的会话，行尾点一颗未读圆点。
             // 不再弹「已在后台生成完成」——会话列表就在旁边，圆点更安静。
@@ -682,6 +698,9 @@ final class ChatRunner {
     }
 
     func cancelGeneration() {
+        // live store 里是还没写回消息的正文/思考；先落回消息，settle 才能
+        // 保留半截回答，而不是只显示「已停止生成」。
+        flushLiveIntoStreamingMessage()
         sendGeneration &+= 1
         chatStartupStage = nil
         chatClient.cancel()
@@ -702,6 +721,27 @@ final class ChatRunner {
         streamMessageID = ""
         // 后台那一轮也按它自己的会话收尾：点「停止」不该让它的半截回答消失。
         persistStreamingConversation()
+    }
+
+    /// 把 live store 里尚未写回消息的正文/思考落回那条 streaming 消息。
+    /// 成功收尾走完整正文，不走这里；取消 / 停止走这里保留半截。
+    func flushLiveIntoStreamingMessage() {
+        guard let id = chat.live.messageID, !id.isEmpty, chat.live.hasText else {
+            chat.live.reset()
+            return
+        }
+        let content = chat.live.content
+        let reasoning = chat.live.reasoning
+        let first = chat.live.firstTokenSeconds
+        let thinking = chat.live.thinkingSeconds
+        updateStreamingMessage { message in
+            guard message.id.uuidString == id else { return }
+            if !content.isEmpty { message.content += content }
+            if !reasoning.isEmpty { message.reasoning = (message.reasoning ?? "") + reasoning }
+            if let first { message.firstTokenSeconds = first }
+            if let thinking { message.thinkingSeconds = thinking }
+        }
+        chat.live.reset()
     }
 
     /// 把还在流式的那条收掉：保留已经吐出的正文与思考，正文为空也不删，

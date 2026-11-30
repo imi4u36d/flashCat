@@ -119,31 +119,18 @@ struct ChatTranscriptView: View {
                     }
 
                     ForEach(turns) { turn in
-                        ConversationTurnView(
-                            turn: turn,
-                            modelName: turn.assistant?.model.map(shortModelName) ?? activeEngineName,
-                            startupStage: chat.chatStartupStage,
-                            maxBubbleWidth: bubbleMaxWidth,
-                            isLast: turn.id == turns.last?.id,
-                            canRegenerate: !supportsVideo && !chat.generating,
-                            canBranch: !chat.generating,
-                            animateStreaming: isActive && turn.isRunning,
-                            onEdit: { message in onEdit(message) },
-                            onBranch: onBranch,
-                            onRegenerate: onRegenerate
-                        )
-                        .equatable()
-                        .id(turn.id)
-                        .onScrollVisibilityChange(threshold: 0.15) { visible in
-                            if visible {
-                                visibleTurnIDs.insert(turn.id)
-                            } else {
-                                visibleTurnIDs.remove(turn.id)
+                        turnView(turn, isLast: turn.id == turns.last?.id)
+                            .id(turn.id)
+                            .onScrollVisibilityChange(threshold: 0.15) { visible in
+                                if visible {
+                                    visibleTurnIDs.insert(turn.id)
+                                } else {
+                                    visibleTurnIDs.remove(turn.id)
+                                }
+                                if let first = turns.first(where: { visibleTurnIDs.contains($0.id) }) {
+                                    scrolledActiveTurnID = first.id
+                                }
                             }
-                            if let first = turns.first(where: { visibleTurnIDs.contains($0.id) }) {
-                                scrolledActiveTurnID = first.id
-                            }
-                        }
                     }
 
                     Color.clear
@@ -261,6 +248,42 @@ struct ChatTranscriptView: View {
             jumpedTurnID = nil
             visibleTurnIDs.removeAll()
             scrolledActiveTurnID = nil
+        }
+    }
+
+    /// 正在生成的那一轮订阅 live store，其余轮次仍走 `Equatable` 缓存。
+    @ViewBuilder
+    private func turnView(_ turn: ConversationTurn, isLast: Bool) -> some View {
+        let modelName = turn.assistant?.model.map(shortModelName) ?? activeEngineName
+        if turn.isRunning {
+            LiveConversationTurnView(
+                turn: turn,
+                live: chat.live,
+                modelName: modelName,
+                startupStage: chat.chatStartupStage,
+                maxBubbleWidth: bubbleMaxWidth,
+                isLast: isLast,
+                canRegenerate: !supportsVideo && !chat.generating,
+                canBranch: !chat.generating,
+                animateStreaming: isActive && turn.isRunning,
+                onEdit: { message in onEdit(message) },
+                onBranch: onBranch,
+                onRegenerate: onRegenerate)
+        } else {
+            ConversationTurnView(
+                turn: turn,
+                modelName: modelName,
+                startupStage: chat.chatStartupStage,
+                maxBubbleWidth: bubbleMaxWidth,
+                isLast: isLast,
+                canRegenerate: !supportsVideo && !chat.generating,
+                canBranch: !chat.generating,
+                animateStreaming: isActive && turn.isRunning,
+                onEdit: { message in onEdit(message) },
+                onBranch: onBranch,
+                onRegenerate: onRegenerate
+            )
+            .equatable()
         }
     }
 

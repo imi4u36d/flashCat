@@ -280,7 +280,13 @@ private struct DSEnginePowerButton: View {
 /// item 布局一起带上同一条曲线，整组状态图形会沿对角线持续漂移。
 /// 连续动效一律按时间取相位、由 `TimelineView` 重画图形，不产生动画事务。
 private enum DSToolbarLoop {
-    static let frameInterval = 1.0 / 24.0
+    /// 慢速循环（呼吸光晕 / 通知铃）用 10fps。它们一个周期 4.8 秒，
+    /// 30fps 仍会让 `NSToolbarItemViewer` 每秒重排三十次；实测空闲时
+    /// 这一项就能吃掉约 11% 主线程。10fps 对 4.8 秒的呼吸已经够顺。
+    /// 旋转类图标另用 `fastFrameInterval`。
+    static let frameInterval = 1.0 / 10.0
+    /// 旋转 / 下载环这类需要连贯弧线的动效用 60fps。
+    static let fastFrameInterval = 1.0 / 60.0
 
     /// 把时间折成 `0..<1` 的循环进度。
     static func cycle(at date: Date, period: TimeInterval) -> Double {
@@ -295,34 +301,14 @@ private enum DSToolbarLoop {
 }
 
 /// 运行中的状态点：实心绿点 + 呼吸光晕；减少动态效果时保持静态光晕。
+///
+/// 光晕走 Core Animation 图层，不再用 `TimelineView` 驱动 SwiftUI 重绘。
 private struct DSBreathingDot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// 一次完整的呼吸往返：2.4s 放大 + 2.4s 收回。
-    private static let period: TimeInterval = 4.8
-
     var body: some View {
-        ZStack {
-            if reduceMotion {
-                halo(level: 0)
-            } else {
-                TimelineView(.animation(minimumInterval: DSToolbarLoop.frameInterval)) { context in
-                    halo(level: DSToolbarLoop.wave(at: context.date, period: Self.period))
-                }
-            }
-            Circle()
-                .fill(DS.ok)
-                .frame(width: 8, height: 8)
-        }
-        .frame(width: 24, height: 24)
-    }
-
-    private func halo(level: Double) -> some View {
-        Circle()
-            .fill(DS.ok.opacity(0.22))
-            .frame(width: 15, height: 15)
-            .scaleEffect(0.85 + 0.55 * level)
-            .opacity(1 - 0.6 * level)
+        BreathingDotLayer(active: !reduceMotion)
+            .frame(width: 24, height: 24)
     }
 }
 
@@ -339,7 +325,7 @@ private struct DSSpinGlyph: View {
             if reduceMotion {
                 arc(turn: 0)
             } else {
-                TimelineView(.animation(minimumInterval: DSToolbarLoop.frameInterval)) { context in
+                TimelineView(.animation(minimumInterval: DSToolbarLoop.fastFrameInterval)) { context in
                     arc(turn: DSToolbarLoop.cycle(at: context.date, period: Self.period))
                 }
             }
@@ -417,7 +403,7 @@ private struct DSDownloadRing: View {
             } else if reduceMotion {
                 orbit(turn: 0)
             } else {
-                TimelineView(.animation(minimumInterval: DSToolbarLoop.frameInterval)) { context in
+                TimelineView(.animation(minimumInterval: DSToolbarLoop.fastFrameInterval)) { context in
                     orbit(turn: DSToolbarLoop.cycle(at: context.date, period: Self.orbitPeriod))
                 }
             }

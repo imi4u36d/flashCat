@@ -45,6 +45,7 @@ extension ChatRunner {
                 role: "assistant", content: "", model: chatModel, createdAt: Date(),
                 streaming: true))
         streamMessageID = messages[messages.count - 1].id.uuidString
+        chat.live.begin(messageID: streamMessageID)
         history.save(
             messages: messages, threadID: threadID, workspaceID: currentWorkspaceID)
         threads = history.load()
@@ -128,6 +129,8 @@ extension ChatRunner {
                 self.adoptMeter(meterID)
                 GatewayMeter.shared.markStarted(meterID, at: started)
 
+                // 每一轮单独累积 live；上一轮已在边界落回消息并清空。
+                self.chat.live.begin(messageID: self.streamMessageID)
                 let result = await self.chatClient.send(
                     port: self.port,
                     model: chatModel,
@@ -139,15 +142,8 @@ extension ChatRunner {
                             meterID, TokenEstimator.fractional(piece), at: at)
                         Task { @MainActor in
                             guard self.sendGeneration == generation else { return }
-                            self.updateStreamingMessage { message in
-                                if message.firstTokenSeconds == nil {
-                                    let ttft = at.timeIntervalSince(started)
-                                    message.firstTokenSeconds = ttft
-                                    message.thinkingSeconds = ttft
-                                }
-                                message.toolStage = nil
-                                message.content += piece
-                            }
+                            self.chat.live.noteFirstToken(seconds: at.timeIntervalSince(started))
+                            self.chat.live.appendContent(piece)
                         }
                     },
                     onReasoning: { piece, at in
@@ -155,9 +151,11 @@ extension ChatRunner {
                             meterID, TokenEstimator.fractional(piece), at: at)
                         Task { @MainActor in
                             guard self.sendGeneration == generation else { return }
-                            self.updateStreamingMessage { message in
-                                message.reasoning = (message.reasoning ?? "") + piece
-                                if message.content.isEmpty { self.generationStatus = "思考中" }
+                            self.chat.live.appendReasoning(piece)
+                            if self.chat.live.content.isEmpty,
+                                self.generationStatus != "思考中"
+                            {
+                                self.generationStatus = "思考中"
                             }
                         }
                     },
@@ -252,10 +250,8 @@ extension ChatRunner {
                                 toolCallID: toolResult.callID))
                     }
                     let protocolKind: ChatToolProtocol = usedTextTools ? .text : .native
-                    self.updateStreamingMessage { message in
-                        message.content = transcript
-                        message.toolProtocol = protocolKind
-                    }
+                    self.flushAgentRoundIntoMessage(
+                        content: transcript, protocolKind: protocolKind)
                     self.recordToolResults(results, generation: generation)
                     rounds += 1
                     continue
@@ -266,10 +262,7 @@ extension ChatRunner {
                 self.recordTurnActivity(
                     reasoning: roundReasoning, callIDs: textCalls.map(\.id),
                     generation: generation)
-                self.updateStreamingMessage { message in
-                    message.content = transcript
-                    message.toolProtocol = .text
-                }
+                self.flushAgentRoundIntoMessage(content: transcript, protocolKind: .text)
                 sent.append(ChatTurn(role: "assistant", content: answer))
                 var results: [ChatToolResult] = []
                 for call in textCalls {
@@ -288,6 +281,22 @@ extension ChatRunner {
                 rounds += 1
             }
         }
+    }
+
+    /// Agent 一轮结束：把这一轮的可见正文（清洗过）和 live 里的思考/首字
+    /// 时长一起落回消息，然后清空 live，下一轮重新累积。
+    func flushAgentRoundIntoMessage(content: String, protocolKind: ChatToolProtocol) {
+        let reasoning = chat.live.reasoning
+        let first = chat.live.firstTokenSeconds
+        let thinking = chat.live.thinkingSeconds
+        updateStreamingMessage { message in
+            message.content = content
+            message.toolProtocol = protocolKind
+            if !reasoning.isEmpty { message.reasoning = (message.reasoning ?? "") + reasoning }
+            if let first, message.firstTokenSeconds == nil { message.firstTokenSeconds = first }
+            if let thinking, message.thinkingSeconds == nil { message.thinkingSeconds = thinking }
+        }
+        chat.live.reset()
     }
 
     private static func appendVisible(_ piece: String, to transcript: inout String) {

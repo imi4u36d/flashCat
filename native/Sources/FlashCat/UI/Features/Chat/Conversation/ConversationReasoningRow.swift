@@ -29,13 +29,24 @@ struct ConversationReasoningRow: View, Equatable {
 
     private var tail: String? {
         guard isLive, !isOpen else { return nil }
-        let lines = step.text.replacingOccurrences(of: "\r\n", with: "\n").split(
-            separator: "\n", omittingEmptySubsequences: false)
-        for line in lines.reversed() {
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return trimmed }
+        // 从尾部倒着找最后一个非空行。原来的实现每帧对整个思考串
+        // `replacingOccurrences` + `split` 一遍，思考到几万字时每次更新都要
+        // 分配几万个 Substring；这里只扫尾巴，成本与最后一行长度成正比。
+        let text = step.text
+        var end = text.endIndex
+        while end > text.startIndex {
+            let previous = text.index(before: end)
+            let character = text[previous]
+            if character == "\n" || character == "\r" || character == " " || character == "\t" {
+                end = previous
+            } else {
+                break
+            }
         }
-        return nil
+        guard end > text.startIndex else { return nil }
+        let lineStart = text[..<end].lastIndex(of: "\n").map { text.index(after: $0) } ?? text.startIndex
+        let line = text[lineStart..<end].trimmingCharacters(in: .whitespaces)
+        return line.isEmpty ? nil : line
     }
 
     var body: some View {
@@ -163,7 +174,7 @@ struct ConversationReasoningRow: View, Equatable {
     private var liveContent: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                Text(step.text)
+                Text(liveText)
                     .font(DS.Font.prose(13))
                     .lineSpacing(3)
                     .foregroundStyle(DS.text3)
@@ -187,6 +198,18 @@ struct ConversationReasoningRow: View, Equatable {
         }
     }
 
+    /// 流式期间只排最后 2000 字：思考可能累积到几万字，整段每帧重排会把
+    /// 主线程占满（实测 1.5 万字 11.8ms）。结束后完整内容由已提交步骤渲染。
+    private var liveText: String {
+        let text = step.text
+        guard isLive, text.count > 2000 else { return text }
+        let start = text.index(text.endIndex, offsetBy: -2000)
+        if let newline = text[start...].firstIndex(of: "\n") {
+            return String(text[text.index(after: newline)...])
+        }
+        return String(text[start...])
+    }
+
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
         guard isLive else { return }
         proxy.scrollTo("reasoning-bottom", anchor: .bottom)
@@ -202,7 +225,9 @@ struct ShimmerLabel: View {
 
     var body: some View {
         if active, !reduceMotion {
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
+            // 跟随屏幕刷新：ProMotion 上 120Hz。扫光只是一行文字上的渐变，
+            // 每帧重画的成本远低于再用 24fps 节流带来的顿挫。
+            TimelineView(.animation) { context in
                 let phase =
                     context.date.timeIntervalSinceReferenceDate
                     .truncatingRemainder(dividingBy: 1.8) / 1.8

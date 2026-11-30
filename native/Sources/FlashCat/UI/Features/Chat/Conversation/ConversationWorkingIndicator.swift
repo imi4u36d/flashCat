@@ -56,7 +56,8 @@ struct OrbitGlyph: View {
 
     var body: some View {
         if active {
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
+            // 跟随屏幕刷新：ProMotion 上 120Hz。9 个点的 Canvas 很便宜。
+            TimelineView(.animation) { context in
                 Canvas { canvas, canvasSize in
                     draw(in: &canvas, size: canvasSize, time: context.date.timeIntervalSinceReferenceDate)
                 }

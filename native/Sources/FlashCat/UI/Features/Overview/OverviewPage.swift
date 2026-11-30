@@ -164,7 +164,7 @@ struct OverviewPage: View {
                 wideLayout(canvas)
             }
         }
-        .onReceive(state.chat.$threads) { threads in
+        .onReceive(state.chat.sidebar.$threads) { threads in
             usageThreads = threads
         }
         .animation(reduceMotion ? nil : DS.Motion.smooth, value: isLiveDashboard)

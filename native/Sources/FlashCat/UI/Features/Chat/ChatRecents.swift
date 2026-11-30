@@ -140,7 +140,7 @@ struct ChatHistoryButton: View {
             open.toggle()
         }
         .popover(isPresented: $open, arrowEdge: .top) {
-            ChatRecentsPopover(state: state, chat: chat) { open = false }
+            ChatRecentsPopover(state: state, sidebar: chat.sidebar) { open = false }
         }
     }
 }
@@ -149,7 +149,7 @@ struct ChatHistoryButton: View {
 /// 收进 300pt 宽的浮层里，不占正文宽度。
 struct ChatRecentsPopover: View {
     @ObservedObject var state: AppState
-    @ObservedObject var chat: ChatStore
+    @ObservedObject var sidebar: ChatStore.SidebarStore
     /// 选中会话、新建对话或进入改名 / 删除时收起弹层，把下一屏让出来。
     var dismiss: () -> Void
 
@@ -167,7 +167,7 @@ struct ChatRecentsPopover: View {
     private var shownSections: [ChatThreadSections.Section] {
         if let sections { return sections }
         return ChatThreadSections.sections(
-            ChatThreadSections.matching(chat.threads, query: query),
+            ChatThreadSections.matching(sidebar.threads, query: query),
             now: today)
     }
 
@@ -197,7 +197,7 @@ struct ChatRecentsPopover: View {
         // 只在会话列表本身变化时重算；流式 token 更新 `messages` 不会触发。
         // `@Published` 在 willSet 里发值，所以直接用闭包收到的新数组，
         // 不要回读 `chat.threads`——那一刻它还是旧值。
-        .onReceive(chat.$threads) { threads in refreshSections(threads) }
+        .onReceive(sidebar.$threads) { threads in refreshSections(threads) }
         .onChange(of: query) { _, _ in refreshSections() }
         .onChange(of: today) { _, _ in refreshSections() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
@@ -209,7 +209,7 @@ struct ChatRecentsPopover: View {
         let shown = shownSections
         return ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 0) {
-                if chat.threads.isEmpty {
+                if sidebar.threads.isEmpty {
                     hint(title: "暂无历史对话", detail: nil)
                 } else if shown.isEmpty {
                     hint(title: "没有匹配的对话", detail: "换个关键词，或清除搜索。")
@@ -280,7 +280,7 @@ struct ChatRecentsPopover: View {
     }
 
     private func refreshSections(_ threads: [ChatThread]? = nil) {
-        let matched = ChatThreadSections.matching(threads ?? chat.threads, query: query)
+        let matched = ChatThreadSections.matching(threads ?? sidebar.threads, query: query)
         sections = ChatThreadSections.sections(matched, now: today)
     }
 }

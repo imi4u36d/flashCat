@@ -2671,6 +2671,16 @@
         }
       }
     },
+    "共 %lld 行 · 显示末尾": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lines · showing the end"
+          }
+        }
+      }
+    },
     "共享": {
       "localizations": {
         "en": {

@@ -48,7 +48,7 @@ struct ConsoleView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: sidebarVisibility) {
-            ConsoleNavigationPanel(state: state, chat: state.chat, plugins: plugins)
+            ConsoleNavigationPanel(state: state, sidebar: state.chat.sidebar, plugins: plugins)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 224, max: 280)
         } detail: {
             // 尺寸在布局这一拍就拿到，页面按它决定宽 / 窄版式。以前每页自己

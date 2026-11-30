@@ -57,8 +57,8 @@ struct MarkdownStyle: Equatable, Hashable {
 /// 对话正文的 Markdown 渲染：标题、段落、围栏代码、引用、列表、表格与分隔线。
 ///
 /// 解析是刻意保守的：只认行首语法，inline 用 Foundation 的 Markdown 解析器，
-/// 不认识的结构按段落原样显示。流式期间每次增量重解析，长回答的代价与文本长度
-/// 成正比，但一次只有一条消息在长。
+/// 不认识的结构按段落原样显示。流式期间由 `StreamingMarkdownView` 负责拆分，
+/// 这里只排一段稳定的文字。
 struct MarkdownView: View, Equatable {
     let text: String
     /// 流式消息每次分片都会变成长字符串；把它塞进 LRU 会把已完成消息挤出
@@ -72,6 +72,9 @@ struct MarkdownView: View, Equatable {
     /// 是否允许选中文本。可选文本在 macOS 上是一份独立的可选择实现，每段
     /// 正文一份；历史消息默认关掉，悬停过（或就是最后一条）再打开。
     var allowsSelection: Bool = true
+    /// 这一段仍可能在变（流式尾巴或正在生长的块）。长代码块据此只排最后
+    /// 一段，避免每帧把整个代码块重新排版。
+    var streaming: Bool = false
 
     var body: some View {
         // 连续的文字块（标题、段落）仍然合并成一个 `Text`，保持跨段落拖选与
@@ -99,7 +102,8 @@ struct MarkdownView: View, Equatable {
                 case .code(let language, let code):
                     CodeBlockView(
                         language: language, code: code,
-                        allowsSelection: allowsSelection, style: style)
+                        allowsSelection: allowsSelection, style: style,
+                        streaming: streaming)
 
                 case .quote(let composed):
                     QuoteBlockView(
@@ -122,9 +126,12 @@ struct MarkdownView: View, Equatable {
 }
 
 /// 流式 Markdown：按 Splash `page.paced` 的节奏把新到的字符逐帧放出来——
-/// 每一帧放出剩余积压约 `1 - e^(-dt/100ms)` 的比例，至少一个字符。首次出现
-/// 时整段直接显示，流结束时立刻补齐；Markdown 每帧按可见切片重新解析，
-/// 代码块、列表的样式在吐字过程中逐步成形。
+/// 每一帧放出剩余积压约 `1 - e^(-dt/100ms)` 的比例，至少一个字符。
+///
+/// 帧时钟取自 `CADisplayLink`（ProMotion 上 120Hz），不再用 33ms 的休眠。
+/// 已封闭的前缀按 `StreamingMarkdownPlan` 拆成稳定的 `MarkdownView`，只有
+/// 最后一段和尾巴随字符生长；否则每来一个字都要把整篇重新排版，长回答在
+/// 120Hz 下根本追不上。
 struct StreamingMarkdownView: View {
     let text: String
     let streaming: Bool
@@ -139,7 +146,6 @@ struct StreamingMarkdownView: View {
     /// 多次视图重建存活，读捕获时的 `text` 会停在旧长度，模型停顿时最后
     /// 几个字就永远出不来。
     @State private var target: String
-    @State private var pumpTask: Task<Void, Never>?
     @State private var lastTick = Date()
 
     init(
@@ -162,160 +168,118 @@ struct StreamingMarkdownView: View {
         _target = State(initialValue: text)
     }
 
+    private var isPacing: Bool { streaming && isActive && !reduceMotion }
+
     private var visibleText: String {
-        guard streaming, isActive, !reduceMotion, shown < target.count else { return target }
+        guard isPacing, shown < target.count else { return target }
         return String(target.prefix(shown))
     }
 
+    private var needsTicks: Bool { isPacing && shown < target.count }
+
+    /// 超过这个长度的静止消息继续保留分块树。生成结束切回单个 `Text`
+    /// 会把整篇重新排一遍（25KB 一次 17–38ms），120Hz 下会抖一下；分块树
+    /// 此前已经排好，结束后只是把缓存标记从流式换成稳定。
+    static let chunkedSettledThreshold = 8_192
+
+    private var usesChunkedLayout: Bool {
+        streaming || target.utf8.count > Self.chunkedSettledThreshold
+    }
+
+    /// 不含代码块的分块在流式/结束之间保持同一个 `streaming` 值，视图值
+    /// 不变，结束那一拍不会把整篇重新排版；只有含围栏的块在结束时切到
+    /// 非流式，让长代码从「最后 60 行」展开为全文。
+    private func chunkStreamingFlag(for text: String) -> Bool {
+        if streaming { return true }
+        return !Self.containsFence(text)
+    }
+
+    private static func containsFence(_ text: String) -> Bool {
+        text.split(separator: "\n", omittingEmptySubsequences: false).contains { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            return trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~")
+        }
+    }
+
     var body: some View {
-        MarkdownView(
-            text: visibleText,
-            caching: !streaming,
-            fillsWidth: fillsWidth,
-            tailFadeAlpha: nil,
-            style: style,
-            allowsSelection: allowsSelection
-        )
-        .equatable()
+        Group {
+            if usesChunkedLayout {
+                let plan = StreamingMarkdownPlan.make(from: visibleText, style: style)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(plan.chunks.enumerated()), id: \.offset) { _, chunk in
+                        MarkdownView(
+                            text: chunk.text,
+                            caching: true,
+                            fillsWidth: fillsWidth,
+                            style: style,
+                            allowsSelection: allowsSelection,
+                            // 整轮生成期间都按流式处理：长代码块只排末尾
+                            // 窗口，避免封闭时突然整块展开、抖一大下。
+                            streaming: chunkStreamingFlag(for: chunk.text)
+                        )
+                        .equatable()
+                        .padding(.top, chunk.spacingBefore)
+                    }
+                    if !plan.tail.isEmpty {
+                        MarkdownView(
+                            text: plan.tail,
+                            caching: !streaming,
+                            fillsWidth: fillsWidth,
+                            style: style,
+                            allowsSelection: allowsSelection,
+                            streaming: chunkStreamingFlag(for: plan.tail)
+                        )
+                        .equatable()
+                        .padding(.top, plan.tailSpacing)
+                    }
+                }
+                .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
+            } else {
+                MarkdownView(
+                    text: target,
+                    caching: true,
+                    fillsWidth: fillsWidth,
+                    tailFadeAlpha: nil,
+                    style: style,
+                    allowsSelection: allowsSelection
+                )
+                .equatable()
+            }
+        }
+        .background {
+            if needsTicks {
+                DisplayLinkTicker(isRunning: true) { advance() }
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+            }
+        }
         .onAppear { sync() }
         .onChange(of: text) { _, _ in sync() }
         .onChange(of: streaming) { _, _ in sync() }
         .onChange(of: isActive) { _, _ in sync() }
         .onChange(of: reduceMotion) { _, _ in sync() }
-        .onDisappear { stopPump() }
     }
 
     private func sync() {
         target = text
-        if !streaming || !isActive || reduceMotion {
+        if !isPacing {
             shown = target.count
-            stopPump()
             return
         }
         if shown > target.count { shown = target.count }
-        guard shown < target.count else {
-            stopPump()
-            return
-        }
-        ensurePump()
     }
 
-    private func ensurePump() {
-        guard pumpTask == nil else { return }
-        lastTick = Date()
-        pumpTask = Task { @MainActor in
-            while !Task.isCancelled, streaming, isActive, shown < target.count {
-                try? await Task.sleep(for: .milliseconds(33))
-                guard !Task.isCancelled else { break }
-                let now = Date()
-                let dt = min(0.05, max(1.0 / 120.0, now.timeIntervalSince(lastTick)))
-                lastTick = now
-                let behind = target.count - shown
-                guard behind > 0 else { break }
-                let share = 1 - exp(-dt / 0.1)
-                let step = max(1, Int(ceil(Double(behind) * share)))
-                shown = min(target.count, shown + step)
-            }
-            pumpTask = nil
-        }
-    }
-
-    private func stopPump() {
-        pumpTask?.cancel()
-        pumpTask = nil
-    }
-}
-
-/// 纯文本的同一套吐字节奏，用在思考正文上。与 Markdown 版不同，这里保存
-/// 「当前显示的字符串」而不是长度：思考行在流式期间会滚动显示最新一段，
-/// 文本可能从头部被截掉，这时整段重新显示比按长度切更稳。
-struct PacedText: View {
-    let text: String
-    let streaming: Bool
-    var isActive: Bool = true
-    /// 只画最后一段（思考行流式期间），吐字节奏仍按整段推进。
-    var tail: Bool = false
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown: String
-    /// 与 `StreamingMarkdownView` 同理：吐字任务读这份 `@State`，而不是捕获
-    /// 时的 `text`，否则模型停顿时最后的字符会停在旧目标上。
-    @State private var target: String
-    @State private var pumpTask: Task<Void, Never>?
-    @State private var lastTick = Date()
-
-    init(text: String, streaming: Bool, isActive: Bool = true, tail: Bool = false) {
-        self.text = text
-        self.streaming = streaming
-        self.isActive = isActive
-        self.tail = tail
-        _shown = State(initialValue: text)
-        _target = State(initialValue: text)
-    }
-
-    var body: some View {
-        Text(tail ? Self.latest(shown) : shown)
-            .onAppear { sync() }
-            .onChange(of: text) { _, _ in sync() }
-            .onChange(of: streaming) { _, _ in sync() }
-            .onChange(of: isActive) { _, _ in sync() }
-            .onChange(of: reduceMotion) { _, _ in sync() }
-            .onDisappear { stopPump() }
-    }
-
-    /// 长思考只排版最后 2000 个字符，从换行处切。
-    private static func latest(_ text: String) -> String {
-        guard text.count > 2000 else { return text }
-        let start = text.index(text.endIndex, offsetBy: -2000)
-        if let newline = text[start...].firstIndex(of: "\n") {
-            return String(text[text.index(after: newline)...])
-        }
-        return String(text[start...])
-    }
-
-    private func sync() {
-        target = text
-        guard streaming, isActive, !reduceMotion else {
-            shown = target
-            stopPump()
-            return
-        }
-        if !target.hasPrefix(shown) {
-            // 全新的一段（而不是接在已显示内容后面）：直接整段显示。
-            shown = target
-            stopPump()
-            return
-        }
-        guard shown.count < target.count else {
-            stopPump()
-            return
-        }
-        ensurePump()
-    }
-
-    private func ensurePump() {
-        guard pumpTask == nil else { return }
-        lastTick = Date()
-        pumpTask = Task { @MainActor in
-            while !Task.isCancelled, streaming, isActive, shown.count < target.count {
-                try? await Task.sleep(for: .milliseconds(33))
-                guard !Task.isCancelled else { break }
-                let now = Date()
-                let dt = min(0.05, max(1.0 / 120.0, now.timeIntervalSince(lastTick)))
-                lastTick = now
-                let behind = target.count - shown.count
-                guard behind > 0 else { break }
-                let share = 1 - exp(-dt / 0.1)
-                let step = max(1, Int(ceil(Double(behind) * share)))
-                shown = String(target.prefix(min(target.count, shown.count + step)))
-            }
-            pumpTask = nil
-        }
-    }
-
-    private func stopPump() {
-        pumpTask?.cancel()
-        pumpTask = nil
+    /// 一帧的追字量：按「剩余积压的固定比例」推进，积压越多放得越快；
+    /// 每帧至少一个字符，模型停顿时尾巴会在 ~100ms 内追平。
+    private func advance() {
+        let now = Date()
+        let dt = min(0.1, max(1.0 / 240.0, now.timeIntervalSince(lastTick)))
+        lastTick = now
+        guard isPacing, shown < target.count else { return }
+        let behind = target.count - shown
+        let share = 1 - exp(-dt / 0.1)
+        let step = max(1, Int(ceil(Double(behind) * share)))
+        shown = min(target.count, shown + step)
     }
 }
 
@@ -359,6 +323,8 @@ private struct CodeBlockView: View {
     let code: String
     var allowsSelection: Bool = true
     var style: MarkdownStyle = .standard
+    /// 代码块还在生成中：正文只排最后一段，避免每帧重排整块。
+    var streaming: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var copied = false
@@ -370,12 +336,23 @@ private struct CodeBlockView: View {
         return language.lowercased()
     }
 
+    private var totalLines: Int { CodeLinesView.lineCount(of: code) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(displayLanguage)
                     .font(DS.Font.mono(style.chat ? 11 : 11, weight: .medium))
                     .foregroundStyle(DS.text3)
+
+                if streaming, totalLines > CodeLinesView.streamingLineLimit {
+                    // 生成中的长代码只排最后一段；这里说明完整行数，避免
+                    // 读者以为开头被丢掉了。生成结束后整块出现。
+                    Text(L10n.format("共 %lld 行 · 显示末尾", Int64(totalLines)))
+                        .font(.system(size: 10))
+                        .foregroundStyle(DS.text4)
+                        .lineLimit(1)
+                }
 
                 Spacer(minLength: 0)
 
@@ -427,7 +404,8 @@ private struct CodeBlockView: View {
             CodeLinesView(
                 code: code,
                 allowsSelection: allowsSelection,
-                style: style)
+                style: style,
+                streaming: streaming)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
@@ -472,34 +450,73 @@ private struct CodeBlockView: View {
 /// 这里刻意不做语法高亮：高亮会把每行切成几十个属性片段，`Text` 的排版成本
 /// 随片段数增长——一段 400 行的回答切换会话要多花上百毫秒（实测 660 行高亮
 /// 128ms、同样内容纯文本 26ms）。等宽字体 + 行号已经够读，复制按钮也还在。
-private struct CodeLinesView: View {
+struct CodeLinesView: View {
     let code: String
     var allowsSelection: Bool = true
     var style: MarkdownStyle = .standard
+    /// 生成中只排最后 `streamingLineLimit` 行：整块 660 行一次排版约 17ms，
+    /// 120Hz 一帧只有 8.3ms，跟不上就会掉帧。复制按钮仍然复制全文。
+    var streaming: Bool = false
+
+    static let streamingLineLimit = 60
 
     private var fontSize: CGFloat { style.chat ? 13 : 12 }
     private var lineHeight: CGFloat { (fontSize * 1.55).rounded() }
     private var verticalPadding: CGFloat { style.chat ? 10 : 8 }
 
     /// 行数按换行符个数算（UTF-8 逐字节累加，不数 grapheme）。
-    private var lineCount: Int {
+    static func lineCount(of code: String) -> Int {
         max(1, code.utf8.reduce(1) { $0 + ($1 == 0x0A ? 1 : 0) })
     }
+
+    private var totalLines: Int { Self.lineCount(of: code) }
+
+    /// 生成中的末尾窗口；静止时就是全文。
+    private var visibleCode: String {
+        guard streaming, totalLines > Self.streamingLineLimit else { return code }
+        return Self.lastLines(of: code, limit: Self.streamingLineLimit)
+    }
+
+    /// 从尾部往回数 `limit` 个换行，只切片、不 split 整段。生成中的代码
+    /// 可能有几千行，每帧都 split 一次会把节省下来的排版时间又还回去。
+    static func lastLines(of code: String, limit: Int) -> String {
+        guard limit > 0 else { return "" }
+        var cursor = code.endIndex
+        var lineBreaks = 0
+        while cursor > code.startIndex {
+            let previous = code.index(before: cursor)
+            if code[previous] == "\n" {
+                lineBreaks += 1
+                if lineBreaks == limit {
+                    return String(code[code.index(after: previous)...])
+                }
+            }
+            cursor = previous
+        }
+        return code
+    }
+
+    private var visibleLines: Int {
+        min(totalLines, streaming ? Self.streamingLineLimit : totalLines)
+    }
+
+    private var firstVisibleLine: Int { totalLines - visibleLines + 1 }
 
     /// 结尾是换行时补零宽空格：SwiftUI `Text` 才会把最后的空行算进高度，
     /// 与行号栏对齐。
     private var displayText: String {
-        code.hasSuffix("\n") ? code + "\u{200B}" : code
+        let text = visibleCode
+        return text.hasSuffix("\n") ? text + "\u{200B}" : text
     }
 
     var body: some View {
-        let lines = lineCount
+        let lines = visibleLines
         let showsGutter = lines > 1
-        let gutterWidth = CGFloat(max(2, String(lines).count)) * 7 + 8
+        let gutterWidth = CGFloat(max(2, String(totalLines).count)) * 7 + 8
 
         HStack(alignment: .top, spacing: 0) {
             if showsGutter {
-                Text(verbatim: CodeGutter.text(lineCount: lines))
+                Text(verbatim: CodeGutter.text(start: firstVisibleLine, count: lines))
                     .font(DS.Font.mono(fontSize - 1.5))
                     .lineHeight(.exact(points: lineHeight))
                     .multilineTextAlignment(.trailing)
@@ -544,33 +561,38 @@ private struct CodeLinesView: View {
     }
 }
 
-/// 行号栏文本（`"1\n2\n…"`）。按行数缓存最后几十份：每次 body 求值都重拼
-/// 一遍几百行的字符串没有必要，缓存不设上限又会一直攥着这些长字符串。
+/// 行号栏文本（`"1\n2\n…"`）。按起点 + 行数缓存最后几十份：每次 body 求值
+/// 都重拼一遍几百行的字符串没有必要，缓存不设上限又会一直攥着这些长字符串。
 private enum CodeGutter {
+    private struct Key: Hashable {
+        let start: Int
+        let count: Int
+    }
+
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var cache: [Int: String] = [:]
-    nonisolated(unsafe) private static var order: [Int] = []
+    nonisolated(unsafe) private static var cache: [Key: String] = [:]
+    nonisolated(unsafe) private static var order: [Key] = []
     private static let limit = 32
 
-    static func text(lineCount: Int) -> String {
-        let clamped = max(1, lineCount)
+    static func text(start: Int = 1, count: Int) -> String {
+        let key = Key(start: max(1, start), count: max(1, count))
         lock.lock()
-        if let hit = cache[clamped] {
-            if let index = order.firstIndex(of: clamped) {
+        if let hit = cache[key] {
+            if let index = order.firstIndex(of: key) {
                 order.remove(at: index)
-                order.append(clamped)
+                order.append(key)
             }
             lock.unlock()
             return hit
         }
         lock.unlock()
 
-        let text = (1...clamped).map(String.init).joined(separator: "\n")
+        let text = (key.start..<(key.start + key.count)).map(String.init).joined(separator: "\n")
 
         lock.lock()
-        if cache[clamped] == nil {
-            cache[clamped] = text
-            order.append(clamped)
+        if cache[key] == nil {
+            cache[key] = text
+            order.append(key)
             if order.count > limit {
                 cache.removeValue(forKey: order.removeFirst())
             }
@@ -643,7 +665,19 @@ enum MarkdownTableLayout {
         return widths
     }
 
-    /// 单行文字的宽度。取不到字体时按正文宽度估，宽一点只会让列更松。
+    private struct CellKey: Hashable {
+        let text: String
+        let isHeader: Bool
+        let sizeBits: UInt
+    }
+
+    private static let cellLock = NSLock()
+    nonisolated(unsafe) private static var cellWidths: [CellKey: CGFloat] = [:]
+    nonisolated(unsafe) private static var cellOrder: [CellKey] = []
+    private static let cellLimit = 2048
+
+    /// 单行文字的宽度。流式表格每帧都会重新量一遍单元格；按「文字 + 表头 +
+    /// 字号」缓存，已经量过的格子直接命中，只有新长出来的格子要过 CoreText。
     private static func naturalWidth(
         _ cell: AttributedString,
         isHeader: Bool,
@@ -651,12 +685,36 @@ enum MarkdownTableLayout {
     ) -> CGFloat {
         let text = String(cell.characters)
         guard !text.isEmpty else { return 0 }
+        let key = CellKey(text: text, isHeader: isHeader, sizeBits: style.bodySize.bitPattern)
+
+        cellLock.lock()
+        if let hit = cellWidths[key] {
+            if let index = cellOrder.firstIndex(of: key) {
+                cellOrder.remove(at: index)
+                cellOrder.append(key)
+            }
+            cellLock.unlock()
+            return hit
+        }
+        cellLock.unlock()
+
         let weight: NSFont.Weight =
             isHeader ? (style.bodySize >= 15 ? .semibold : .medium) : .regular
         let font = DS.Font.proseNS(style.bodySize, weight: weight)
         let width = (text as NSString).size(withAttributes: [.font: font]).width
         // 粗体行内片段与等宽代码的实测宽度略大于正文估算，留 2pt 余量。
-        return ceil(width) + 2
+        let result = ceil(width) + 2
+
+        cellLock.lock()
+        if cellWidths[key] == nil {
+            cellWidths[key] = result
+            cellOrder.append(key)
+            if cellOrder.count > cellLimit {
+                cellWidths.removeValue(forKey: cellOrder.removeFirst())
+            }
+        }
+        cellLock.unlock()
+        return result
     }
 }
 

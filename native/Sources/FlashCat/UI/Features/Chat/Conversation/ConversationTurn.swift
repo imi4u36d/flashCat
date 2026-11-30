@@ -63,6 +63,28 @@ struct ConversationTurn: Identifiable, Equatable {
     var forcesHistoryOpen: Bool {
         isRunning || isInterrupted || !hasVisibleAnswer
     }
+
+    /// 把 live store 的流式正文/思考贴到正在生成的那一轮上。已结束的轮次
+    /// 不调用；它们保持原值，`ConversationTurnView` 的 `Equatable` 才能继续
+    /// 跳过重排。
+    func withLiveAnswer(
+        content: String,
+        liveReasoning: String,
+        appendWork: [ConversationWorkItem]
+    ) -> ConversationTurn {
+        var patched = assistant
+        patched?.content = content
+        return ConversationTurn(
+            id: id,
+            user: user,
+            assistant: patched,
+            workItems: workItems + appendWork,
+            liveReasoning: liveReasoning,
+            startedAt: startedAt,
+            isRunning: isRunning,
+            isInterrupted: isInterrupted,
+            duration: duration)
+    }
 }
 
 struct ConversationWorkStatus: Equatable {

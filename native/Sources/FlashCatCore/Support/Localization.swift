@@ -15,9 +15,23 @@ package enum L10n {
     /// packaged app and for `swift run`.
     package static let bundle: Bundle = .module
 
+    /// 同一条文案在 body 里会被反复查：一个流式回答里 `L10n.t` 能排到
+    /// 主线程数百毫秒。`NSBundle.localizedString` 每次都要查表、可能访问
+    /// 磁盘；这里做一层进程内缓存。语言切换需要重启，进程内缓存不会过期。
+    private static let cache: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 4096
+        return cache
+    }()
+
     /// Looks up a runtime key in the current app language.
     package static func t(_ key: String) -> String {
-        bundle.localizedString(forKey: key, value: key, table: nil)
+        if let hit = cache.object(forKey: key as NSString) {
+            return hit as String
+        }
+        let value = bundle.localizedString(forKey: key, value: key, table: nil)
+        cache.setObject(value as NSString, forKey: key as NSString)
+        return value
     }
 
     /// Looks up a format string and substitutes the given arguments.

@@ -831,6 +831,9 @@ extension ChatRunner {
     ) {
         guard sendGeneration == generation else { return }
         let elapsed = Date().timeIntervalSince(started)
+        let liveReasoning = chat.live.reasoning
+        let liveFirst = chat.live.firstTokenSeconds
+        let liveThinking = chat.live.thinkingSeconds
         updateStreamingMessage { message in
             // 始终用清洗过的 transcript 收尾：最后一轮可能只吐出工具标记，
             // 引擎把它们当正文流进来，`content` 为空时留着的就是那串控制符。
@@ -838,6 +841,13 @@ extension ChatRunner {
             message.streaming = false
             message.toolStage = nil
             message.seconds = elapsed
+            if !liveReasoning.isEmpty { message.reasoning = (message.reasoning ?? "") + liveReasoning }
+            if let liveFirst, message.firstTokenSeconds == nil {
+                message.firstTokenSeconds = liveFirst
+            }
+            if let liveThinking, message.thinkingSeconds == nil {
+                message.thinkingSeconds = liveThinking
+            }
             if usage.completionTokens > 0 {
                 message.usage = usage
                 if decodedSeconds > 0 {
@@ -854,6 +864,7 @@ extension ChatRunner {
                 }
             }
         }
+        chat.live.reset()
         chatStartupStage = nil
         generationStatus = "完成"
         generating = false
@@ -863,11 +874,24 @@ extension ChatRunner {
     /// 失败收尾：和文本链路同一口径，气泡里写原因、顶部再冒一条。
     func finishImageToolTurn(failure: String, generation: Int) {
         guard sendGeneration == generation else { return }
+        let liveContent = chat.live.content
+        let liveReasoning = chat.live.reasoning
+        let liveFirst = chat.live.firstTokenSeconds
+        let liveThinking = chat.live.thinkingSeconds
         updateStreamingMessage { message in
             message.streaming = false
             message.toolStage = nil
+            if !liveContent.isEmpty { message.content += liveContent }
+            if !liveReasoning.isEmpty { message.reasoning = (message.reasoning ?? "") + liveReasoning }
+            if let liveFirst, message.firstTokenSeconds == nil {
+                message.firstTokenSeconds = liveFirst
+            }
+            if let liveThinking, message.thinkingSeconds == nil {
+                message.thinkingSeconds = liveThinking
+            }
             if message.content.isEmpty { message.content = "出错：\(failure)" }
         }
+        chat.live.reset()
         setNotice(failure)
         chatStartupStage = nil
         generationStatus = "失败"

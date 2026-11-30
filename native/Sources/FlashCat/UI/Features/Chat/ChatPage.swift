@@ -147,7 +147,7 @@ struct ChatPage: View {
         .onReceive(chat.$messages) { messages in
             syncMessageSummary(messages)
         }
-        .onReceive(chat.$threads) { newThreads in
+        .onReceive(chat.sidebar.$threads) { newThreads in
             threads = newThreads
         }
         .onAppear {

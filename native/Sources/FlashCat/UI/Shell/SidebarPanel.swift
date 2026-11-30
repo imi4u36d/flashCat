@@ -28,7 +28,7 @@ struct SidebarMoveTarget: Identifiable {
 /// - 新对话与搜索并排收在工作区标题右侧，保持为两颗 22pt 图标按钮。
 struct ConsoleNavigationPanel: View {
     @ObservedObject var state: AppState
-    @ObservedObject var chat: ChatStore
+    @ObservedObject var sidebar: ChatStore.SidebarStore
     @ObservedObject var plugins: WorkspaceCoordinator
 
     @State private var query = ""
@@ -50,13 +50,13 @@ struct ConsoleNavigationPanel: View {
 
     private var shownSections: [ChatThreadSections.Section] {
         if let sections { return sections }
-        let matched = ChatThreadSections.matching(chat.threads, query: query)
+        let matched = ChatThreadSections.matching(sidebar.threads, query: query)
         return ChatThreadSections.sections(matched, now: today)
     }
 
     private var pluginSnapshot: SidebarSnapshot? {
         guard plugins.isEnabled else { return nil }
-        return plugins.snapshot(threads: chat.threads, search: query, filter: filter)
+        return plugins.snapshot(threads: sidebar.threads, search: query, filter: filter)
     }
 
     var body: some View {
@@ -93,11 +93,11 @@ struct ConsoleNavigationPanel: View {
             // 从对话页的历史浮层等入口打开会话时，侧栏也要跟着换项目高亮。
             plugins.activate(workspaceID)
         }
-        .onReceive(chat.$threads) { threads in
+        .onReceive(sidebar.$threads) { threads in
             threadCount = threads.count
             refreshSections(threads)
         }
-        .onReceive(chat.$generating) { value in
+        .onReceive(sidebar.$generating) { value in
             if isGenerating != value { isGenerating = value }
         }
         .onChange(of: query) { _, _ in refreshSections() }
@@ -119,7 +119,7 @@ struct ConsoleNavigationPanel: View {
             ProjectSidebarTree(
                 snapshot: snapshot,
                 state: state,
-                chat: chat,
+                chat: state.chat,
                 plugins: plugins,
                 today: today,
                 onNewTask: { workspaceID in
@@ -502,7 +502,7 @@ struct ConsoleNavigationPanel: View {
     }
 
     private func refreshSections(_ threads: [ChatThread]? = nil) {
-        let matched = ChatThreadSections.matching(threads ?? chat.threads, query: query)
+        let matched = ChatThreadSections.matching(threads ?? sidebar.threads, query: query)
         sections = ChatThreadSections.sections(matched, now: today)
     }
 }

@@ -72,9 +72,25 @@ struct ChatStageView<Content: View, Composer: View>: View {
     @ViewBuilder let composer: Composer
 
     var body: some View {
-        ChatStageLayout(newChat: newChat, column: column) {
-            content
-            composer
+        if newChat {
+            // 空态要把「欢迎块 + 输入卡」作为一组居中，才需要自定义 Layout。
+            ChatStageLayout(newChat: true, column: column) {
+                content
+                composer
+            }
+        } else {
+            // 有对话时只是「转录占满上方、输入卡贴底 24pt」。原来的自定义
+            // Layout 会在流式每帧内容长高时重新 `sizeThatFits` 一遍输入卡
+            // （实测 50 秒流式里 1.7 秒）；VStack 只量一次固定高度的输入卡。
+            GeometryReader { proxy in
+                VStack(spacing: 0) {
+                    content
+                    composer
+                }
+                .frame(width: min(column, proxy.size.width))
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
         }
     }
 }

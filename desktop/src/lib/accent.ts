@@ -25,6 +25,7 @@ const orange = {
     fill: "#ff862f",
     soft: "rgba(255, 134, 47, 0.12)",
     line: "rgba(194, 54, 8, 0.28)",
+    glow: "rgba(255, 134, 47, 0.26)",
     on: "#2a1a12",
   },
   dark: {
@@ -32,6 +33,7 @@ const orange = {
     fill: "#ff8a3d",
     soft: "rgba(255, 176, 103, 0.20)",
     line: "rgba(255, 176, 103, 0.34)",
+    glow: "rgba(255, 138, 61, 0.32)",
     on: "#1b130e",
   },
 };
@@ -169,6 +171,7 @@ function derive(seedHex: number, dark: boolean) {
     fill: `#${fillHex.toString(16).padStart(6, "0")}`,
     soft: rgba(fillHex, dark ? 0.2 : 0.12),
     line: rgba(accentHex, dark ? 0.34 : 0.28),
+    glow: rgba(fillHex, dark ? 0.32 : 0.24),
     on: `#${rgbToHex(on).toString(16).padStart(6, "0")}`,
   };
 }
@@ -197,6 +200,7 @@ export function applyAccent(
   style.setProperty("--accent-fill", palette.fill);
   style.setProperty("--accent-soft", palette.soft);
   style.setProperty("--accent-line", palette.line);
+  style.setProperty("--accent-glow", palette.glow);
   style.setProperty("--on-accent", palette.on);
 }
 

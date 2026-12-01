@@ -24,6 +24,40 @@ export function number(value: number | null | undefined, digits = 0): string {
   return value.toFixed(digits);
 }
 
+/** 原生 Format.compact：≥100 取整、≥10 一位、其余两位小数。 */
+export function compact(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value) || value <= 0) {
+    return "—";
+  }
+  if (value >= 100) return value.toFixed(0);
+  if (value >= 10) return value.toFixed(1);
+  return value.toFixed(2);
+}
+
+/** 12.3K 这种逐 token 读数（原生 Format.tokens）。 */
+export function tokens(value: number | null | undefined): string {
+  if (value === null || value === undefined || value <= 0) return "0";
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
+  return String(value);
+}
+
+/** 131072 → 131K，只用于上下文窗口这种整千读数（原生 Format.tokensShort）。 */
+export function tokensShort(value: number | null | undefined): string {
+  if (value === null || value === undefined || value <= 0) return "—";
+  if (value >= 1000) return `${Math.round(value / 1000)}K`;
+  return String(value);
+}
+
+/** 内存按二进制 GiB 报，和活动监视器一致（原生 Format.memory）。 */
+export function memory(value: number | null | undefined): string {
+  if (!value || value <= 0) return "—";
+  const gib = value / 1024 ** 3;
+  if (gib >= 1) return `${gib.toFixed(1)} GB`;
+  const mib = value / 1024 ** 2;
+  if (mib >= 1) return `${mib.toFixed(1)} MB`;
+  return `${(value / 1024).toFixed(1)} KB`;
+}
+
 export function percent(value: number | null | undefined, digits = 0): string {
   if (value === null || value === undefined) return "—";
   return `${(value * 100).toFixed(digits)}%`;

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { api, errorMessage } from "../lib/api";
 import { cx, relativeTime } from "../lib/format";
-import { useApp } from "../store";
+import { threadHasContent, useApp } from "../store";
 import type { ChatThread, PageId } from "../lib/types";
 import { Icon, type IconName } from "./Icon";
-import { Button, IconButton, Input, Modal } from "./ui";
+import { Button, Collapsible, IconButton, Input, Modal, Popover } from "./ui";
 
 const navItems: Array<{ id: PageId; label: string; icon: IconName }> = [
   { id: "chat", label: "对话", icon: "chat" },
@@ -24,7 +24,6 @@ export function Sidebar() {
   const page = useApp((state) => state.page);
   const setPage = useApp((state) => state.setPage);
   const collapsed = useApp((state) => state.sidebarCollapsed);
-  const setCollapsed = useApp((state) => state.setSidebarCollapsed);
   const applyChat = useApp((state) => state.applyChat);
   const toast = useApp((state) => state.toast);
   const refresh = useApp((state) => state.refresh);
@@ -37,9 +36,29 @@ export function Sidebar() {
   const [renameText, setRenameText] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ChatThread | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const navRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [navIndicator, setNavIndicator] = useState<{
+    top: number;
+    height: number;
+    visible: boolean;
+    ready: boolean;
+  }>({ top: 0, height: 34, visible: false, ready: false });
 
-  const threads = snapshot?.chat.threads ?? [];
+  useLayoutEffect(() => {
+    const activeEl = navRefs.current[page];
+    if (!activeEl) {
+      setNavIndicator((prev) => ({ ...prev, visible: false }));
+      return;
+    }
+    setNavIndicator((prev) => ({
+      top: activeEl.offsetTop,
+      height: activeEl.offsetHeight,
+      visible: true,
+      ready: prev.ready || prev.visible,
+    }));
+  }, [page]);
+
+  const threads = (snapshot?.chat.threads ?? []).filter(threadHasContent);
   const workspaces = snapshot?.workspaces ?? [];
 
   useEffect(() => {
@@ -48,7 +67,8 @@ export function Sidebar() {
 
   useEffect(() => {
     const close = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest("[data-thread-menu]")) {
         setMenuFor(null);
       }
     };
@@ -134,62 +154,77 @@ export function Sidebar() {
   return (
     <aside
       className={cx(
-        "relative flex h-full shrink-0 flex-col border-r border-line bg-sidebar transition-[width] duration-200",
-        collapsed ? "w-[68px]" : "w-[226px]",
+        "relative h-full shrink-0 overflow-hidden border-r border-line bg-sidebar transition-[width] duration-[260ms] ease-[var(--ease-spring)]",
+        collapsed ? "w-0 border-r-0" : "w-[226px]",
       )}
     >
       <div
-        data-tauri-drag-region
         className={cx(
-          "flex shrink-0 items-center justify-end px-2",
-          collapsed ? "h-[44px]" : "h-[52px]",
+          "flex h-full w-[226px] flex-col",
+          collapsed && "pointer-events-none",
         )}
+        aria-hidden={collapsed || undefined}
+        inert={collapsed}
       >
-        {!collapsed ? (
-          <IconButton
-            icon="sidebar"
-            label="收起边栏"
-            onClick={() => setCollapsed(true)}
-            className="text-ink3"
-          />
-        ) : null}
-      </div>
+        <div data-tauri-drag-region className="h-[52px] shrink-0" />
 
-      <nav className={cx("flex shrink-0 flex-col gap-0.5", collapsed ? "px-2" : "px-2")}>
-        {navItems.map((item) => {
-          const active = page === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setPage(item.id)}
-              title={collapsed ? item.label : undefined}
-              className={cx(
-                "flex h-[34px] items-center rounded-[8px] text-[12.5px] font-medium transition-colors",
-                collapsed ? "justify-center" : "gap-2.5 px-2.5",
-                active
-                  ? "bg-[color-mix(in_oklab,var(--ink)_7.5%,transparent)] text-ink"
-                  : "text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)] hover:text-ink",
-              )}
-            >
-              <Icon name={item.icon} size={16} />
-              {!collapsed ? <span className="truncate">{item.label}</span> : null}
-            </button>
-          );
-        })}
-      </nav>
+        <nav className="relative flex shrink-0 flex-col gap-0.5 px-2">
+          <span
+            aria-hidden="true"
+            className={cx(
+              "pointer-events-none absolute left-2 right-2 top-0 rounded-[7px] bg-accent-soft",
+              navIndicator.ready &&
+                "transition-[transform,height,opacity] duration-[260ms] ease-[var(--ease-spring)]",
+              navIndicator.visible ? "opacity-100" : "opacity-0",
+            )}
+            style={{
+              height: navIndicator.height,
+              transform: `translateY(${navIndicator.top}px)`,
+            }}
+          >
+            <span className="absolute left-0 top-1/2 h-3.5 w-[2.5px] -translate-y-1/2 rounded-full bg-accent" />
+          </span>
+          {navItems.map((item) => {
+            const active = page === item.id;
+            return (
+              <button
+                key={item.id}
+                ref={(el) => {
+                  navRefs.current[item.id] = el;
+                }}
+                type="button"
+                onClick={() => setPage(item.id)}
+                className={cx(
+                  "relative z-10 flex h-[34px] items-center gap-[9px] rounded-[7px] pl-2.5 pr-2 text-[14px] transition-colors duration-150 tactile",
+                  active
+                    ? "font-medium text-ink"
+                    : "font-normal text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)] hover:text-ink",
+                )}
+              >
+                <span
+                  className={cx(
+                    "flex w-5 shrink-0 justify-center transition-colors duration-150",
+                    active ? "text-accent" : "text-ink2",
+                  )}
+                >
+                  <Icon name={item.icon} size={15} />
+                </span>
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-      {!collapsed ? (
         <div className="mt-3 flex min-h-0 flex-1 flex-col">
-          <div className="flex h-7 shrink-0 items-center justify-between px-3.5">
+          <div className="flex h-[30px] shrink-0 items-center justify-between pl-[18px] pr-4">
             <button
               type="button"
               onClick={() => setFilter(null)}
-              className="flex items-baseline gap-1 text-[10.5px] font-semibold tracking-[0.02em] text-ink3 uppercase hover:text-ink2"
+              className="flex items-baseline gap-1 text-[12px] font-medium text-ink3 hover:text-ink2"
               title="显示全部对话"
             >
               工作区
-              <span className="font-mono text-[9.5px] font-normal normal-case tracking-normal">
+              <span className="num text-[11px] text-ink3/70">
                 ({threads.length})
               </span>
             </button>
@@ -213,8 +248,8 @@ export function Sidebar() {
             </div>
           </div>
 
-          {searchOpen ? (
-            <div className="shrink-0 px-2.5 pb-1 pt-1">
+          <Collapsible open={searchOpen} className="shrink-0">
+            <div className="px-2.5 pb-1 pt-1">
               <Input
                 ref={searchRef}
                 value={query}
@@ -229,7 +264,7 @@ export function Sidebar() {
                 }}
               />
             </div>
-          ) : null}
+          </Collapsible>
 
           {workspaces.length ? (
             <div className="mt-1 shrink-0 px-1.5">
@@ -237,7 +272,7 @@ export function Sidebar() {
                 type="button"
                 onClick={() => setFilter(null)}
                 className={cx(
-                  "flex h-[27px] w-full items-center gap-2 rounded-[7px] px-2 text-left text-[11.5px]",
+                  "flex h-[28px] w-full items-center gap-2 rounded-[6px] px-2 text-left text-[13px]",
                   filter === null
                     ? "bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] text-ink"
                     : "text-ink3 hover:text-ink2",
@@ -253,7 +288,7 @@ export function Sidebar() {
                   onClick={() => setFilter(workspace.path)}
                   title={workspace.path}
                   className={cx(
-                    "flex h-[27px] w-full items-center gap-2 rounded-[7px] px-2 text-left text-[11.5px]",
+                    "flex h-[28px] w-full items-center gap-2 rounded-[6px] px-2 text-left text-[13px]",
                     filter === workspace.path
                       ? "bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] text-ink"
                       : "text-ink3 hover:text-ink2",
@@ -283,11 +318,11 @@ export function Sidebar() {
             ) : (
               groups.map((group) => (
                 <div key={group.label} className="mb-1.5">
-                  <div className="px-2 pb-1 pt-2 text-[10px] font-semibold text-ink3">
+                  <div className="flex h-[22px] items-center pl-2.5 text-[11.5px] font-medium tracking-[0.2px] text-ink3">
                     {group.label}
                   </div>
                   {group.threads.map((thread) => (
-                    <div key={thread.id} className="relative">
+                    <div key={thread.id} className="relative" data-thread-menu>
                       <button
                         type="button"
                         onClick={() => void openThread(thread.id)}
@@ -296,14 +331,14 @@ export function Sidebar() {
                           setMenuFor(thread.id);
                         }}
                         className={cx(
-                          "group flex h-[30px] w-full items-center gap-1.5 rounded-[7px] pl-2.5 pr-2 text-left text-[12px] transition-colors",
+                          "group flex h-[30px] w-full items-center gap-1.5 rounded-[7px] pl-2.5 pr-2 text-left text-[13.5px] transition-colors duration-150 tactile",
                           snapshot?.chat.activeThreadId === thread.id
-                            ? "bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] text-ink"
-                            : "text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
+                            ? "bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] font-medium text-ink"
+                            : "font-normal text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)] hover:text-ink",
                         )}
                       >
                         {snapshot?.chat.activeThreadId === thread.id ? (
-                          <span className="absolute inset-y-[8px] left-0 w-[2px] rounded-full bg-accent" />
+                          <span className="animate-pop-in absolute left-1 top-1/2 h-3.5 w-[2.5px] -translate-y-1/2 rounded-full bg-accent" />
                         ) : null}
                         {thread.pinnedAt ? (
                           <Icon name="pin" size={10} className="shrink-0 text-ink3" />
@@ -311,7 +346,7 @@ export function Sidebar() {
                         <span className="truncate">{thread.title}</span>
                         <span
                           className={cx(
-                            "ml-auto shrink-0 font-mono text-[9.5px] text-ink3 transition-opacity",
+                            "num ml-auto w-[34px] shrink-0 text-right text-[11px] text-ink3 transition-opacity duration-150",
                             menuFor === thread.id ? "opacity-0" : "group-hover:opacity-0",
                           )}
                         >
@@ -326,53 +361,51 @@ export function Sidebar() {
                           setMenuFor(menuFor === thread.id ? null : thread.id);
                         }}
                         className={cx(
-                          "absolute right-1.5 top-1/2 -translate-y-1/2 rounded-[5px] p-0.5 text-ink3 hover:bg-well hover:text-ink",
+                          "absolute right-1.5 top-1/2 -translate-y-1/2 rounded-[5px] p-0.5 text-ink3 transition-opacity duration-150 hover:bg-well hover:text-ink",
                           menuFor === thread.id ? "opacity-100" : "opacity-0 group-hover:opacity-100",
                         )}
                       >
                         <Icon name="more" size={13} />
                       </button>
-                      {menuFor === thread.id ? (
-                        <div
-                          ref={menuRef}
-                          className="absolute right-0 top-[29px] z-30 w-[152px] overflow-hidden rounded-[9px] border border-line bg-surface py-1 shadow-xl animate-fade-in"
-                        >
+                      <Popover
+                        open={menuFor === thread.id}
+                        className="absolute right-0 top-[30px] z-30 w-[156px] py-1"
+                      >
+                        <MenuItem
+                          icon="pin"
+                          label={thread.pinnedAt ? "取消置顶" : "置顶"}
+                          onClick={() => void pin(thread)}
+                        />
+                        <MenuItem
+                          icon="sliders"
+                          label="重命名"
+                          onClick={() => {
+                            setRenameTarget(thread);
+                            setRenameText(thread.title);
+                          }}
+                        />
+                        {thread.workspaceId ? (
                           <MenuItem
-                            icon="pin"
-                            label={thread.pinnedAt ? "取消置顶" : "置顶"}
-                            onClick={() => void pin(thread)}
-                          />
-                          <MenuItem
-                            icon="sliders"
-                            label="重命名"
-                            onClick={() => {
-                              setRenameTarget(thread);
-                              setRenameText(thread.title);
+                            icon="folder"
+                            label="移出工作目录"
+                            onClick={async () => {
+                              try {
+                                applyChat(await api.moveChat(thread.id, null));
+                                setMenuFor(null);
+                              } catch (error) {
+                                toast("error", errorMessage(error));
+                              }
                             }}
                           />
-                          {thread.workspaceId ? (
-                            <MenuItem
-                              icon="folder"
-                              label="移出工作目录"
-                              onClick={async () => {
-                                try {
-                                  applyChat(await api.moveChat(thread.id, null));
-                                  setMenuFor(null);
-                                } catch (error) {
-                                  toast("error", errorMessage(error));
-                                }
-                              }}
-                            />
-                          ) : null}
-                          <div className="my-1 h-px bg-line" />
-                          <MenuItem
-                            icon="trash"
-                            label="删除"
-                            danger
-                            onClick={() => setDeleteTarget(thread)}
-                          />
-                        </div>
-                      ) : null}
+                        ) : null}
+                        <div className="my-1 h-px bg-line" />
+                        <MenuItem
+                          icon="trash"
+                          label="删除"
+                          danger
+                          onClick={() => setDeleteTarget(thread)}
+                        />
+                      </Popover>
                     </div>
                   ))}
                 </div>
@@ -385,46 +418,28 @@ export function Sidebar() {
               type="button"
               onClick={() => setPage("settings")}
               className={cx(
-                "flex h-[32px] w-full items-center gap-2 rounded-[7px] px-2 text-left text-[12px]",
+                "group flex h-[32px] w-full items-center gap-[9px] rounded-[7px] pl-2.5 pr-2 text-left text-[14px] transition-colors duration-150 tactile",
                 page === "settings"
-                  ? "bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] text-ink"
-                  : "text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)]",
+                  ? "bg-accent-soft font-medium text-ink"
+                  : "font-normal text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_4%,transparent)] hover:text-ink",
               )}
             >
-              <Icon name="settings" size={15} />
+              <span
+                className={cx(
+                  "flex w-5 shrink-0 justify-center transition-transform duration-300 ease-[var(--ease-spring)] group-hover:rotate-45",
+                  page === "settings" ? "text-accent" : "text-ink2",
+                )}
+              >
+                <Icon name="settings" size={15} />
+              </span>
               <span>设置</span>
+              <kbd className="ml-auto rounded-[4px] border border-line bg-well/80 px-1 py-px font-mono text-[9.5px] text-ink3 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                ⌘,
+              </kbd>
             </button>
           </div>
         </div>
-      ) : (
-        <div className="mt-1 flex flex-1 flex-col items-center gap-1.5">
-          <IconButton icon="compose" label="新建对话" onClick={newChat} />
-          <div className="mt-auto flex w-full flex-col items-center gap-1 border-t border-line pb-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setCollapsed(false)}
-              className="flex h-9 w-9 items-center justify-center rounded-[9px] text-ink3 hover:bg-well hover:text-ink"
-              title="展开边栏"
-              aria-label="展开边栏"
-            >
-              <Icon name="chevronRight" size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setPage("settings")}
-              className={cx(
-                "flex h-9 w-9 items-center justify-center rounded-[9px]",
-                page === "settings"
-                  ? "bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] text-ink"
-                  : "text-ink3 hover:bg-well hover:text-ink",
-              )}
-              title="设置"
-            >
-              <Icon name="settings" size={15} />
-            </button>
-          </div>
-        </div>
-      )}
+      </div>
 
       <Modal
         open={Boolean(renameTarget)}

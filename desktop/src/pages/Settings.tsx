@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Icon } from "../components/Icon";
 import {
@@ -45,6 +45,22 @@ export function SettingsPage() {
   const refresh = useApp((state) => state.refresh);
 
   const [section, setSection] = useState<SectionId>("general");
+  const navRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [navIndicator, setNavIndicator] = useState<{
+    top: number;
+    height: number;
+    ready: boolean;
+  }>({ top: 6, height: 34, ready: false });
+
+  useLayoutEffect(() => {
+    const activeEl = navRefs.current[section];
+    if (!activeEl) return;
+    setNavIndicator((prev) => ({
+      top: activeEl.offsetTop,
+      height: activeEl.offsetHeight,
+      ready: prev.ready || prev.top !== 6 || section !== "general",
+    }));
+  }, [section]);
   const settings = snapshot?.settings;
   const [draft, setDraft] = useState<Settings | null>(settings ?? null);
   const [gatewayPort, setGatewayPort] = useState(String(settings?.gatewayPort ?? 9000));
@@ -108,26 +124,44 @@ export function SettingsPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex w-full max-w-[1180px] items-start gap-4 px-6 pb-10 pt-4">
-        <Card className="sticky top-0 w-[226px] shrink-0 bg-well/60 p-1.5">
-          {sections.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setSection(item.id)}
-              className={cx(
-                "flex h-[34px] w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[12px] transition-colors",
-                section === item.id
-                  ? "bg-surface text-ink shadow-sm"
-                  : "text-ink2 hover:text-ink",
-              )}
-            >
-              <Icon name={item.icon} size={15} />
-              {item.label}
-            </button>
-          ))}
+        <Card className="relative sticky top-0 w-[226px] shrink-0 bg-well/60 p-1.5">
+          <span
+            aria-hidden="true"
+            className={cx(
+              "pointer-events-none absolute left-1.5 right-1.5 top-0 rounded-[8px] bg-surface shadow-sm",
+              navIndicator.ready &&
+                "transition-[transform,height] duration-[250ms] ease-[var(--ease-spring)]",
+            )}
+            style={{
+              height: navIndicator.height,
+              transform: `translateY(${navIndicator.top}px)`,
+            }}
+          />
+          {sections.map((item) => {
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                ref={(el) => {
+                  navRefs.current[item.id] = el;
+                }}
+                type="button"
+                onClick={() => setSection(item.id)}
+                className={cx(
+                  "relative z-10 flex h-[34px] w-full items-center gap-2.5 rounded-[8px] px-2.5 text-left text-[12px] transition-colors duration-150 tactile",
+                  active
+                    ? "font-medium text-ink"
+                    : "text-ink2 hover:text-ink",
+                )}
+              >
+                <Icon name={item.icon} size={15} className={active ? "text-accent" : undefined} />
+                {item.label}
+              </button>
+            );
+          })}
         </Card>
 
-        <div className="min-w-0 flex-1 space-y-2.5">
+        <div key={section} className="min-w-0 flex-1 space-y-2.5 animate-page-enter">
           {section === "general" ? (
             <>
               <Card className="px-4 py-1">
@@ -179,11 +213,14 @@ export function SettingsPage() {
                             setDraft({ ...draft, accentPreset: preset.id });
                             void save({ accentPreset: preset.id }, `主题色：${preset.label}`);
                           }}
-                          className="relative flex h-[22px] w-[22px] items-center justify-center rounded-full"
+                          className={cx(
+                            "relative flex h-[22px] w-[22px] items-center justify-center rounded-full transition-transform duration-200 ease-[var(--ease-spring-snappy)] hover:scale-115 active:scale-95",
+                            selected && "ring-2 ring-accent ring-offset-2 ring-offset-surface",
+                          )}
                           style={{ background: preset.color }}
                         >
                           {selected ? (
-                            <span className="flex h-[17px] w-[17px] items-center justify-center rounded-full bg-white/90 text-[#1d1d1f] shadow-sm">
+                            <span className="animate-pop-in flex h-[17px] w-[17px] items-center justify-center rounded-full bg-white/90 text-[#1d1d1f] shadow-sm">
                               <Icon name="check" size={9} strokeWidth={3} />
                             </span>
                           ) : null}
@@ -235,7 +272,7 @@ export function SettingsPage() {
               <Card className="divide-y divide-line px-4">
                 <SettingRow
                   title="显示边栏"
-                  detail="会话导航与工作区；折叠后只保留图标"
+                  detail="会话导航与工作区；关闭后内容区占满窗口"
                   control={
                     <Switch
                       checked={settings.sidebarVisible}

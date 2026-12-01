@@ -5,6 +5,7 @@ import {
   forwardRef,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -16,6 +17,37 @@ import {
 import { api } from "../lib/api";
 import { copyText, cx } from "../lib/format";
 import { Icon, type IconName } from "./Icon";
+
+function isReducedMotion(): boolean {
+  if (typeof document === "undefined") return false;
+  return (
+    document.documentElement.classList.contains("reduce-motion") ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+export function usePresence(open: boolean, exitMs = 180) {
+  const [mounted, setMounted] = useState(open);
+  const [state, setState] = useState<"open" | "closing">(open ? "open" : "closing");
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setState("open");
+      return;
+    }
+    if (!mounted) return;
+    if (isReducedMotion()) {
+      setMounted(false);
+      return;
+    }
+    setState("closing");
+    const timer = window.setTimeout(() => setMounted(false), exitMs);
+    return () => window.clearTimeout(timer);
+  }, [open, mounted, exitMs]);
+
+  return { mounted, state };
+}
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "soft" | "danger";
 type ButtonSize = "sm" | "md" | "icon" | "iconSm";
@@ -29,9 +61,9 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const buttonVariants: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent-fill text-on-accent border border-transparent hover:brightness-[1.04] active:brightness-95 shadow-sm",
+    "bg-accent-fill text-on-accent border border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_1px_2px_rgba(0,0,0,0.1)] hover:brightness-[1.04] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_4px_14px_-4px_var(--accent-glow)] active:brightness-95",
   secondary:
-    "bg-surface text-ink border border-line hover:border-line-strong hover:bg-well",
+    "bg-surface text-ink border border-line shadow-[var(--rim-light)] hover:border-line-strong hover:bg-well",
   ghost: "bg-transparent text-ink2 border border-transparent hover:bg-well hover:text-ink",
   soft: "bg-accent-soft text-accent border border-transparent hover:brightness-[0.98]",
   danger:
@@ -39,10 +71,10 @@ const buttonVariants: Record<ButtonVariant, string> = {
 };
 
 const buttonSizes: Record<ButtonSize, string> = {
-  sm: "h-7 px-2.5 text-[12px] rounded-[7px] gap-1.5",
-  md: "h-[34px] px-3.5 text-[13px] rounded-[9px] gap-2",
-  icon: "h-[34px] w-[34px] rounded-[9px] justify-center",
-  iconSm: "h-7 w-7 rounded-[7px] justify-center",
+  sm: "h-7 px-2.5 text-[12.5px] rounded-[8px] gap-1.5",
+  md: "h-[34px] px-3.5 text-[13px] rounded-[10px] gap-2",
+  icon: "h-[34px] w-[34px] rounded-[10px] justify-center",
+  iconSm: "h-7 w-7 rounded-[8px] justify-center",
 };
 
 export function Button({
@@ -58,7 +90,7 @@ export function Button({
   return (
     <button
       className={cx(
-        "inline-flex items-center font-medium transition-[background,border-color,color,filter] duration-150 outline-none",
+        "inline-flex items-center font-medium transition-[background,border-color,color,filter,transform,box-shadow] duration-150 ease-[var(--ease-spring)] outline-none active:scale-[0.97]",
         "focus-visible:ring-2 focus-visible:ring-accent/25 disabled:opacity-45 disabled:pointer-events-none",
         buttonVariants[variant],
         buttonSizes[size],
@@ -89,13 +121,15 @@ export function IconButton({
 
 export function Card({
   className,
+  interactive = false,
   children,
   ...rest
-}: React.HTMLAttributes<HTMLDivElement>) {
+}: React.HTMLAttributes<HTMLDivElement> & { interactive?: boolean }) {
   return (
     <div
       className={cx(
-        "rounded-[16px] border border-line bg-surface shadow-[var(--shadow-card)]",
+        "rounded-[16px] border border-line bg-surface surface-card",
+        interactive && "interactive-card",
         className,
       )}
       {...rest}
@@ -119,7 +153,7 @@ export function SectionHeader({
   return (
     <div className={cx("mb-3 flex items-end justify-between gap-4", className)}>
       <div className="min-w-0">
-        <h2 className="text-[13px] font-semibold tracking-[0.01em] text-ink">{title}</h2>
+        <h2 className="text-[13.5px] font-semibold text-ink">{title}</h2>
         {detail ? (
           <p className="mt-0.5 text-[11.5px] leading-4 text-ink3">{detail}</p>
         ) : null}
@@ -189,17 +223,17 @@ export function Switch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cx(
-        "relative h-[21px] w-[36px] shrink-0 rounded-full border transition-colors duration-150 outline-none",
+        "group relative h-[21px] w-[36px] shrink-0 rounded-full border transition-[background-color,border-color,box-shadow] duration-200 ease-[var(--ease-spring)] outline-none",
         "focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-40",
         checked
-          ? "border-transparent bg-accent-fill"
+          ? "border-transparent bg-accent-fill shadow-[0_0_0_2px_var(--accent-soft)]"
           : "border-line-strong bg-[color-mix(in_oklab,var(--ink3)_18%,transparent)]",
       )}
     >
       <span
         className={cx(
-          "absolute top-[2px] h-[15px] w-[15px] rounded-full bg-white shadow-sm transition-[left] duration-150",
-          checked ? "left-[18px]" : "left-[2px]",
+          "absolute left-[2px] top-[2px] h-[15px] w-[15px] rounded-full bg-white shadow-sm transition-transform duration-[240ms] ease-[var(--ease-spring-snappy)] group-active:scale-x-110",
+          checked ? "translate-x-[15px] origin-right" : "translate-x-0 origin-left",
         )}
       />
     </button>
@@ -212,38 +246,186 @@ export function Segmented<T extends string>({
   onChange,
   className,
   size = "md",
+  variant = "surface",
 }: {
   value: T;
   options: Array<{ value: T; label: ReactNode; icon?: IconName }>;
   onChange: (value: T) => void;
   className?: string;
   size?: "sm" | "md";
+  variant?: "surface" | "accent";
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [indicator, setIndicator] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
+  useLayoutEffect(() => {
+    const update = () => {
+      const activeEl = itemRefs.current[value];
+      if (!activeEl) return;
+      setIndicator((prev) => ({
+        left: activeEl.offsetLeft,
+        width: activeEl.offsetWidth,
+        ready: prev.ready || prev.width > 0,
+      }));
+    };
+    update();
+    // Enable spring transition after the first non-zero paint so it doesn't slide from 0px on mount.
+    const raf = requestAnimationFrame(() => {
+      const activeEl = itemRefs.current[value];
+      if (activeEl) {
+        setIndicator({
+          left: activeEl.offsetLeft,
+          width: activeEl.offsetWidth,
+          ready: true,
+        });
+      }
+    });
+    const node = containerRef.current;
+    if (!node) return () => cancelAnimationFrame(raf);
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+    };
+  }, [value, options.length, size]);
+
+  return (
+    <div
+      ref={containerRef}
+      className={cx(
+        "relative inline-flex items-center gap-0.5 rounded-[9px] border border-line bg-well p-0.5",
+        className,
+      )}
+    >
+      {indicator.width > 0 ? (
+        <span
+          aria-hidden="true"
+          className={cx(
+            "pointer-events-none absolute top-0.5 bottom-0.5 left-0 rounded-[7px]",
+            indicator.ready &&
+              "transition-[transform,width,opacity] duration-[250ms] ease-[var(--ease-spring)]",
+            variant === "accent"
+              ? "bg-accent-fill shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_2px_8px_-2px_var(--accent-glow)]"
+              : "bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.08)]",
+          )}
+          style={{
+            width: indicator.width,
+            transform: `translateX(${indicator.left}px)`,
+          }}
+        />
+      ) : null}
+      {options.map((option) => {
+        const active = value === option.value;
+        return (
+          <button
+            key={option.value}
+            ref={(el) => {
+              itemRefs.current[option.value] = el;
+            }}
+            type="button"
+            onClick={() => onChange(option.value)}
+            className={cx(
+              "relative z-10 inline-flex items-center gap-1.5 rounded-[7px] font-medium transition-colors duration-150 tactile",
+              size === "sm" ? "h-[24px] px-2 text-[11.5px]" : "h-[28px] px-2.5 text-[12px]",
+              active
+                ? variant === "accent"
+                  ? "text-on-accent"
+                  : "text-ink"
+                : "text-ink3 hover:text-ink2",
+            )}
+          >
+            {option.icon ? <Icon name={option.icon} size={12} /> : null}
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Collapsible({
+  open,
+  children,
+  className,
+}: {
+  open: boolean;
+  children: ReactNode;
+  className?: string;
 }) {
   return (
     <div
       className={cx(
-        "inline-flex items-center gap-0.5 rounded-[9px] border border-line bg-well p-0.5",
+        "grid transition-[grid-template-rows,opacity] duration-[240ms] ease-[var(--ease-spring)]",
+        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+        className,
+      )}
+      aria-hidden={!open || undefined}
+      inert={!open}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}
+
+export const Popover = forwardRef<
+  HTMLDivElement,
+  {
+    open: boolean;
+    direction?: "down" | "up";
+    className?: string;
+    children: ReactNode;
+  }
+>(function Popover({ open, direction = "down", className, children }, ref) {
+  const { mounted, state } = usePresence(open, 140);
+  if (!mounted) return null;
+  const enterAnim = direction === "up" ? "animate-popover-up-in" : "animate-popover-in";
+  return (
+    <div
+      ref={ref}
+      className={cx(
+        "glass-panel overflow-hidden rounded-[11px]",
+        state === "closing" ? "animate-popover-out pointer-events-none" : enterAnim,
         className,
       )}
     >
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          onClick={() => onChange(option.value)}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-[7px] font-medium transition-colors",
-            size === "sm" ? "h-[24px] px-2 text-[11.5px]" : "h-[28px] px-2.5 text-[12px]",
-            value === option.value
-              ? "bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
-              : "text-ink3 hover:text-ink2",
-          )}
-        >
-          {option.icon ? <Icon name={option.icon} size={12} /> : null}
-          {option.label}
-        </button>
-      ))}
+      {children}
     </div>
+  );
+});
+
+export function PulseDot({
+  color = "var(--good)",
+  size = 6,
+  active = true,
+  className,
+}: {
+  color?: string;
+  size?: number;
+  active?: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cx("relative inline-flex shrink-0 items-center justify-center", className)}
+      style={{ width: size, height: size }}
+    >
+      {active ? (
+        <span
+          className="animate-pulse-ring absolute inset-0 rounded-full"
+          style={{ backgroundColor: color }}
+        />
+      ) : null}
+      <span
+        className="relative rounded-full"
+        style={{ width: size, height: size, backgroundColor: color }}
+      />
+    </span>
   );
 }
 
@@ -255,7 +437,7 @@ export const Input = forwardRef<
     <input
       ref={ref}
       className={cx(
-        "h-[34px] w-full rounded-[9px] border border-line bg-canvas px-3 text-[13px] text-ink",
+        "h-[34px] w-full rounded-[9px] border border-line bg-canvas px-3 text-[13px] text-ink transition-[border-color,box-shadow,background-color] duration-150",
         "placeholder:text-ink3 focus:border-accent-line focus:outline-none focus:ring-2 focus:ring-accent/15",
         className,
       )}
@@ -273,7 +455,7 @@ export function Textarea({
   return (
     <textarea
       className={cx(
-        "w-full resize-none rounded-[10px] border border-line bg-canvas px-3 py-2.5 text-[13px] leading-5 text-ink",
+        "w-full resize-none rounded-[10px] border border-line bg-canvas px-3 py-2.5 text-[13px] leading-5 text-ink transition-[border-color,box-shadow,background-color] duration-150",
         "placeholder:text-ink3 focus:border-accent-line focus:outline-none focus:ring-2 focus:ring-accent/15",
         className,
       )}
@@ -349,15 +531,23 @@ export function Modal({
   footer?: ReactNode;
 }) {
   useEscape(open, onClose);
-  if (!open) return null;
+  const { mounted, state } = usePresence(open, 190);
+  if (!mounted) return null;
+  const closing = state === "closing";
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
       <div
-        className="absolute inset-0 bg-black/25 backdrop-blur-[2px] animate-fade-in dark:bg-black/45"
-        onClick={onClose}
+        className={cx(
+          "absolute inset-0 bg-black/28 backdrop-blur-[6px] dark:bg-black/52",
+          closing ? "animate-backdrop-out" : "animate-backdrop-in",
+        )}
+        onClick={closing ? undefined : onClose}
       />
       <div
-        className="relative flex max-h-[82vh] w-full flex-col overflow-hidden rounded-[18px] border border-line bg-surface shadow-2xl animate-fade-up"
+        className={cx(
+          "relative flex max-h-[82vh] w-full flex-col overflow-hidden rounded-[18px] border border-line bg-surface shadow-[var(--rim-light),var(--shadow-float)]",
+          closing ? "animate-modal-out pointer-events-none" : "animate-modal-in",
+        )}
         style={{ maxWidth: width }}
         role="dialog"
         aria-modal="true"
@@ -395,15 +585,23 @@ export function Drawer({
   footer?: ReactNode;
 }) {
   useEscape(open, onClose);
-  if (!open) return null;
+  const { mounted, state } = usePresence(open, 210);
+  if (!mounted) return null;
+  const closing = state === "closing";
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
-        className="absolute inset-0 bg-black/20 backdrop-blur-[1px] animate-fade-in dark:bg-black/40"
-        onClick={onClose}
+        className={cx(
+          "absolute inset-0 bg-black/22 backdrop-blur-[4px] dark:bg-black/45",
+          closing ? "animate-backdrop-out" : "animate-backdrop-in",
+        )}
+        onClick={closing ? undefined : onClose}
       />
       <div
-        className="relative flex h-full flex-col border-l border-line bg-surface shadow-2xl animate-fade-in"
+        className={cx(
+          "relative flex h-full flex-col border-l border-line bg-surface shadow-[var(--rim-light),var(--shadow-float)]",
+          closing ? "animate-drawer-out pointer-events-none" : "animate-drawer-in",
+        )}
         style={{ width }}
         role="dialog"
         aria-modal="true"
@@ -459,7 +657,6 @@ export function CopyButton({
     <Button
       variant="ghost"
       size={size}
-      icon={copied ? "check" : "copy"}
       title={label}
       aria-label={label}
       className={classNamesCopied(copied, className)}
@@ -470,6 +667,13 @@ export function CopyButton({
         }
       }}
     >
+      {copied ? (
+        <span key="check" className="inline-flex animate-pop-in">
+          <Icon name="check" size={size === "sm" || size === "iconSm" ? 13 : 15} />
+        </span>
+      ) : (
+        <Icon name="copy" size={size === "sm" || size === "iconSm" ? 13 : 15} />
+      )}
       {size === "sm" || size === "md" ? (copied ? "已复制" : label) : null}
     </Button>
   );
@@ -483,30 +687,30 @@ export function Metric({
   label,
   value,
   unit,
-  detail,
-  accent,
+  className,
 }: {
   label: ReactNode;
   value: ReactNode;
   unit?: ReactNode;
-  detail?: ReactNode;
-  accent?: string;
+  className?: string;
 }) {
+  const dim = value === "—" || value === null || value === undefined;
   return (
-    <div className="min-w-0 px-4 py-3.5">
-      <div className="flex items-center gap-1.5 text-[10.5px] font-medium tracking-[0.06em] text-ink3 uppercase">
-        {label}
-      </div>
-      <div className="mt-1.5 flex items-baseline gap-1">
+    <div className={cx("flex h-full min-w-0 flex-col items-start", className)}>
+      <div className="w-full truncate text-[12px] font-medium text-ink3">{label}</div>
+      <div className="mt-auto flex max-w-full items-baseline gap-1">
         <span
-          className="font-mono text-[23px] leading-none font-medium tracking-[-0.03em] text-ink"
-          style={accent ? { color: accent } : undefined}
+          className={cx(
+            "num truncate text-[28px] leading-none font-bold tracking-[-0.5px]",
+            dim ? "text-ink3/60" : "text-ink",
+          )}
         >
           {value}
         </span>
-        {unit ? <span className="text-[11px] text-ink3">{unit}</span> : null}
+        {unit ? (
+          <span className="shrink-0 text-[11.5px] font-medium text-ink3">{unit}</span>
+        ) : null}
       </div>
-      {detail ? <div className="mt-1.5 text-[11px] text-ink3">{detail}</div> : null}
     </div>
   );
 }
@@ -578,35 +782,35 @@ export function EngineMark({
   );
 }
 
-export function ModelMark({ size = 30 }: { size?: number }) {
-  return (
-    <span
-      className="inline-flex shrink-0 items-center justify-center rounded-[8px] bg-[color-mix(in_oklab,#3B82F6_12%,var(--surface))] text-[#3B82F6]"
-      style={{ width: size, height: size }}
-    >
-      <Icon name="models" size={size * 0.52} />
-    </span>
-  );
-}
-
 export function Progress({
   value,
   tone = "accent",
+  animated,
   className,
 }: {
   value: number;
   tone?: "accent" | "good";
+  animated?: boolean;
   className?: string;
 }) {
+  const pct = Math.min(100, Math.max(0, value * 100));
+  const sheen = animated ?? (value > 0 && value < 1);
   return (
     <div className={cx("h-1.5 w-full overflow-hidden rounded-full bg-well", className)}>
       <div
         className={cx(
-          "h-full rounded-full transition-[width] duration-200",
+          "relative h-full overflow-hidden rounded-full transition-[width] duration-300 ease-[var(--ease-spring)]",
           tone === "good" ? "bg-good" : "bg-accent-fill",
         )}
-        style={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }}
-      />
+        style={{ width: `${pct}%` }}
+      >
+        {sheen ? (
+          <span
+            aria-hidden="true"
+            className="animate-progress-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/35 to-transparent"
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -717,13 +921,17 @@ export function Checkbox({
     <label htmlFor={id} className="flex cursor-pointer items-center gap-2 text-[12px] text-ink2">
       <span
         className={cx(
-          "flex h-[16px] w-[16px] items-center justify-center rounded-[4px] border transition-colors",
+          "flex h-[16px] w-[16px] items-center justify-center rounded-[4px] border transition-[background-color,border-color,transform] duration-150 tactile",
           checked
             ? "border-transparent bg-accent-fill text-on-accent"
             : "border-line-strong bg-canvas text-transparent",
         )}
       >
-        {checked ? <Icon name="check" size={11} strokeWidth={2.4} /> : null}
+        {checked ? (
+          <span key="check" className="inline-flex animate-pop-in">
+            <Icon name="check" size={11} strokeWidth={2.4} />
+          </span>
+        ) : null}
       </span>
       <input
         id={id}

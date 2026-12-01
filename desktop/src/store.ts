@@ -37,6 +37,7 @@ export interface Toast {
   id: string;
   kind: "info" | "success" | "warning" | "error";
   message: string;
+  leaving?: boolean;
 }
 
 interface Payloads {
@@ -105,6 +106,7 @@ interface AppStore {
   composerDraft: string;
   logsPaused: boolean;
   modelSquareOpen: boolean;
+  commandPaletteOpen: boolean;
   init: () => Promise<void>;
   refresh: () => Promise<void>;
   setPage: (page: PageId) => void;
@@ -122,6 +124,7 @@ interface AppStore {
   setComposerDraft: (draft: string) => void;
   setLogsPaused: (paused: boolean) => void;
   setModelSquareOpen: (open: boolean) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
   applyChat: (chat: ChatSnapshot) => void;
   selectPageForThread: (threadId: string) => Promise<void>;
 }
@@ -137,6 +140,12 @@ function replaceMessage(
   const next = conversation.slice();
   next[index] = message;
   return next;
+}
+
+/// 空会话只是「新建对话」的草稿：后端保留它以便继续发送，但侧栏、会话数与
+/// 用量统计都不该把它当成一段历史。首条消息落盘后它才出现在列表里。
+export function threadHasContent(thread: ChatThread): boolean {
+  return thread.messages.length > 0;
 }
 
 function appendMessage(
@@ -192,6 +201,7 @@ export const useApp = create<AppStore>((set, get) => ({
   composerDraft: "",
   logsPaused: false,
   modelSquareOpen: false,
+  commandPaletteOpen: false,
 
   init: async () => {
     if (initialized) return;
@@ -833,8 +843,27 @@ export const useApp = create<AppStore>((set, get) => ({
     window.setTimeout(() => get().dismissToast(id), 4200);
   },
 
-  dismissToast: (id) =>
-    set({ toasts: get().toasts.filter((toast) => toast.id !== id) }),
+  dismissToast: (id) => {
+    const current = get().toasts;
+    const target = current.find((toast) => toast.id === id);
+    if (!target) return;
+    const reduced =
+      typeof document !== "undefined" &&
+      (document.documentElement.classList.contains("reduce-motion") ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (target.leaving || reduced) {
+      set({ toasts: current.filter((toast) => toast.id !== id) });
+      return;
+    }
+    set({
+      toasts: current.map((toast) =>
+        toast.id === id ? { ...toast, leaving: true } : toast,
+      ),
+    });
+    window.setTimeout(() => {
+      set({ toasts: get().toasts.filter((toast) => toast.id !== id) });
+    }, 180);
+  },
 
   resolveApproval: async (approved) => {
     const pending = get().pendingApproval;
@@ -852,6 +881,8 @@ export const useApp = create<AppStore>((set, get) => ({
   setLogsPaused: (paused) => set({ logsPaused: paused }),
 
   setModelSquareOpen: (open) => set({ modelSquareOpen: open }),
+
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
   applyChat: (chat) => {
     const { snapshot } = get();

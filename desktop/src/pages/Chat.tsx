@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type RefObject,
 } from "react";
@@ -18,11 +19,14 @@ import { MarkdownView } from "../components/Markdown";
 import { ModelPicker } from "../components/ModelPicker";
 import {
   Button,
+  Collapsible,
   EngineMark,
   Input,
   LocalImage,
   Modal,
   Pill,
+  Popover,
+  PulseDot,
   Segmented,
   Spinner,
   Tag,
@@ -30,6 +34,7 @@ import {
   cx,
   engineColor,
   useClickOutside,
+  usePresence,
 } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { copyText, duration, greeting, shortModel, stateLabel } from "../lib/format";
@@ -82,12 +87,6 @@ export function ChatPage() {
     return found?.turnId ?? null;
   });
   const streaming = Boolean(activeTurnId);
-  const activeStartedAt = useApp((state) => {
-    const found = Object.values(state.streaming).find(
-      (stream) => stream.threadId === state.snapshot?.chat.activeThreadId,
-    );
-    return found?.startedAt ?? 0;
-  });
   const livePhase = phase && phase.threadId === activeThreadId ? phase.phase : null;
 
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -99,7 +98,6 @@ export function ChatPage() {
   } | null>(null);
   const [images, setImages] = useState<string[]>([]);
   const [jumpVisible, setJumpVisible] = useState(false);
-  const [now, setNow] = useState(Date.now());
   const selectedRow = engine?.models.find((row) => row.id === model);
   const imageCapable = Boolean(
     engine?.capabilities.includes("image") &&
@@ -113,12 +111,6 @@ export function ChatPage() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    if (!streaming) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 500);
-    return () => window.clearInterval(timer);
-  }, [streaming]);
 
   useEffect(() => {
     if (!imageCapable) {
@@ -255,7 +247,6 @@ export function ChatPage() {
   const suggestion = suggestions[suggestionIndex % suggestions.length];
 
   if (!snapshot) return null;
-  const elapsed = streaming && activeStartedAt ? (now - activeStartedAt) / 1000 : 0;
   const workspaceName = activeThread?.workspaceId?.split("/").filter(Boolean).pop();
 
   return (
@@ -292,6 +283,7 @@ export function ChatPage() {
                   message={message}
                   turnId={message.id}
                   engine={engine}
+                  stage={message.id === activeTurnId ? (livePhase ?? inferPhase(runtime)) : null}
                   scrollRef={scrollRef}
                   stickRef={stickRef}
                 />
@@ -303,63 +295,44 @@ export function ChatPage() {
       </div>
 
       <div className="relative shrink-0 px-4 pb-4 pt-1">
-        {jumpVisible ? (
-          <button
-            type="button"
-            onClick={() => {
-              stickRef.current = true;
-              scrollToBottom(scrollRef);
-              setJumpVisible(false);
-            }}
-            className="absolute -top-9 left-1/2 z-20 flex h-[30px] w-[30px] -translate-x-1/2 items-center justify-center rounded-full border border-line bg-surface text-ink2 shadow-md hover:text-ink"
-            aria-label="回到最新"
-          >
-            <Icon name="arrowDown" size={14} />
-          </button>
-        ) : null}
+        <JumpToBottom
+          visible={jumpVisible}
+          onClick={() => {
+            stickRef.current = true;
+            scrollToBottom(scrollRef);
+            setJumpVisible(false);
+          }}
+        />
 
         <div className="mx-auto w-full max-w-[700px]">
-          {(streaming ||
-            imageMode ||
+          {!streaming &&
+          (imageMode ||
             videoMode ||
             (runtime &&
               runtime.state !== "ready" &&
               runtime.state !== "stopped" &&
               runtime.state !== "failed")) ? (
-          <div className="mb-1 flex h-[18px] items-center gap-1.5 px-1 text-[10px] text-ink3">
-            {streaming ? (
-              <>
-                <Spinner size={10} />
-                <span>
-                  {livePhase ??
-                    (useApp.getState().streaming[activeTurnId ?? ""]?.kind === "video"
-                      ? "正在生成视频"
-                      : useApp.getState().streaming[activeTurnId ?? ""]?.kind === "image"
-                        ? "正在生成图片"
-                        : inferPhase(runtime) ?? "生成中")}
-                </span>
-                <span className="font-mono">· {duration(elapsed)}</span>
-              </>
-            ) : videoMode ? (
-              <>
-                <Icon name="film" size={11} className="text-accent" />
-                <span>视频模型 · 768×512 · 49 帧 · 20 步 · 发送后生成一段视频</span>
-              </>
-            ) : imageMode ? (
-              <>
-                <Icon name="image" size={11} className="text-accent" />
-                <span>图像模型 · 1024×1024 · 发送后生成一张图</span>
-              </>
-            ) : (
-              <>
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: engineColor(engine?.id ?? "", engine?.accent) }} />
-                <span>
-                  {engine?.name} {stateLabel(runtime?.state ?? "starting")}
-                  {runtime?.phase ? ` · ${runtime.phase}` : ""}；发送时会自动准备
-                </span>
-              </>
-            )}
-          </div>
+            <div className="mb-1 flex h-[18px] items-center gap-1.5 px-1 text-[10px] text-ink3">
+              {videoMode ? (
+                <>
+                  <Icon name="film" size={11} className="text-accent" />
+                  <span>视频模型 · 768×512 · 49 帧 · 20 步 · 发送后生成一段视频</span>
+                </>
+              ) : imageMode ? (
+                <>
+                  <Icon name="image" size={11} className="text-accent" />
+                  <span>图像模型 · 1024×1024 · 发送后生成一张图</span>
+                </>
+              ) : (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: engineColor(engine?.id ?? "", engine?.accent) }} />
+                  <span>
+                    {engine?.name} {stateLabel(runtime?.state ?? "starting")}
+                    {runtime?.phase ? ` · ${runtime.phase}` : ""}；发送时会自动准备
+                  </span>
+                </>
+              )}
+            </div>
           ) : null}
 
           <Composer
@@ -469,6 +442,35 @@ function scrollToBottom(ref: RefObject<HTMLDivElement | null>) {
   });
 }
 
+function JumpToBottom({
+  visible,
+  onClick,
+}: {
+  visible: boolean;
+  onClick: () => void;
+}) {
+  const { mounted, state } = usePresence(visible, 150);
+  if (!mounted) return null;
+  const closing = state === "closing";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cx(
+        "glass-panel group absolute -top-10 left-1/2 z-20 flex h-[32px] w-[32px] -translate-x-1/2 items-center justify-center rounded-full text-ink2 transition-colors hover:text-ink tactile",
+        closing ? "animate-popover-out pointer-events-none" : "animate-pop-in",
+      )}
+      aria-label="回到最新"
+    >
+      <Icon
+        name="arrowDown"
+        size={14}
+        className="transition-transform duration-150 group-hover:translate-y-0.5"
+      />
+    </button>
+  );
+}
+
 function Welcome({
   engine,
   suggestion,
@@ -486,16 +488,25 @@ function Welcome({
 }) {
   return (
     <div className="flex min-h-[calc(100vh-220px)] flex-col items-center justify-center px-6 pb-10 pt-8">
-      <div className="relative mb-4 flex h-11 w-11 items-center justify-center">
-        <span className="absolute inset-[-10px] rounded-full bg-accent-soft blur-md breathing-dot" />
-        <span className="relative flex h-11 w-11 items-center justify-center rounded-[13px] bg-accent-fill text-on-accent shadow-lg">
+      <div
+        className="stagger-item relative mb-4 flex h-11 w-11 items-center justify-center"
+        style={{ "--stagger": 0 } as CSSProperties}
+      >
+        <span className="breathing-dot absolute inset-[-12px] rounded-full bg-accent-soft blur-md" />
+        <span className="animate-float-slow relative flex h-11 w-11 items-center justify-center rounded-[13px] bg-accent-fill text-on-accent shadow-[0_8px_24px_-4px_var(--accent-glow)]">
           <Icon name="bolt" size={21} />
         </span>
       </div>
-      <h2 className="text-center text-[21px] font-semibold tracking-[-0.02em] text-ink">
+      <h2
+        className="stagger-item text-center text-[21px] font-semibold tracking-[-0.02em] text-ink"
+        style={{ "--stagger": 1 } as CSSProperties}
+      >
         {greeting()}，今天想让本机模型做什么？
       </h2>
-      <p className="mt-1.5 text-center text-[11.5px] text-ink3">
+      <p
+        className="stagger-item mt-1.5 text-center text-[11.5px] text-ink3"
+        style={{ "--stagger": 2 } as CSSProperties}
+      >
         {engine
           ? `${engine.name} · ${shortModel(engine.runtime.model ?? engine.lastModel)} 常驻在你的 Mac 上`
           : "先装一个引擎运行时，再下载一个模型"}
@@ -505,19 +516,26 @@ function Welcome({
         type="button"
         key={suggestion.title}
         onClick={() => onSuggestion(suggestion.title)}
-        className="mt-7 flex w-full max-w-[520px] items-center gap-3 rounded-[13px] border border-line bg-surface px-4 py-3 text-left shadow-[var(--shadow-card)] transition-colors hover:border-line-strong animate-fade-up"
+        className="interactive-card group mt-7 flex w-full max-w-[520px] items-center gap-3 rounded-[14px] border border-line bg-surface px-4 py-3 text-left surface-card animate-fade-up tactile"
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent transition-transform duration-200 group-hover:scale-105">
           <Icon name="spark" size={15} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[13px] font-medium text-ink">{suggestion.title}</span>
           <span className="mt-0.5 block truncate text-[11px] text-ink3">{suggestion.detail}</span>
         </span>
-        <Icon name="arrowUp" size={14} className="shrink-0 rotate-45 text-ink3" />
+        <Icon
+          name="arrowUp"
+          size={14}
+          className="shrink-0 rotate-45 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-accent"
+        />
       </button>
 
-      <div className="mt-6 flex max-w-[620px] flex-wrap items-center justify-center gap-1.5">
+      <div
+        className="stagger-item mt-6 flex max-w-[620px] flex-wrap items-center justify-center gap-1.5"
+        style={{ "--stagger": 3 } as CSSProperties}
+      >
         <span className="mr-1 text-[10px] text-ink3">试试</span>
         <SuggestionChip icon="chat" label="写一段代码" onClick={() => onSuggestion("写一个 macOS 风格的计时器，单文件 HTML。")} />
         {capabilities.includes("reasoning") ? (
@@ -534,7 +552,10 @@ function Welcome({
       </div>
 
       {engine && engine.runtime.state !== "ready" ? (
-        <div className="mt-5 flex items-center gap-2 rounded-full border border-line bg-well/60 px-3 py-1.5 text-[10.5px] text-ink3">
+        <div
+          className="stagger-item mt-5 flex items-center gap-2 rounded-full border border-line bg-well/60 px-3 py-1.5 text-[10.5px] text-ink3"
+          style={{ "--stagger": 4 } as CSSProperties}
+        >
           <Icon name="info" size={12} />
           {engine.name} 当前{stateLabel(engine.runtime.state)}，第一条消息会自动启动并加载模型。
         </div>
@@ -556,7 +577,7 @@ function SuggestionChip({
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[10.5px] text-ink2 hover:border-line-strong hover:text-ink"
+      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[10.5px] text-ink2 transition-[border-color,color,background-color,transform,box-shadow] duration-150 ease-[var(--ease-spring)] hover:-translate-y-px hover:border-accent-line hover:text-ink hover:shadow-sm tactile"
     >
       <Icon name={icon} size={11} />
       {label}
@@ -566,26 +587,26 @@ function SuggestionChip({
 
 const UserMessage = memo(function UserMessage({ message }: { message: ChatMessage }) {
   return (
-    <div className="group flex flex-col items-end py-3">
+    <div className="group flex flex-col items-end py-3 animate-fade-up">
       {message.userImagePaths.length ? (
         <div className="mb-2 flex max-w-[80%] flex-wrap justify-end gap-1.5">
           {message.userImagePaths.map((path) => (
             <LocalImage
               key={path}
               path={path}
-              className="h-[96px] w-[96px] rounded-[12px] border border-line object-cover"
+              className="h-[96px] w-[96px] rounded-[12px] border border-line object-cover shadow-sm"
             />
           ))}
         </div>
       ) : null}
       {message.content ? (
-        <div className="max-w-[86%] rounded-[14px] rounded-tr-[5px] border border-line bg-surface px-4 py-[10px]">
+        <div className="max-w-[86%] rounded-[15px] rounded-tr-[5px] border border-line bg-surface px-4 py-[10px] surface-card">
           <div className="selectable whitespace-pre-wrap text-[15px] leading-[1.6] text-ink">
             {message.content}
           </div>
         </div>
       ) : null}
-      <div className="mt-1 flex h-5 items-center gap-1 pr-1 opacity-0 transition-opacity group-hover:opacity-100">
+      <div className="mt-1 flex h-5 items-center gap-1 pr-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
         <span className="mr-1 font-mono text-[9.5px] text-ink3">
           {message.createdAt
             ? new Date(message.createdAt * 1000).toLocaleTimeString([], {
@@ -604,28 +625,25 @@ const AssistantMessage = memo(function AssistantMessage({
   message,
   turnId,
   engine,
+  stage,
   scrollRef,
   stickRef,
 }: {
   message: ChatMessage;
   turnId: string;
   engine: EngineView | null;
+  /** 启动 / 准备阶段（与原生 chatStartupStage 对齐）；有工作步骤后不再显示。 */
+  stage: string | null;
   scrollRef: RefObject<HTMLDivElement | null>;
   stickRef: RefObject<boolean>;
 }) {
   const stream = useApp((state) => state.streaming[turnId]);
-  const accent = engineColor(engine?.id ?? "", engine?.accent);
   const content = stream?.content ?? message.content;
   const reasoning = stream?.reasoning || message.reasoning || "";
   const streaming = Boolean(stream);
+  /// 正文还没开始：思考仍是活尾巴；正文开始后这段思考就定型了。
+  const liveReasoning = streaming && !content;
   const [reasoningOpen, setReasoningOpen] = useState(false);
-  const [now, setNow] = useState(Date.now());
-
-  useEffect(() => {
-    if (!streaming) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 500);
-    return () => window.clearInterval(timer);
-  }, [streaming]);
 
   useEffect(() => {
     if (!streaming) return;
@@ -638,7 +656,11 @@ const AssistantMessage = memo(function AssistantMessage({
   const tps =
     message.tokensPerSecond ??
     (streaming && stream ? estimateLiveRate(stream) : null);
-  const elapsed = streaming && stream ? (now - stream.startedAt) / 1000 : message.seconds;
+  /// 首字时长就是思考时长（两者共用同一段时间）。流式期间 message
+  /// 还没写回，先用首个分片的时间戳补上，收起后的行才有读数。
+  const thinkingSeconds =
+    message.thinkingSeconds ??
+    (stream?.firstTokenAt ? (stream.firstTokenAt - stream.startedAt) / 1000 : null);
   const details = [
     shortModel(message.model ?? engine?.runtime.model ?? null),
     tps ? `${tps.toFixed(1)} tok/s` : null,
@@ -647,14 +669,18 @@ const AssistantMessage = memo(function AssistantMessage({
   ]
     .filter(Boolean)
     .join(" · ");
+  /// 与原生一致：只有在还没有任何工作步骤时，才把启动阶段单独排一行；
+  /// 计时统一交给底部唯一的工作中一行。
+  const showStage =
+    Boolean(stage) && !content && !reasoning && !(stream?.tools.length ?? 0);
 
   return (
-    <div className="group py-4">
+    <div className="group py-4 animate-fade-up">
       {reasoning ? (
         <ReasoningRow
           text={reasoning}
-          streaming={streaming}
-          duration={message.thinkingSeconds}
+          live={liveReasoning}
+          duration={thinkingSeconds}
           open={reasoningOpen}
           onToggle={() => setReasoningOpen((value) => !value)}
         />
@@ -672,24 +698,11 @@ const AssistantMessage = memo(function AssistantMessage({
         streaming ? (
           <div className="selectable whitespace-pre-wrap text-[14.5px] leading-[1.72] text-ink">
             {content}
-            <span className="ml-0.5 inline-block h-[13px] w-[2px] translate-y-[2px] animate-pulse bg-accent" />
+            <span className="caret-glow ml-1 inline-block h-[15px] w-[2.5px] translate-y-[2.5px] rounded-full bg-accent" />
           </div>
         ) : (
           <MarkdownView text={content} />
         )
-      ) : streaming ? (
-        <div className="flex h-[22px] items-center gap-2 text-[11.5px] text-ink3">
-          <span
-            className="working-orbit flex h-3.5 w-3.5 items-center justify-center rounded-full border border-t-transparent"
-            style={{ borderColor: `${accent}66`, borderTopColor: accent }}
-          />
-          {stream?.kind === "video"
-            ? "正在生成视频"
-            : stream?.kind === "image"
-              ? "正在生成图片"
-              : "正在思考"}
-          <span className="font-mono text-[10.5px]">{duration(elapsed)}</span>
-        </div>
       ) : null}
 
       {message.error ? (
@@ -698,59 +711,92 @@ const AssistantMessage = memo(function AssistantMessage({
         </div>
       ) : null}
 
-      <div className="mt-2 flex h-[24px] items-center gap-1.5 text-[11px] text-ink3">
-        {content || message.error ? <CopyButtonIcon text={content} label="复制回答" /> : null}
-        {message.finishReason === "length" ? (
-          <Pill tone="warn" className="h-[17px] px-1.5 text-[8.5px]">
-            达到输出上限
-          </Pill>
-        ) : null}
-        {message.interrupted ? (
-          <span className="text-[9.5px] text-warn">已停止</span>
-        ) : null}
-        {streaming ? (
-          <span className="flex items-center gap-1">
-            <Spinner size={10} />
-            生成中 · {duration(elapsed)}
-          </span>
-        ) : (
+      {stream ? (
+        <div className="mt-2 space-y-1">
+          {showStage ? (
+            <div className="truncate text-[11.5px] leading-5 text-ink3">{stage}</div>
+          ) : null}
+          <WorkingRow startedAt={stream.startedAt} />
+        </div>
+      ) : (
+        <div className="mt-2 flex h-[24px] items-center gap-1.5 text-[11px] text-ink3">
+          {content || message.error ? <CopyButtonIcon text={content} label="复制回答" /> : null}
+          {message.finishReason === "length" ? (
+            <Pill tone="warn" className="h-[17px] px-1.5 text-[8.5px]">
+              达到输出上限
+            </Pill>
+          ) : null}
+          {message.interrupted ? (
+            <span className="text-[9.5px] text-warn">已停止</span>
+          ) : null}
           <span className="truncate">{details}</span>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 });
 
+/// 运行中的唯一状态行：Orbit 图标 + 扫光「工作中」+ 连续计时。
+/// 快速回答不闪一下，所以 350ms 后才出现（与原生一致）。
+function WorkingRow({ startedAt }: { startedAt: number }) {
+  const [visible, setVisible] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), 350);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [visible]);
+
+  if (!visible) return null;
+  return (
+    <div className="flex h-[22px] items-center gap-2 text-ink3">
+      <Spinner size={14} />
+      <span className="shimmer-label text-[12.5px] font-medium">工作中</span>
+      <span className="font-mono text-[10.5px]">
+        {duration(Math.max(0, (now - startedAt) / 1000))}
+      </span>
+    </div>
+  );
+}
+
 function ReasoningRow({
   text,
-  streaming,
+  live,
   duration: seconds,
   open,
   onToggle,
 }: {
   text: string;
-  streaming: boolean;
+  live: boolean;
   duration: number | null;
   open: boolean;
   onToggle: () => void;
 }) {
   const tail = useMemo(() => {
-    if (open || !streaming) return "";
+    if (open || !live) return "";
     const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
     return lines[lines.length - 1]?.trim().slice(0, 160) ?? "";
-  }, [text, open, streaming]);
+  }, [text, open, live]);
   return (
     <div className="mb-1">
       <button
         type="button"
         onClick={onToggle}
-        className="flex h-[22px] w-full items-center gap-1.5 text-left"
+        className="flex h-[22px] w-full items-center gap-1.5 text-left transition-colors hover:text-ink"
       >
         <Icon name="spark" size={11} className="shrink-0 text-ink3" />
-        <span className="shrink-0 text-[12.5px] font-medium text-ink2">
-          {streaming && !open ? "正在思考" : "思考"}
-        </span>
-        {seconds ? (
+        {live && !open ? (
+          <span className="shimmer-label shrink-0 text-[12.5px] font-medium">正在思考</span>
+        ) : (
+          <span className="shrink-0 text-[12.5px] font-medium text-ink2">思考</span>
+        )}
+        {!live && seconds ? (
           <span className="shrink-0 font-mono text-[10.5px] text-ink3">{seconds.toFixed(1)}s</span>
         ) : null}
         {tail ? (
@@ -762,18 +808,18 @@ function ReasoningRow({
           name="chevronRight"
           size={9}
           className={cx(
-            "shrink-0 text-ink3 transition-transform",
+            "shrink-0 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
             open && "rotate-90",
           )}
         />
       </button>
-      {open ? (
-        <div className="mt-1.5 max-h-[240px] overflow-y-auto border-l-2 border-line pl-3">
+      <Collapsible open={open}>
+        <div className="mt-1.5 max-h-[240px] overflow-y-auto border-l-2 border-accent-line/60 pl-3">
           <div className="selectable whitespace-pre-wrap text-[12.5px] leading-[1.7] text-ink3">
-            {streaming && text.length > 2400 ? `…${text.slice(-2400)}` : text}
+            {live && text.length > 2400 ? `…${text.slice(-2400)}` : text}
           </div>
         </div>
-      ) : null}
+      </Collapsible>
     </div>
   );
 }
@@ -865,27 +911,39 @@ function MessageMedia({ message }: { message: ChatMessage }) {
 function StreamingToolList({ tools }: { tools: StreamState["tools"] }) {
   const [open, setOpen] = useState(true);
   return (
-    <div className="mb-2 rounded-[10px] border border-line bg-well/40">
+    <div className="mb-2 overflow-hidden rounded-[10px] border border-line bg-well/40">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex h-[28px] w-full items-center gap-2 px-2.5 text-left"
+        className="flex h-[28px] w-full items-center gap-2 px-2.5 text-left transition-colors hover:bg-well/60"
       >
         <Icon name="tool" size={11} className="text-ink3" />
         <span className="text-[10.5px] font-medium text-ink2">
           工具调用 {tools.length} 项
         </span>
-        <span className="ml-auto text-[9.5px] text-ink3">{open ? "收起" : "展开"}</span>
+        <span className="ml-auto flex items-center gap-1 text-[9.5px] text-ink3">
+          {open ? "收起" : "展开"}
+          <Icon
+            name="chevronRight"
+            size={9}
+            className={cx(
+              "transition-transform duration-200 ease-[var(--ease-spring)]",
+              open && "rotate-90",
+            )}
+          />
+        </span>
       </button>
-      {open ? (
+      <Collapsible open={open}>
         <div className="space-y-1 border-t border-line p-2">
           {tools.map((tool) => (
-            <div key={tool.callId} className="rounded-[8px] bg-surface px-2.5 py-1.5">
+            <div key={tool.callId} className="rounded-[8px] bg-surface px-2.5 py-1.5 animate-fade-in">
               <div className="flex items-center gap-1.5">
                 {tool.status === "running" ? (
                   <Spinner size={10} />
                 ) : (
-                  <Icon name="check" size={10} className="text-good" />
+                  <span className="inline-flex animate-pop-in">
+                    <Icon name="check" size={10} className="text-good" />
+                  </span>
                 )}
                 <Tag>{tool.name}</Tag>
                 <span className="truncate font-mono text-[9.5px] text-ink3">
@@ -900,7 +958,7 @@ function StreamingToolList({ tools }: { tools: StreamState["tools"] }) {
             </div>
           ))}
         </div>
-      ) : null}
+      </Collapsible>
     </div>
   );
 }
@@ -915,17 +973,27 @@ function ToolCalls({
   const [open, setOpen] = useState(calls.length <= 2);
   if (!calls.length) return null;
   return (
-    <div className="mb-2 rounded-[10px] border border-line bg-well/40">
+    <div className="mb-2 overflow-hidden rounded-[10px] border border-line bg-well/40">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex h-[28px] w-full items-center gap-2 px-2.5 text-left"
+        className="flex h-[28px] w-full items-center gap-2 px-2.5 text-left transition-colors hover:bg-well/60"
       >
         <Icon name="tool" size={11} className="text-ink3" />
         <span className="text-[10.5px] font-medium text-ink2">工具调用 {calls.length} 项</span>
-        <span className="ml-auto text-[9.5px] text-ink3">{open ? "收起" : "展开"}</span>
+        <span className="ml-auto flex items-center gap-1 text-[9.5px] text-ink3">
+          {open ? "收起" : "展开"}
+          <Icon
+            name="chevronRight"
+            size={9}
+            className={cx(
+              "transition-transform duration-200 ease-[var(--ease-spring)]",
+              open && "rotate-90",
+            )}
+          />
+        </span>
       </button>
-      {open ? (
+      <Collapsible open={open}>
         <div className="space-y-1.5 border-t border-line p-2">
           {calls.map((call) => (
             <div key={call.id || call.name} className="rounded-lg bg-surface px-2.5 py-2">
@@ -944,7 +1012,7 @@ function ToolCalls({
             </div>
           ))}
         </div>
-      ) : null}
+      </Collapsible>
     </div>
   );
 }
@@ -963,11 +1031,17 @@ function CopyButtonIcon({ text, label }: { text: string; label: string }) {
         }
       }}
       className={cx(
-        "flex h-[20px] w-[20px] items-center justify-center rounded-[5px] text-ink3 hover:bg-well hover:text-ink",
+        "flex h-[20px] w-[20px] items-center justify-center rounded-[5px] text-ink3 transition-colors hover:bg-well hover:text-ink tactile",
         copied && "text-good",
       )}
     >
-      <Icon name={copied ? "check" : "copy"} size={11} />
+      {copied ? (
+        <span key="check" className="inline-flex animate-pop-in">
+          <Icon name="check" size={11} />
+        </span>
+      ) : (
+        <Icon name="copy" size={11} />
+      )}
     </button>
   );
 }
@@ -1023,11 +1097,11 @@ function Composer({
 }) {
   const canSend = value.trim().length > 0 || images.length > 0;
   return (
-    <div className="rounded-[18px] border border-line bg-surface px-3 pb-2 pt-2 shadow-[0_12px_38px_-26px_rgba(0,0,0,0.45)]">
+    <div className="rounded-[18px] border border-line bg-surface/92 px-3 pb-2 pt-2 backdrop-blur-xl surface-card transition-[border-color,box-shadow] duration-200 focus-within:border-accent-line focus-within:shadow-[0_0_0_3px_var(--accent-soft),var(--shadow-float)]">
       {images.length ? (
         <div className="flex flex-wrap gap-1.5 px-1 pb-2">
           {images.map((path, index) => (
-            <div key={path} className="group relative">
+            <div key={path} className="group relative animate-pop-in">
               <LocalImage
                 path={path}
                 className="h-[52px] w-[52px] rounded-[9px] border border-line object-cover"
@@ -1035,7 +1109,7 @@ function Composer({
               <button
                 type="button"
                 onClick={() => onRemoveImage(index)}
-                className="absolute -right-1.5 -top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full border border-line bg-surface text-ink3 shadow-sm hover:text-bad"
+                className="absolute -right-1.5 -top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full border border-line bg-surface text-ink3 shadow-sm transition-colors hover:text-bad tactile"
                 aria-label="移除图片"
               >
                 <Icon name="close" size={9} />
@@ -1064,7 +1138,7 @@ function Composer({
           type="button"
           onClick={onAddImages}
           title="添加图片"
-          className="flex h-[28px] w-[28px] items-center justify-center rounded-full text-ink3 hover:bg-well hover:text-ink"
+          className="flex h-[28px] w-[28px] items-center justify-center rounded-full text-ink3 transition-colors duration-150 hover:bg-well hover:text-ink tactile"
         >
           <Icon name="plus" size={15} />
         </button>
@@ -1074,7 +1148,7 @@ function Composer({
             onClick={onToggleImageMode}
             title={imageMode ? "切换到对话模式" : "切换到画图模式"}
             className={cx(
-              "inline-flex h-[28px] items-center gap-1 rounded-full px-2 text-[10.5px]",
+              "inline-flex h-[28px] items-center gap-1 rounded-full px-2 text-[10.5px] transition-colors duration-150 tactile",
               imageMode
                 ? "bg-accent-soft text-accent"
                 : "text-ink3 hover:bg-well",
@@ -1090,7 +1164,7 @@ function Composer({
             onClick={onToggleVideoMode}
             title={videoMode ? "切换到对话模式" : "切换到视频模式"}
             className={cx(
-              "inline-flex h-[28px] items-center gap-1 rounded-full px-2 text-[10.5px]",
+              "inline-flex h-[28px] items-center gap-1 rounded-full px-2 text-[10.5px] transition-colors duration-150 tactile",
               videoMode
                 ? "bg-accent-soft text-accent"
                 : "text-ink3 hover:bg-well",
@@ -1104,7 +1178,7 @@ function Composer({
           <button
             type="button"
             onClick={onPickModel}
-            className="flex min-w-0 items-center gap-1.5 rounded-full px-2 py-1 text-[11.5px] text-ink2 hover:bg-well"
+            className="flex min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] text-ink2 transition-colors duration-150 hover:bg-well hover:text-ink tactile"
             title={model ?? "选择模型"}
           >
             {engine ? (
@@ -1126,10 +1200,11 @@ function Composer({
           <button
             type="button"
             onClick={onStop}
-            className="ml-1 flex h-[28px] w-[28px] items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] text-bad hover:bg-[color-mix(in_oklab,var(--bad)_20%,transparent)]"
+            className="relative ml-1 flex h-[28px] w-[28px] items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--bad)_14%,transparent)] text-bad transition-colors hover:bg-[color-mix(in_oklab,var(--bad)_22%,transparent)] tactile"
             aria-label="停止生成"
           >
-            <Icon name="stop" size={11} />
+            <PulseDot color="var(--bad)" size={28} className="pointer-events-none absolute inset-0 opacity-20" />
+            <Icon name="stop" size={11} className="relative" />
           </button>
         ) : (
           <button
@@ -1137,9 +1212,9 @@ function Composer({
             onClick={onSend}
             disabled={!canSend}
             className={cx(
-              "ml-1 flex h-[28px] w-[28px] items-center justify-center rounded-full transition-all",
+              "ml-1 flex h-[28px] w-[28px] items-center justify-center rounded-full transition-[background-color,color,transform,box-shadow,filter] duration-200 ease-[var(--ease-spring)]",
               canSend
-                ? "bg-accent-fill text-on-accent hover:brightness-105 active:scale-95"
+                ? "bg-accent-fill text-on-accent shadow-[0_2px_10px_-2px_var(--accent-glow)] hover:scale-105 hover:brightness-105 active:scale-92"
                 : "bg-well text-ink3",
             )}
             aria-label="发送"
@@ -1174,7 +1249,7 @@ function ThinkingMenu({
         type="button"
         onClick={() => setOpen((value) => !value)}
         className={cx(
-          "inline-flex h-[28px] items-center gap-1 rounded-full px-2 text-[10.5px]",
+          "inline-flex h-[28px] items-center gap-1 rounded-full px-2 text-[10.5px] transition-colors duration-150 tactile",
           mode === "off" ? "text-ink3 hover:bg-well" : "text-ink2 hover:bg-well",
         )}
         title="思考模式"
@@ -1186,26 +1261,28 @@ function ThinkingMenu({
         />
         {label}
       </button>
-      {open ? (
-        <div className="absolute bottom-[32px] right-0 z-40 w-[170px] overflow-hidden rounded-[9px] border border-line bg-surface py-1 shadow-xl animate-fade-in">
-          <ThinkOption label="自动" active={mode === "automatic"} onClick={() => { onChange("automatic"); setOpen(false); }} />
-          <ThinkOption label="关闭" active={mode === "off"} onClick={() => { onChange("off"); setOpen(false); }} />
-          <div className="my-1 h-px bg-line" />
-          <ThinkOption label="低" active={mode === "on" && effort === "low"} onClick={() => { onChange("on", "low"); setOpen(false); }} />
-          <ThinkOption label="中" active={mode === "on" && effort === "medium"} onClick={() => { onChange("on", "medium"); setOpen(false); }} />
-          <ThinkOption label="高" active={mode === "on" && effort === "high"} onClick={() => { onChange("on", "high"); setOpen(false); }} />
-          <ThinkOption label="极高" active={mode === "on" && effort === "xhigh"} onClick={() => { onChange("on", "xhigh"); setOpen(false); }} />
-          <div className="my-1 h-px bg-line" />
-          <ThinkOption
-            label="生成参数…"
-            active={false}
-            onClick={() => {
-              setOpen(false);
-              onOpenParams();
-            }}
-          />
-        </div>
-      ) : null}
+      <Popover
+        open={open}
+        direction="up"
+        className="absolute bottom-[34px] right-0 z-40 w-[174px] py-1"
+      >
+        <ThinkOption label="自动" active={mode === "automatic"} onClick={() => { onChange("automatic"); setOpen(false); }} />
+        <ThinkOption label="关闭" active={mode === "off"} onClick={() => { onChange("off"); setOpen(false); }} />
+        <div className="my-1 h-px bg-line" />
+        <ThinkOption label="低" active={mode === "on" && effort === "low"} onClick={() => { onChange("on", "low"); setOpen(false); }} />
+        <ThinkOption label="中" active={mode === "on" && effort === "medium"} onClick={() => { onChange("on", "medium"); setOpen(false); }} />
+        <ThinkOption label="高" active={mode === "on" && effort === "high"} onClick={() => { onChange("on", "high"); setOpen(false); }} />
+        <ThinkOption label="极高" active={mode === "on" && effort === "xhigh"} onClick={() => { onChange("on", "xhigh"); setOpen(false); }} />
+        <div className="my-1 h-px bg-line" />
+        <ThinkOption
+          label="生成参数…"
+          active={false}
+          onClick={() => {
+            setOpen(false);
+            onOpenParams();
+          }}
+        />
+      </Popover>
     </div>
   );
 }

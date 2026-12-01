@@ -117,32 +117,48 @@ pub async fn search(
     page: u32,
     source: &str,
 ) -> HubPage {
-    if normalized_source(source) == "modelScope" {
-        return model_scope_search(
-            &state.http,
-            &model_scope_endpoint(),
-            query,
-            sort,
-            format,
-            page,
-        )
-        .await;
+    let source = normalized_source(source);
+    if source == "modelScope" {
+        let endpoint = model_scope_endpoint();
+        // 空查询 + 全部格式时按热门 GGUF / MLX 起一页：ModelScope 的热榜
+        // 全是 safetensors，直接列出来会被格式过滤清空。
+        if query.trim().is_empty() && format.is_empty() {
+            return model_scope_browse(&state.http, &endpoint, sort).await;
+        }
+        return model_scope_search(&state.http, &endpoint, query, sort, format, page).await;
     }
-    let source_label = match normalized_source(source) {
+    let source_label = match source {
         "hfMirror" => "HF-Mirror".to_string(),
         _ => "Hugging Face".to_string(),
     };
-    let base = match normalized_source(source) {
+    let base = match source {
         "hfMirror" => "https://hf-mirror.com".to_string(),
         _ => state.settings.read().value.hf_base().to_string(),
     };
+    let token = state.settings.read().value.hf_token.clone();
+    if query.trim().is_empty() && format.is_empty() {
+        return hugging_face_browse(&state.http, &base, &token, sort, &source_label).await;
+    }
+    hugging_face_search(&state.http, &base, &token, query, sort, format, page, &source_label).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn hugging_face_search(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    query: &str,
+    sort: &str,
+    format: &str,
+    page: u32,
+    source_label: &str,
+) -> HubPage {
     let sort_key = match sort {
         "likes" => "likes",
         "modified" => "lastModified",
         _ => "downloads",
     };
-    let mut request = state
-        .http
+    let mut request = client
         .get(format!("{base}/api/models"))
         .query(&[
             ("search", query.trim().to_string()),
@@ -155,7 +171,6 @@ pub async fn search(
     if format == "gguf" || format == "mlx" {
         request = request.query(&[("filter", format.to_string())]);
     }
-    let token = state.settings.read().value.hf_token.clone();
     if !token.is_empty() {
         request = request.header("Authorization", format!("Bearer {token}"));
     }
@@ -170,7 +185,7 @@ pub async fn search(
                 items: Vec::new(),
                 page,
                 has_more: false,
-                source: source_label,
+                source: source_label.to_string(),
                 error: Some(format!("搜索失败：{error}")),
             }
         }
@@ -180,7 +195,7 @@ pub async fn search(
             items: Vec::new(),
             page,
             has_more: false,
-            source: source_label,
+            source: source_label.to_string(),
             error: Some(format!("搜索失败：HTTP {}", response.status().as_u16())),
         };
     }
@@ -191,7 +206,7 @@ pub async fn search(
                 items: Vec::new(),
                 page,
                 has_more: false,
-                source: source_label,
+                source: source_label.to_string(),
                 error: Some(format!("搜索响应无效：{error}")),
             }
         }
@@ -229,8 +244,71 @@ pub async fn search(
         items,
         page,
         has_more,
-        source: source_label,
+        source: source_label.to_string(),
         error: None,
+    }
+}
+
+/// 空查询时的默认首页：热门 GGUF 与 MLX 各取一页再合并。榜单接口不认
+/// 「两种格式都行」的过滤，只查一次再按格式过滤会一行不剩。
+async fn hugging_face_browse(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    sort: &str,
+    source_label: &str,
+) -> HubPage {
+    let (gguf, mlx) = tokio::join!(
+        hugging_face_search(client, base, token, "", sort, "gguf", 0, source_label),
+        hugging_face_search(client, base, token, "", sort, "mlx", 0, source_label)
+    );
+    merge_browse(vec![gguf, mlx], sort, source_label)
+}
+
+async fn model_scope_browse(
+    client: &reqwest::Client,
+    endpoint: &str,
+    sort: &str,
+) -> HubPage {
+    let (gguf, mlx) = tokio::join!(
+        model_scope_search(client, endpoint, "", sort, "gguf", 0),
+        model_scope_search(client, endpoint, "", sort, "mlx", 0)
+    );
+    merge_browse(vec![gguf, mlx], sort, "ModelScope")
+}
+
+/// 合并两路默认浏览结果。默认首页不翻页，所以直接把两页（最多 40 条）都
+/// 交给前端；`has_more` 固定为 false，避免合并后按单路页码翻页出现漏项。
+fn merge_browse(pages: Vec<HubPage>, sort: &str, source_label: &str) -> HubPage {
+    let mut error = None;
+    let mut items: Vec<HubItem> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for page in pages {
+        if error.is_none() {
+            error = page.error;
+        }
+        for item in page.items {
+            if seen.insert(item.id.clone()) {
+                items.push(item);
+            }
+        }
+    }
+    sort_hub_items(&mut items, sort);
+    let empty = items.is_empty();
+    HubPage {
+        items,
+        page: 0,
+        has_more: false,
+        source: source_label.to_string(),
+        error: if empty { error } else { None },
+    }
+}
+
+fn sort_hub_items(items: &mut [HubItem], sort: &str) {
+    match sort {
+        "likes" => items.sort_by(|left, right| right.likes.cmp(&left.likes)),
+        "modified" => items.sort_by(|left, right| right.last_modified.cmp(&left.last_modified)),
+        _ => items.sort_by(|left, right| right.downloads.cmp(&left.downloads)),
     }
 }
 
@@ -901,6 +979,76 @@ Connection: close
         assert_eq!(repo.variants[0].id, "model-Q4");
         assert_eq!(repo.size, 115);
         server.await.unwrap();
+    }
+
+    #[test]
+    fn browse_merges_formats_without_duplicates() {
+        let item = |id: &str, format: &str, downloads: u64| HubItem {
+            id: id.into(),
+            downloads,
+            likes: 0,
+            last_modified: None,
+            pipeline_tag: None,
+            library: None,
+            tags: vec![format.into()],
+            format: format.into(),
+            gated: false,
+            bytes: None,
+        };
+        let page = |items: Vec<HubItem>| HubPage {
+            items,
+            page: 0,
+            has_more: true,
+            source: "Test".into(),
+            error: None,
+        };
+        let merged = merge_browse(
+            vec![
+                page(vec![item("a/gguf", "gguf", 10), item("shared", "gguf", 30)]),
+                page(vec![item("b/mlx", "mlx", 20), item("shared", "mlx", 30)]),
+            ],
+            "downloads",
+            "Test",
+        );
+        assert_eq!(merged.items.len(), 3);
+        assert_eq!(merged.items[0].id, "shared");
+        assert_eq!(merged.items[1].id, "b/mlx");
+        assert_eq!(merged.items[2].id, "a/gguf");
+        assert!(!merged.has_more);
+    }
+
+    #[test]
+    fn browse_reports_error_only_when_nothing_to_show() {
+        let failed = HubPage {
+            items: Vec::new(),
+            page: 0,
+            has_more: false,
+            source: "Test".into(),
+            error: Some("offline".into()),
+        };
+        let empty = HubPage {
+            items: Vec::new(),
+            page: 0,
+            has_more: false,
+            source: "Test".into(),
+            error: None,
+        };
+        assert_eq!(
+            merge_browse(vec![failed.clone(), empty], "downloads", "Test").error,
+            Some("offline".into())
+        );
+        let ready = HubPage {
+            items: vec![HubItem {
+                id: "a/one".into(),
+                format: "gguf".into(),
+                ..HubItem::default()
+            }],
+            page: 0,
+            has_more: false,
+            source: "Test".into(),
+            error: None,
+        };
+        assert!(merge_browse(vec![failed, ready], "downloads", "Test").error.is_none());
     }
 
     #[test]

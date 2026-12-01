@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 
 import { Icon } from "../components/Icon";
-import { useClickOutside } from "../components/ui";
-import { copyText, dateKey } from "../lib/format";
+import { Card, Popover, PulseDot, Segmented, useClickOutside } from "../components/ui";
+import { copyText, cx, dateKey } from "../lib/format";
 import type { ChatMessage } from "../lib/types";
-import { useApp } from "../store";
+import { threadHasContent, useApp } from "../store";
 
 type Range = "7" | "30" | "all";
 
@@ -28,7 +28,7 @@ export function UsageOverview() {
   const menuRef = useClickOutside<HTMLDivElement>(() => setMenuOpen(false));
 
   const data = useMemo(() => {
-    const threads = snapshot?.chat.threads ?? [];
+    const threads = (snapshot?.chat.threads ?? []).filter(threadHasContent);
     const all: Array<{
       message: ChatMessage;
       threadId: string;
@@ -155,66 +155,59 @@ export function UsageOverview() {
             </div>
           </div>
           <div className="flex items-center gap-1.5">
-            <div className="inline-flex items-center gap-0.5 rounded-[9px] bg-well p-0.5">
-              {(
-                [
-                  { value: "7", label: "7 天" },
-                  { value: "30", label: "30 天" },
-                  { value: "all", label: "全部" },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  onClick={() => setRange(item.value)}
-                  className={
-                    range === item.value
-                      ? "h-[26px] rounded-[7px] bg-accent-fill px-3 text-[11px] font-medium text-on-accent"
-                      : "h-[26px] rounded-[7px] px-3 text-[11px] text-ink2 hover:text-ink"
-                  }
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              size="sm"
+              variant="accent"
+              value={range}
+              onChange={setRange}
+              options={[
+                { value: "7", label: "7 天" },
+                { value: "30", label: "30 天" },
+                { value: "all", label: "全部" },
+              ]}
+            />
             <div className="relative" ref={menuRef}>
               <button
                 type="button"
                 onClick={() => setMenuOpen((value) => !value)}
-                className="flex h-[26px] w-[26px] items-center justify-center rounded-full text-ink3 hover:bg-well hover:text-ink"
+                className="flex h-[26px] w-[26px] items-center justify-center rounded-full text-ink3 transition-colors hover:bg-well hover:text-ink tactile"
                 aria-label="更多"
               >
                 <Icon name="more" size={14} />
               </button>
-              {menuOpen ? (
-                <div className="absolute right-0 top-[30px] z-30 w-[160px] overflow-hidden rounded-[9px] border border-line bg-surface py-1 shadow-xl animate-fade-in">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void copyText(
-                        `会话 ${data.sessions} · 消息 ${data.messageCount} · ${data.totalTokens} tokens · ${rangeLabel}`,
-                      ).then((ok) => ok && toast("success", "用量摘要已复制"));
-                    }}
-                    className="flex h-[27px] w-full items-center gap-2 px-2.5 text-left text-[11.5px] text-ink2 hover:bg-well"
-                  >
-                    <Icon name="copy" size={12} />
-                    复制用量摘要
-                  </button>
-                </div>
-              ) : null}
+              <Popover
+                open={menuOpen}
+                className="absolute right-0 top-[30px] z-30 w-[160px] py-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void copyText(
+                      `会话 ${data.sessions} · 消息 ${data.messageCount} · ${data.totalTokens} tokens · ${rangeLabel}`,
+                    ).then((ok) => ok && toast("success", "用量摘要已复制"));
+                  }}
+                  className="flex h-[27px] w-full items-center gap-2 px-2.5 text-left text-[11.5px] text-ink2 hover:bg-well"
+                >
+                  <Icon name="copy" size={12} />
+                  复制用量摘要
+                </button>
+              </Popover>
             </div>
           </div>
         </div>
 
-        <Card className="overflow-hidden">
+        <Card
+          className="stagger-item overflow-hidden"
+          style={{ "--stagger": 0 } as CSSProperties}
+        >
           <div className="grid grid-cols-1 lg:grid-cols-[55%_45%]">
             <div className="flex flex-col justify-center px-6 py-6">
               <div className="flex items-baseline gap-2">
-                <span className="font-mono text-[38px] leading-none font-medium tracking-[-0.04em] text-ink">
+                <span className="num text-[46px] leading-none font-semibold tracking-[-1.4px] text-ink">
                   {compactTokens(data.totalTokens)}
                 </span>
-                <span className="text-[11px] text-ink3">tokens</span>
+                <span className="text-[16px] font-semibold text-ink3">tokens</span>
               </div>
               <div className="mt-2 text-[10.5px] text-ink3">
                 {rangeLabel} · {data.assistants.length} 次回答
@@ -236,7 +229,10 @@ export function UsageOverview() {
         </Card>
 
         <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.48fr)_minmax(0,1fr)]">
-          <Card className="flex flex-col p-4">
+          <Card
+            className="stagger-item flex flex-col p-4"
+            style={{ "--stagger": 1 } as CSSProperties}
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="text-[12.5px] font-semibold text-ink">模型用量</div>
               <div className="text-[10px] text-ink3">
@@ -252,7 +248,10 @@ export function UsageOverview() {
                 rows.map((row) => {
                   const share = row.tokens / totalShare;
                   return (
-                    <div key={row.model} className="py-2.5">
+                    <div
+                      key={row.model}
+                      className="-mx-2 rounded-[9px] px-2 py-2.5 transition-colors duration-150 hover:bg-well/60"
+                    >
                       <div className="flex items-center gap-2">
                         <span className="truncate text-[12px] font-medium text-ink">{row.model}</span>
                         {row.current ? (
@@ -274,7 +273,7 @@ export function UsageOverview() {
                       <div className="mt-1.5 flex items-center gap-2">
                         <div className="h-[3px] flex-1 overflow-hidden rounded-full bg-well">
                           <div
-                            className="h-full rounded-full bg-accent-fill"
+                            className="h-full rounded-full bg-accent-fill transition-[width] duration-500 ease-[var(--ease-spring)]"
                             style={{ width: `${Math.max(1.5, share * 100)}%` }}
                           />
                         </div>
@@ -299,14 +298,17 @@ export function UsageOverview() {
           </Card>
 
           <div className="flex min-w-0 flex-col gap-3">
-            <Card className="min-h-[230px] p-4">
-              <div className="flex items-start justify-between">
-                <div className="text-[12.5px] font-semibold text-ink">活跃日历</div>
-              </div>
+            <Card
+              className="stagger-item min-h-[230px] p-4"
+              style={{ "--stagger": 2 } as CSSProperties}
+            >
               <Heatmap daily={data.daily} />
             </Card>
 
-            <Card className="p-4">
+            <Card
+              className="stagger-item p-4"
+              style={{ "--stagger": 3 } as CSSProperties}
+            >
               <div className="flex items-center justify-between">
                 <div className="text-[12.5px] font-semibold text-ink">本机接口</div>
                 <span
@@ -331,14 +333,14 @@ export function UsageOverview() {
                       `http://127.0.0.1:${snapshot.settings.gatewayPort}/v1`;
                     if (await copyText(value)) toast("success", "网关地址已复制");
                   }}
-                  className="ml-auto flex h-[22px] shrink-0 items-center gap-1 rounded-full border border-line px-2 text-[9.5px] text-ink3 hover:text-ink"
+                  className="ml-auto flex h-[22px] shrink-0 items-center gap-1 rounded-full border border-line px-2 text-[9.5px] text-ink3 transition-colors hover:border-line-strong hover:text-ink tactile"
                 >
                   <Icon name="copy" size={10} />
                   复制
                 </button>
               </div>
               <div className="mt-2 flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-good breathing-dot" />
+                <PulseDot color="var(--good)" size={6} active={snapshot.gateway.running} />
                 <span className="text-[9.5px] text-ink3">
                   OpenAI / Anthropic 同一端口；客户端钉一次 Base URL
                 </span>
@@ -372,10 +374,17 @@ function StatBox({
         borderTop ? "border-t border-line" : "",
       ].join(" ")}
     >
-      <div className="text-[10px] font-medium text-ink3">{label}</div>
-      <div className="mt-1 flex items-baseline gap-1">
-        <span className="font-mono text-[22px] leading-none text-ink">{value}</span>
-        {unit ? <span className="text-[9.5px] text-ink3">{unit}</span> : null}
+      <div className="font-mono text-[9.5px] font-medium tracking-[0.9px] text-ink3">{label}</div>
+      <div className="mt-1.5 flex items-baseline gap-1">
+        <span
+          className={cx(
+            "num text-[21px] leading-none font-semibold tracking-[-0.4px]",
+            value === "—" ? "text-ink3" : "text-ink",
+          )}
+        >
+          {value}
+        </span>
+        {unit ? <span className="text-[11px] font-medium text-ink3">{unit}</span> : null}
       </div>
     </div>
   );
@@ -414,6 +423,7 @@ function compactTokens(value: number): string {
 }
 
 function Heatmap({ daily }: { daily: Map<string, number> }) {
+  const [hoveredCell, setHoveredCell] = useState<{ key: string; value: number } | null>(null);
   const weeks = 20;
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -448,76 +458,83 @@ function Heatmap({ daily }: { daily: Map<string, number> }) {
     }
   }
   return (
-    <div className="mt-3">
-      <div className="relative ml-4 h-[13px]">
-        {monthLabels.map((label) => (
-          <span
-            key={`${label.label}-${label.index}`}
-            className="absolute top-0 font-mono text-[8.5px] text-ink3"
-            style={{ left: 4 + label.index * 14 }}
-          >
-            {label.label}
+    <div>
+      <div className="flex min-h-[20px] items-center justify-between gap-2">
+        <div className="text-[12.5px] font-semibold text-ink">活跃日历</div>
+        {hoveredCell ? (
+          <span className="glass-panel inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[9.5px] text-ink2 animate-fade-in">
+            <span>{hoveredCell.key}</span>
+            <span className="text-ink3">·</span>
+            <span className="font-semibold text-accent">{compactTokens(hoveredCell.value)}</span>
+            <span>tokens</span>
           </span>
-        ))}
+        ) : null}
       </div>
-      <div className="flex gap-1.5">
-        <div className="flex w-3 flex-col justify-between py-[1px] font-mono text-[8px] text-ink3">
-          <span>一</span>
-          <span>三</span>
-          <span>五</span>
+      <div className="mt-3">
+        <div className="relative ml-4 h-[13px]">
+          {monthLabels.map((label) => (
+            <span
+              key={`${label.label}-${label.index}`}
+              className="absolute top-0 font-mono text-[8.5px] text-ink3"
+              style={{ left: 4 + label.index * 14 }}
+            >
+              {label.label}
+            </span>
+          ))}
         </div>
-        <div
-          className="grid gap-[3px]"
-          style={{
-            gridTemplateColumns: `repeat(${weeks}, 11px)`,
-            gridTemplateRows: "repeat(7, 11px)",
-            gridAutoFlow: "column",
-          }}
-        >
-          {cells.map((cell) => {
-            const l = level(cell.value);
-            return (
-              <span
-                key={cell.key}
-                title={`${cell.key} · ${cell.value} tokens`}
-                className="rounded-[2.5px]"
-                style={{
-                  width: 11,
-                  height: 11,
-                  background:
-                    l === 0
-                      ? "color-mix(in oklab, var(--accent-fill) 7%, transparent)"
-                      : `color-mix(in oklab, var(--accent-fill) ${[0, 22, 38, 62, 100][l]}%, transparent)`,
-                }}
-              />
-            );
-          })}
-        </div>
-      </div>
-      <div className="mt-2 flex items-center justify-end gap-1.5 font-mono text-[8.5px] text-ink3">
-        少
-        {[0, 1, 2, 3, 4].map((l) => (
-          <span
-            key={l}
-            className="h-[7px] w-[7px] rounded-[2px]"
+        <div className="flex gap-1.5">
+          <div className="flex w-3 flex-col justify-between py-[1px] font-mono text-[8px] text-ink3">
+            <span>一</span>
+            <span>三</span>
+            <span>五</span>
+          </div>
+          <div
+            className="grid gap-[3px]"
             style={{
-              background:
-                l === 0
-                  ? "color-mix(in oklab, var(--accent-fill) 7%, transparent)"
-                  : `color-mix(in oklab, var(--accent-fill) ${[0, 22, 38, 62, 100][l]}%, transparent)`,
+              gridTemplateColumns: `repeat(${weeks}, 11px)`,
+              gridTemplateRows: "repeat(7, 11px)",
+              gridAutoFlow: "column",
             }}
-          />
-        ))}
-        多
+            onMouseLeave={() => setHoveredCell(null)}
+          >
+            {cells.map((cell) => {
+              const l = level(cell.value);
+              return (
+                <span
+                  key={cell.key}
+                  onMouseEnter={() => setHoveredCell({ key: cell.key, value: cell.value })}
+                  title={`${cell.key} · ${cell.value} tokens`}
+                  className="relative cursor-default rounded-[2.5px] transition-transform duration-150 ease-[var(--ease-spring-snappy)] hover:z-10 hover:scale-[1.45]"
+                  style={{
+                    width: 11,
+                    height: 11,
+                    background:
+                      l === 0
+                        ? "color-mix(in oklab, var(--accent-fill) 7%, transparent)"
+                        : `color-mix(in oklab, var(--accent-fill) ${[0, 22, 38, 62, 100][l]}%, transparent)`,
+                  }}
+                />
+              );
+            })}
+          </div>
+        </div>
+        <div className="mt-2 flex items-center justify-end gap-1.5 font-mono text-[8.5px] text-ink3">
+          少
+          {[0, 1, 2, 3, 4].map((l) => (
+            <span
+              key={l}
+              className="h-[7px] w-[7px] rounded-[2px]"
+              style={{
+                background:
+                  l === 0
+                    ? "color-mix(in oklab, var(--accent-fill) 7%, transparent)"
+                    : `color-mix(in oklab, var(--accent-fill) ${[0, 22, 38, 62, 100][l]}%, transparent)`,
+              }}
+            />
+          ))}
+          多
+        </div>
       </div>
-    </div>
-  );
-}
-
-function Card({ className, children }: { className?: string; children: React.ReactNode }) {
-  return (
-    <div className={`rounded-[16px] border border-line bg-surface ${className ?? ""}`}>
-      {children}
     </div>
   );
 }

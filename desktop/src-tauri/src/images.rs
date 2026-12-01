@@ -32,6 +32,11 @@ pub async fn generate(
     );
     let view = state.runtime.prepare_model(state, engine, model).await?;
     let port = view.port.ok_or_else(|| "引擎没有可用端口".to_string())?;
+    // 与原生一致：模型就绪后状态从「准备」切到「正在生成图像」。
+    state.emit(
+        "chat://phase",
+        json!({"threadId": thread_id, "turnId": turn_id, "phase": "正在生成图像"}),
+    );
     let meter = state.meter.start(engine, model, "image", "flashCat");
     let started = crate::logs::now_seconds();
     let result = request_images(state, port, model, prompt, cancel).await;

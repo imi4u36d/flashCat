@@ -3,9 +3,12 @@
 
 import { useEffect } from "react";
 
-import { BootScreen, ThemeSync, ToastHost, Topbar } from "./components/Chrome";
+import { BootScreen, SidebarToggle, ThemeSync, ToastHost, Topbar } from "./components/Chrome";
+import { CommandPalette } from "./components/CommandPalette";
 import { Sidebar } from "./components/Sidebar";
 import { ToolApprovalModal } from "./components/ToolApproval";
+import { api, errorMessage } from "./lib/api";
+import type { PageId } from "./lib/types";
 import { useApp } from "./store";
 import { ChatPage } from "./pages/Chat";
 import { EnginesPage } from "./pages/Engines";
@@ -33,6 +36,62 @@ export default function App() {
     );
   }, [snapshot?.settings.reduceMotion]);
 
+  // 全局快捷键：⌘K 命令面板、⌃⌘S 边栏、⌘N 新对话、⌘, 设置、⌘1..6 切页。
+  useEffect(() => {
+    const numberPages: Record<string, PageId> = {
+      Digit1: "chat",
+      Digit2: "gallery",
+      Digit3: "overview",
+      Digit4: "models",
+      Digit5: "engines",
+      Digit6: "logs",
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      if (!event.metaKey || event.altKey || event.shiftKey) return;
+      const state = useApp.getState();
+
+      if (event.ctrlKey && event.code === "KeyS") {
+        event.preventDefault();
+        state.setSidebarCollapsed(!state.sidebarCollapsed);
+        return;
+      }
+      if (event.ctrlKey) return;
+
+      if (event.code === "KeyK") {
+        event.preventDefault();
+        state.setCommandPaletteOpen(!state.commandPaletteOpen);
+        return;
+      }
+      if (event.code === "Comma") {
+        event.preventDefault();
+        state.setCommandPaletteOpen(false);
+        state.setPage("settings");
+        return;
+      }
+      if (event.code === "KeyN") {
+        event.preventDefault();
+        state.setCommandPaletteOpen(false);
+        void api
+          .newChat(null)
+          .then((chat) => {
+            state.applyChat(chat);
+            state.setPage("chat");
+          })
+          .catch((error) => state.toast("error", errorMessage(error)));
+        return;
+      }
+      const targetPage = numberPages[event.code];
+      if (targetPage) {
+        event.preventDefault();
+        state.setCommandPaletteOpen(false);
+        state.setPage(targetPage);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   if (loading || !snapshot) {
     return (
       <>
@@ -43,23 +102,27 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen min-h-0 bg-canvas text-ink">
+    <div className="relative flex h-screen min-h-0 bg-canvas text-ink">
       <ThemeSync />
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar />
         <main className="min-h-0 flex-1 overflow-hidden">
-          {page === "overview" ? <OverviewPage /> : null}
-          {page === "chat" ? <ChatPage /> : null}
-          {page === "gallery" ? <GalleryPage /> : null}
-          {page === "models" ? <ModelsPage /> : null}
-          {page === "engines" ? <EnginesPage /> : null}
-          {page === "plugins" ? <PluginsPage /> : null}
-          {page === "logs" ? <LogsPage /> : null}
-          {page === "settings" ? <SettingsPage /> : null}
+          <div key={page} className="h-full min-h-0 animate-page-enter">
+            {page === "overview" ? <OverviewPage /> : null}
+            {page === "chat" ? <ChatPage /> : null}
+            {page === "gallery" ? <GalleryPage /> : null}
+            {page === "models" ? <ModelsPage /> : null}
+            {page === "engines" ? <EnginesPage /> : null}
+            {page === "plugins" ? <PluginsPage /> : null}
+            {page === "logs" ? <LogsPage /> : null}
+            {page === "settings" ? <SettingsPage /> : null}
+          </div>
         </main>
       </div>
+      <SidebarToggle />
       <ToastHost />
+      <CommandPalette />
       <ToolApprovalModal />
     </div>
   );

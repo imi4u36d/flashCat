@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Icon } from "./Icon";
+import { FamilyMark } from "./FamilyMark";
 import {
   Button,
   EngineMark,
@@ -265,7 +266,7 @@ export function HubSheet({
 
           <div className="rounded-[12px] border border-line bg-well/40 p-4">
             <div className="flex flex-wrap items-start gap-3">
-              <ModelMark />
+              <FamilyMark id={selectedRepo.id} tags={selectedRepo.tags} size={36} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="selectable break-all text-[13.5px] font-semibold text-ink">
@@ -500,44 +501,22 @@ export function HubSheet({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-0.5 rounded-[9px] bg-well p-0.5">
-              {[
+            <Segmented
+              size="sm"
+              value={format}
+              onChange={(value) => setFormat(value as typeof format)}
+              options={[
                 { value: "all", label: "全部" },
                 { value: "gguf", label: "GGUF" },
                 { value: "mlx", label: "MLX" },
-              ].map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  onClick={() => setFormat(item.value as typeof format)}
-                  className={cx(
-                    "h-[24px] rounded-[7px] px-2.5 text-[10.5px]",
-                    format === item.value
-                      ? "bg-surface text-ink shadow-sm"
-                      : "text-ink3 hover:text-ink2",
-                  )}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            <div className="inline-flex items-center gap-0.5 rounded-[9px] bg-well p-0.5">
-              {sorts.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  onClick={() => setSort(item.value)}
-                  className={cx(
-                    "h-[24px] rounded-[7px] px-2.5 text-[10.5px]",
-                    sort === item.value
-                      ? "bg-surface text-ink shadow-sm"
-                      : "text-ink3 hover:text-ink2",
-                  )}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+              ]}
+            />
+            <Segmented
+              size="sm"
+              value={sort}
+              onChange={setSort}
+              options={sorts}
+            />
             <span className="ml-auto font-mono text-[9.5px] text-ink3">
               {result?.items.length ?? 0} 条
             </span>
@@ -568,9 +547,9 @@ export function HubSheet({
               result.items.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0 hover:bg-well/40"
+                  className="group flex items-center gap-3 border-b border-line px-4 py-2.5 transition-colors duration-150 last:border-b-0 hover:bg-well/55"
                 >
-                  <ModelMark />
+                  <FamilyMark id={item.id} tags={item.tags} />
                   <button
                     type="button"
                     onClick={() => void openRepo(item)}
@@ -615,7 +594,7 @@ export function HubSheet({
                   <button
                     type="button"
                     onClick={() => void openRepo(item)}
-                    className="inline-flex h-[26px] shrink-0 items-center gap-1 rounded-full bg-well px-2.5 text-[10.5px] text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)]"
+                    className="inline-flex h-[26px] shrink-0 items-center gap-1 rounded-full bg-well px-2.5 text-[10.5px] text-ink2 transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)] hover:text-ink tactile"
                   >
                     <Icon name="download" size={10} />
                     选择
@@ -663,12 +642,4 @@ function compactNumber(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
   return String(value);
-}
-
-function ModelMark() {
-  return (
-    <span className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-[color-mix(in_oklab,#3B82F6_12%,var(--surface))] text-[#3B82F6]">
-      <Icon name="models" size={15} />
-    </span>
-  );
 }

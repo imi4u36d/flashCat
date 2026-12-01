@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "../components/Icon";
-import { Card, Input, Modal, Segmented, cx, useClickOutside } from "../components/ui";
+import { Card, Input, Modal, Popover, PulseDot, Segmented, cx, useClickOutside, usePresence } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { clock } from "../lib/format";
 import type { LogLine } from "../lib/types";
@@ -104,6 +104,7 @@ export function LogsPage() {
   };
 
   const sourceLabel = sources.find((item) => item.value === source)?.label ?? "全部日志";
+  const jumpBottom = usePresence(!autoScroll && !paused && filtered.length > 0, 150);
 
   return (
     <div className="flex h-full min-h-0 flex-col px-6 pb-5 pt-3">
@@ -122,32 +123,40 @@ export function LogsPage() {
           <button
             type="button"
             onClick={() => setSourceOpen((value) => !value)}
-            className="inline-flex h-[28px] items-center gap-1.5 rounded-[8px] border border-line bg-surface px-2.5 text-[11.5px] text-ink2 hover:border-line-strong"
+            className="inline-flex h-[28px] items-center gap-1.5 rounded-[8px] border border-line bg-surface px-2.5 text-[11.5px] text-ink2 transition-colors hover:border-line-strong hover:text-ink tactile"
           >
             <Icon name="logs" size={12} />
             {sourceLabel}
-            <Icon name="chevronDown" size={10} className="text-ink3" />
+            <Icon
+              name="chevronDown"
+              size={10}
+              className={cx(
+                "text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
+                sourceOpen && "rotate-180",
+              )}
+            />
           </button>
-          {sourceOpen ? (
-            <div className="absolute left-0 top-[32px] z-30 w-[168px] overflow-hidden rounded-[9px] border border-line bg-surface py-1 shadow-xl animate-fade-in">
-              {sources.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  onClick={() => {
-                    setSource(item.value);
-                    setSourceOpen(false);
-                  }}
-                  className="flex h-[27px] w-full items-center gap-2 px-2.5 text-left text-[11.5px] text-ink2 hover:bg-well"
-                >
-                  <span className="w-3">
-                    {source === item.value ? <Icon name="check" size={10} className="text-accent" /> : null}
-                  </span>
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
+          <Popover
+            open={sourceOpen}
+            className="absolute left-0 top-[32px] z-30 w-[168px] py-1 !origin-top-left"
+          >
+            {sources.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => {
+                  setSource(item.value);
+                  setSourceOpen(false);
+                }}
+                className="flex h-[27px] w-full items-center gap-2 px-2.5 text-left text-[11.5px] text-ink2 hover:bg-well"
+              >
+                <span className="w-3">
+                  {source === item.value ? <Icon name="check" size={10} className="text-accent" /> : null}
+                </span>
+                {item.label}
+              </button>
+            ))}
+          </Popover>
         </div>
         <div className="relative w-[240px]">
           <Icon
@@ -164,14 +173,13 @@ export function LogsPage() {
         </div>
       </div>
 
-      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <Card className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex h-[34px] shrink-0 items-center justify-between border-b border-line px-3">
           <div className="flex items-center gap-1.5">
-            <span
-              className={cx(
-                "h-[6px] w-[6px] rounded-full",
-                paused ? "bg-ink3" : "bg-good breathing-dot",
-              )}
+            <PulseDot
+              color={paused ? "var(--ink3)" : "var(--good)"}
+              size={6}
+              active={!paused}
             />
             <span className="font-mono text-[9.5px] font-semibold tracking-[0.1em] text-ink2">
               {paused ? "PAUSED" : "LIVE"}
@@ -209,6 +217,27 @@ export function LogsPage() {
             </div>
           )}
         </div>
+        {jumpBottom.mounted ? (
+          <button
+            type="button"
+            onClick={() => {
+              setAutoScroll(true);
+              const element = scrollRef.current;
+              if (element) {
+                element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+              }
+            }}
+            className={cx(
+              "glass-panel absolute bottom-3 left-1/2 z-20 inline-flex h-[28px] -translate-x-1/2 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-ink transition-colors hover:text-accent tactile",
+              jumpBottom.state === "closing"
+                ? "animate-popover-out pointer-events-none"
+                : "animate-pop-in",
+            )}
+          >
+            <Icon name="arrowDown" size={12} />
+            回到底部 · LIVE
+          </button>
+        ) : null}
       </Card>
 
       <Modal

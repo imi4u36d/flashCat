@@ -55,6 +55,10 @@ export type IconName =
   | "book"
   | "sliders"
   | "restore"
+  | "thermometer"
+  | "transfer"
+  | "pulse"
+  | "circleDashed"
   | "dots";
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
@@ -294,6 +298,17 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M4 4.6V10h5.4" />
     </>
   ),
+  thermometer: (
+    <>
+      <path d="M10.5 14.3V5.2a1.9 1.9 0 1 1 3.8 0v9.1a3.6 3.6 0 1 1-3.8 0Z" />
+      <path d="M12.4 9.5v5.6" />
+    </>
+  ),
+  transfer: (
+    <path d="M4 8.2h13M17 8.2l-3.4-3.4M17 8.2l-3.4 3.4M20 15.8H7M7 15.8l3.4-3.4M7 15.8l3.4 3.4" />
+  ),
+  pulse: <path d="M2.6 12h4.1l2.1-5.2 3.5 10.4 2.3-5.2h6.8" />,
+  circleDashed: <circle cx="12" cy="12" r="8.2" strokeDasharray="3 3.2" />,
 };
 
 export function Icon({

@@ -9,7 +9,7 @@ import { useApp } from "../store";
 import type { PageId } from "../lib/types";
 import { applyAccent } from "../lib/accent";
 import { Icon } from "./Icon";
-import { Button, IconButton, Pill, Spinner, useClickOutside } from "./ui";
+import { Button, IconButton, Pill, Popover, PulseDot, Spinner, useClickOutside } from "./ui";
 
 const pageMeta: Record<PageId, string> = {
   chat: "对话",
@@ -31,6 +31,8 @@ export function Topbar() {
   const logsPaused = useApp((state) => state.logsPaused);
   const setLogsPaused = useApp((state) => state.setLogsPaused);
   const setModelSquareOpen = useApp((state) => state.setModelSquareOpen);
+  const setCommandPaletteOpen = useApp((state) => state.setCommandPaletteOpen);
+  const sidebarCollapsed = useApp((state) => state.sidebarCollapsed);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useClickOutside<HTMLDivElement>(() => setMoreOpen(false));
@@ -120,13 +122,51 @@ export function Topbar() {
     toast("success", "已安装的运行时与上游都是最新版本");
   };
 
+  // 原生工具栏的电源键：点一下就是启停，不跳页；没有引擎时才落到引擎页。
+  const powerTarget =
+    running ??
+    starting ??
+    engines.find((engine) => engine.active) ??
+    engines.find((engine) => engine.installed) ??
+    null;
+
+  const togglePower = async () => {
+    if (!powerTarget) {
+      setPage("engines");
+      return;
+    }
+    try {
+      if (
+        powerTarget.runtime.state === "stopped" ||
+        powerTarget.runtime.state === "failed"
+      ) {
+        await api.startEngine(
+          powerTarget.id,
+          powerTarget.lastModel ?? powerTarget.runtime.model ?? null,
+        );
+        toast("info", `${powerTarget.name} 正在启动`);
+      } else {
+        await api.stopEngine(powerTarget.id);
+        toast("success", `${powerTarget.name} 已停止`);
+      }
+    } catch (error) {
+      toast("error", errorMessage(error));
+    }
+  };
+
   return (
     <header
       data-tauri-drag-region
-      className="flex h-[52px] shrink-0 items-center gap-3 bg-canvas pl-6 pr-3"
+      className={cx(
+        "flex h-[52px] shrink-0 items-center gap-3 bg-canvas pr-3 transition-[padding-left] duration-[260ms] ease-[var(--ease-spring)]",
+        // 收起时窗口级的侧栏开关落在 x=84..112，页名让开它；收起/展开过程中
+        // 这段内边距和侧栏宽度用同一条 260ms 弹簧曲线，页名不会先跳一下再滑。
+        sidebarCollapsed ? "pl-[124px]" : "pl-6",
+      )}
     >
       <h1
-        className="min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-[-0.01em] text-ink"
+        key={`${page}:${title}`}
+        className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.2px] text-ink animate-fade-in"
         data-tauri-drag-region
       >
         {title}
@@ -137,7 +177,7 @@ export function Topbar() {
           <button
             type="button"
             onClick={() => setModelSquareOpen(true)}
-            className="inline-flex h-[28px] items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft px-3 text-[11.5px] font-medium text-accent transition-colors hover:brightness-[0.98]"
+            className="inline-flex h-[28px] items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft px-3 text-[11.5px] font-medium text-accent transition-[filter,transform] duration-150 hover:brightness-[0.98] tactile"
           >
             <Icon name="search" size={12} />
             模型广场
@@ -176,64 +216,82 @@ export function Topbar() {
         {page === "models" || page === "gallery" || page === "logs" ? (
           <div className="relative" ref={moreRef}>
             <IconButton icon="more" label="更多" onClick={() => setMoreOpen((value) => !value)} />
-            {moreOpen ? (
-              <div className="absolute right-0 top-[30px] z-40 w-[176px] overflow-hidden rounded-[9px] border border-line bg-surface py-1 shadow-xl animate-fade-in">
-                <TopbarMenuItem
-                  icon="refresh"
-                  label="刷新"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    void refresh();
-                  }}
-                />
-                <TopbarMenuItem
-                  icon="folder"
-                  label="打开支持目录"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    if (snapshot?.supportDir) void api.revealPath(snapshot.supportDir);
-                  }}
-                />
-                {page === "logs" ? (
-                  <>
-                    <TopbarMenuItem
-                      icon="copy"
-                      label="复制日志目录路径"
-                      onClick={() => {
-                        setMoreOpen(false);
-                        void copyText("~/Library/Logs/flashCat").then((ok) => {
-                          if (ok) toast("success", "日志目录已复制");
-                        });
-                      }}
-                    />
-                    <TopbarMenuItem
-                      icon="trash"
-                      label="清空日志…"
-                      onClick={() => {
-                        setMoreOpen(false);
-                        window.dispatchEvent(new Event("flashcat:clear-logs"));
-                      }}
-                    />
-                  </>
-                ) : null}
-              </div>
-            ) : null}
+            <Popover
+              open={moreOpen}
+              className="absolute right-0 top-[32px] z-40 w-[176px] py-1"
+            >
+              <TopbarMenuItem
+                icon="refresh"
+                label="刷新"
+                onClick={() => {
+                  setMoreOpen(false);
+                  void refresh();
+                }}
+              />
+              <TopbarMenuItem
+                icon="folder"
+                label="打开支持目录"
+                onClick={() => {
+                  setMoreOpen(false);
+                  if (snapshot?.supportDir) void api.revealPath(snapshot.supportDir);
+                }}
+              />
+              {page === "logs" ? (
+                <>
+                  <TopbarMenuItem
+                    icon="copy"
+                    label="复制日志目录路径"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      void copyText("~/Library/Logs/flashCat").then((ok) => {
+                        if (ok) toast("success", "日志目录已复制");
+                      });
+                    }}
+                  />
+                  <TopbarMenuItem
+                    icon="trash"
+                    label="清空日志…"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      window.dispatchEvent(new Event("flashcat:clear-logs"));
+                    }}
+                  />
+                </>
+              ) : null}
+            </Popover>
           </div>
         ) : null}
 
         <button
           type="button"
-          onClick={() => setPage("engines")}
+          onClick={() => setCommandPaletteOpen(true)}
+          title="命令面板  ⌘K"
+          className="inline-flex h-[26px] items-center gap-1 rounded-full border border-line bg-well/70 px-2 text-[10.5px] text-ink3 transition-[background-color,border-color,color,transform] duration-150 hover:border-line-strong hover:bg-surface hover:text-ink2 tactile"
+        >
+          <Icon name="search" size={11} />
+          <kbd className="font-mono text-[9.5px]">⌘K</kbd>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void togglePower()}
           title={
             powerEngine
-              ? `${powerEngine.name} · ${powerEngine.runtime.state}`
-              : "没有引擎在运行"
+              ? running
+                ? `停止 ${powerEngine.name}`
+                : powerEngine.runtime.state === "ready"
+                  ? `启动 ${powerEngine.name}`
+                  : `${powerEngine.name} · ${powerEngine.runtime.state}`
+              : "没有可用的引擎"
           }
-          className="relative flex h-[28px] w-[28px] items-center justify-center rounded-full text-ink3 transition-colors hover:bg-well hover:text-ink"
+          className="relative flex h-[28px] w-[28px] items-center justify-center rounded-full text-ink3 transition-colors duration-150 hover:bg-well hover:text-ink tactile"
         >
+          {starting ? (
+            <span className="working-orbit absolute inset-[4px] rounded-full border-[1.5px] border-warn border-r-transparent" />
+          ) : null}
           <span
             className={cx(
-              "flex h-[15px] w-[15px] items-center justify-center rounded-full border",
+              "flex h-[15px] w-[15px] items-center justify-center rounded-full border transition-colors duration-200",
               powerEngine
                 ? "border-current"
                 : "border-[color-mix(in_oklab,var(--ink3)_65%,transparent)]",
@@ -249,7 +307,11 @@ export function Topbar() {
             <Icon name="power" size={9} strokeWidth={2} />
           </span>
           {running ? (
-            <span className="absolute right-[3px] top-[3px] h-[5px] w-[5px] rounded-full bg-good breathing-dot" />
+            <PulseDot
+              color="var(--good)"
+              size={5}
+              className="absolute right-[3px] top-[3px]"
+            />
           ) : null}
         </button>
 
@@ -258,58 +320,86 @@ export function Topbar() {
             type="button"
             onClick={() => setNotificationsOpen((value) => !value)}
             title="通知"
-            className="relative flex h-[28px] w-[28px] items-center justify-center rounded-full text-ink3 transition-colors hover:bg-well hover:text-ink"
+            className="relative flex h-[28px] w-[28px] items-center justify-center rounded-full text-ink3 transition-colors duration-150 hover:bg-well hover:text-ink tactile"
           >
-            <Icon name="bell" size={15} />
+            <span className={cx("inline-flex", notifications.length > 0 && "animate-bell-ring")}>
+              <Icon name="bell" size={15} />
+            </span>
             {notifications.length ? (
-              <span className="absolute right-[5px] top-[5px] h-[5px] w-[5px] rounded-full bg-accent" />
+              <PulseDot
+                color="var(--accent)"
+                size={5}
+                className="absolute right-[5px] top-[5px]"
+              />
             ) : null}
           </button>
-          {notificationsOpen ? (
-            <div className="absolute right-0 top-[34px] z-40 w-[320px] overflow-hidden rounded-[12px] border border-line bg-surface shadow-2xl animate-fade-up">
-              <div className="flex items-center justify-between border-b border-line px-3 py-2">
-                <span className="text-[11.5px] font-semibold text-ink">通知</span>
-                <Pill tone={notifications.length ? "warn" : "neutral"}>
-                  {notifications.length}
-                </Pill>
-              </div>
-              <div className="max-h-[300px] overflow-y-auto p-1.5">
-                {notifications.length === 0 ? (
-                  <div className="px-3 py-6 text-center text-[11px] text-ink3">没有新通知</div>
-                ) : (
-                  notifications.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setPage(item.page);
-                        setNotificationsOpen(false);
-                      }}
-                      className="flex w-full items-start gap-2 rounded-[8px] px-2 py-2 text-left hover:bg-well"
-                    >
-                      <span
-                        className={cx(
-                          "mt-0.5 shrink-0",
-                          item.kind === "error" ? "text-bad" : "text-warn",
-                        )}
-                      >
-                        <Icon name="warning" size={12} />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block text-[11px] font-medium text-ink">{item.title}</span>
-                        <span className="mt-0.5 block break-words text-[10px] leading-4 text-ink3">
-                          {item.detail}
-                        </span>
-                      </span>
-                    </button>
-                  ))
-                )}
-              </div>
+          <Popover
+            open={notificationsOpen}
+            className="absolute right-0 top-[34px] z-40 w-[320px] rounded-[13px]"
+          >
+            <div className="flex items-center justify-between border-b border-line px-3 py-2">
+              <span className="text-[11.5px] font-semibold text-ink">通知</span>
+              <Pill tone={notifications.length ? "warn" : "neutral"}>
+                {notifications.length}
+              </Pill>
             </div>
-          ) : null}
+            <div className="max-h-[300px] overflow-y-auto p-1.5">
+              {notifications.length === 0 ? (
+                <div className="px-3 py-6 text-center text-[11px] text-ink3">没有新通知</div>
+              ) : (
+                notifications.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setPage(item.page);
+                      setNotificationsOpen(false);
+                    }}
+                    className="flex w-full items-start gap-2 rounded-[8px] px-2 py-2 text-left transition-colors duration-150 hover:bg-well/80 tactile"
+                  >
+                    <span
+                      className={cx(
+                        "mt-0.5 shrink-0",
+                        item.kind === "error" ? "text-bad" : "text-warn",
+                      )}
+                    >
+                      <Icon name="warning" size={12} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[11px] font-medium text-ink">{item.title}</span>
+                      <span className="mt-0.5 block break-words text-[10px] leading-4 text-ink3">
+                        {item.detail}
+                      </span>
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </Popover>
         </div>
       </div>
     </header>
+  );
+}
+
+/// 窗口级的侧栏开关：展开时贴在侧栏右上（x=190），收起时落到内容左上
+/// （x=84，红绿灯之后）。始终是同一颗按钮，用 transform 在两处之间平移；
+/// 平移和侧栏宽度、页名内边距共用同一条 200ms 曲线，不会出现接力式的
+/// 消失/重新出现。
+export function SidebarToggle() {
+  const collapsed = useApp((state) => state.sidebarCollapsed);
+  const setCollapsed = useApp((state) => state.setSidebarCollapsed);
+  return (
+    <div
+      className="absolute left-[84px] top-[12px] z-40 transition-transform duration-[260ms] ease-[var(--ease-spring)]"
+      style={{ transform: `translateX(${collapsed ? 0 : 106}px)` }}
+    >
+      <IconButton
+        icon="sidebar"
+        label={collapsed ? "显示边栏  ⌃⌘S" : "隐藏边栏  ⌃⌘S"}
+        onClick={() => setCollapsed(!collapsed)}
+      />
+    </div>
   );
 }
 
@@ -422,23 +512,26 @@ export function ThemeSync() {
 export function BootScreen() {
   const fatal = useApp((state) => state.fatal);
   return (
-    <div className="flex h-screen flex-col items-center justify-center gap-4 bg-canvas text-ink">
-      <div className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-accent-fill text-on-accent shadow-lg">
-        <Icon name="bolt" size={24} />
+    <div className="flex h-screen flex-col items-center justify-center gap-4 bg-canvas text-ink animate-fade-in">
+      <div className="relative flex h-12 w-12 items-center justify-center">
+        <span className="breathing-dot absolute inset-[-12px] rounded-full bg-accent-soft blur-lg" />
+        <div className="animate-float-slow relative flex h-12 w-12 items-center justify-center rounded-[14px] bg-accent-fill text-on-accent shadow-[0_8px_24px_-4px_var(--accent-glow)]">
+          <Icon name="bolt" size={24} />
+        </div>
       </div>
       {fatal ? (
-        <div className="max-w-[460px] text-center">
+        <div className="max-w-[460px] text-center animate-fade-up">
           <div className="text-[13px] font-semibold">界面没有连上 Rust 后端</div>
           <p className="mt-1 text-[12px] leading-5 text-ink3">{fatal}</p>
           <button
-            className="mt-4 rounded-lg border border-line px-3 py-1.5 text-[12px] hover:bg-well"
+            className="mt-4 rounded-lg border border-line px-3 py-1.5 text-[12px] hover:bg-well tactile"
             onClick={() => window.location.reload()}
           >
             重试
           </button>
         </div>
       ) : (
-        <div className="flex items-center gap-2 text-[12px] text-ink3">
+        <div className="flex items-center gap-2 text-[12px] text-ink3 animate-fade-up">
           <Spinner size={13} />
           正在读取引擎、模型与会话…
         </div>
@@ -452,57 +545,67 @@ export function ToastHost() {
   const dismiss = useApp((state) => state.dismissToast);
   if (!toasts.length) return null;
   return (
-    <div className="pointer-events-none fixed bottom-5 right-5 z-[80] flex w-[320px] flex-col gap-2">
-      {toasts.map((toast) => (
-        <div
-          key={toast.id}
-          className={cx(
-            "pointer-events-auto flex items-start gap-2.5 rounded-[12px] border bg-surface px-3 py-2.5 text-[12px] leading-4 shadow-xl animate-fade-up",
-            toast.kind === "error"
-              ? "border-[color-mix(in_oklab,var(--bad)_35%,transparent)]"
-              : toast.kind === "success"
-                ? "border-[color-mix(in_oklab,var(--good)_35%,transparent)]"
-                : toast.kind === "warning"
-                  ? "border-[color-mix(in_oklab,var(--warn)_35%,transparent)]"
-                  : "border-line",
-          )}
-        >
-          <span
+    <div className="pointer-events-none fixed bottom-5 right-5 z-[80] flex w-[332px] flex-col gap-2">
+      {toasts.map((toast) => {
+        const toneColor =
+          toast.kind === "error"
+            ? "var(--bad)"
+            : toast.kind === "success"
+              ? "var(--good)"
+              : toast.kind === "warning"
+                ? "var(--warn)"
+                : "var(--info)";
+        return (
+          <div
+            key={toast.id}
             className={cx(
-              "mt-[1px] shrink-0",
-              toast.kind === "error"
-                ? "text-bad"
-                : toast.kind === "success"
-                  ? "text-good"
-                  : toast.kind === "warning"
-                    ? "text-warn"
-                    : "text-info",
+              "glass-panel pointer-events-auto relative flex items-center gap-2.5 overflow-hidden rounded-[13px] px-3 py-2.5 text-[12px] leading-4",
+              toast.leaving ? "animate-toast-out pointer-events-none" : "animate-toast-in",
             )}
+            style={{
+              borderColor:
+                toast.kind === "info"
+                  ? undefined
+                  : `color-mix(in oklab, ${toneColor} 34%, transparent)`,
+            }}
           >
-            <Icon
-              name={
-                toast.kind === "error"
-                  ? "warning"
-                  : toast.kind === "success"
-                    ? "check"
-                    : toast.kind === "warning"
-                      ? "warning"
-                      : "info"
-              }
-              size={14}
+            <span
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+              style={{
+                color: toneColor,
+                background: `color-mix(in oklab, ${toneColor} 14%, transparent)`,
+              }}
+            >
+              <Icon
+                name={
+                  toast.kind === "error"
+                    ? "warning"
+                    : toast.kind === "success"
+                      ? "check"
+                      : toast.kind === "warning"
+                        ? "warning"
+                        : "info"
+                }
+                size={13}
+              />
+            </span>
+            <span className="selectable flex-1 text-ink">{toast.message}</span>
+            <button
+              type="button"
+              onClick={() => dismiss(toast.id)}
+              className="shrink-0 rounded-full p-1 text-ink3 transition-colors hover:bg-well hover:text-ink tactile"
+              aria-label="关闭提示"
+            >
+              <Icon name="close" size={12} />
+            </button>
+            <span
+              aria-hidden="true"
+              className="animate-toast-timer pointer-events-none absolute inset-x-0 bottom-0 h-[2px] opacity-65"
+              style={{ background: toneColor }}
             />
-          </span>
-          <span className="selectable flex-1 text-ink2">{toast.message}</span>
-          <button
-            type="button"
-            onClick={() => dismiss(toast.id)}
-            className="shrink-0 text-ink3 hover:text-ink"
-            aria-label="关闭提示"
-          >
-            <Icon name="close" size={12} />
-          </button>
-        </div>
-      ))}
+          </div>
+        );
+      })}
     </div>
   );
 }

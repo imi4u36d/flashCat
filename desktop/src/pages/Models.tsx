@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
 import { Icon } from "../components/Icon";
+import { FamilyMark } from "../components/FamilyMark";
 import { HubSheet } from "../components/HubSheet";
 import {
   Button,
@@ -15,6 +16,7 @@ import {
   Input,
   Modal,
   Pill,
+  Popover,
   Progress,
   Segmented,
   Spinner,
@@ -197,10 +199,10 @@ export function ModelsPage() {
                 onClick={() => setTab(engine.id)}
                 disabled={!engine.installed}
                 className={cx(
-                  "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition-colors",
+                  "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 tactile",
                   active
-                    ? "border-accent-line bg-accent-soft text-ink"
-                    : "border-line bg-surface text-ink2 hover:border-line-strong",
+                    ? "border-accent-line bg-accent-soft text-ink shadow-[0_2px_10px_-3px_var(--accent-glow)]"
+                    : "border-line bg-surface text-ink2 hover:border-line-strong hover:text-ink",
                   !engine.installed && "opacity-45",
                 )}
               >
@@ -244,13 +246,13 @@ export function ModelsPage() {
         ) : (
           <>
             <SectionTitle title="已安装" count={scopeModels.length} className="mt-6" />
-            <div className="space-y-1.5">
+            <div key={`installed:${tab}`} className="space-y-1.5">
               {scopeModels.length === 0 ? (
-                <div className="rounded-[12px] border border-dashed border-line px-4 py-8 text-center text-[11px] text-ink3">
+                <div className="rounded-[12px] border border-dashed border-line px-4 py-8 text-center text-[11px] text-ink3 animate-fade-in">
                   这个引擎还没有权重。从下面的推荐里挑一个，或从模型广场自定义下载。
                 </div>
               ) : (
-                scopeModels.map((model) => {
+                scopeModels.map((model, index) => {
                   const engine = engines.find((row) => row.id === model.engine)!;
                   const key = `${model.engine}:${model.id}`;
                   const resident =
@@ -261,6 +263,7 @@ export function ModelsPage() {
                     <ModelRowView
                       key={key}
                       model={model}
+                      index={index}
                       resident={resident}
                       current={current}
                       memoryGb={recMeta.get(model.id)?.memoryGb}
@@ -310,8 +313,8 @@ export function ModelsPage() {
                       : "按这台 Mac 的内存没有可推荐档位；可以从模型广场自定义下载一个更小的权重。"}
                   </div>
                 ) : (
-                  <div className="space-y-1.5">
-                    {recs.map((row) => {
+                  <div key={`recs:${tab}`} className="space-y-1.5">
+                    {recs.map((row, index) => {
                       const task = snapshot.downloads.find(
                         (item) =>
                           item.engine === scope.id &&
@@ -321,6 +324,7 @@ export function ModelsPage() {
                         <RecommendationRow
                           key={row.id}
                           row={row}
+                          index={index}
                           task={task}
                           onDownload={() => void downloadRecommendation(scope, row)}
                           onPause={() => task && void api.pauseDownload(task.id)}
@@ -471,6 +475,7 @@ function SectionTitle({
 
 function ModelRowView({
   model,
+  index,
   resident,
   current,
   memoryGb,
@@ -484,6 +489,7 @@ function ModelRowView({
   onDelete,
 }: {
   model: ModelRow;
+  index: number;
   resident: boolean;
   current: boolean;
   memoryGb?: number;
@@ -501,14 +507,18 @@ function ModelRowView({
   return (
     <div
       className={cx(
-        "group flex h-[58px] items-center gap-3 rounded-[12px] border px-3.5 transition-colors",
+        "interactive-card stagger-item group relative flex h-[58px] items-center gap-3 rounded-[12px] border px-3.5 surface-card",
         current
           ? "border-accent-line bg-accent-soft"
-          : "border-line bg-surface hover:border-line-strong",
+          : "border-line bg-surface",
         hidden && "opacity-55",
       )}
+      style={{ "--stagger": Math.min(index, 10) } as CSSProperties}
     >
-      <ModelMark size={30} />
+      {resident || current ? (
+        <span className="animate-pop-in absolute left-1 top-1/2 h-6 w-[3px] -translate-y-1/2 rounded-full bg-accent" />
+      ) : null}
+      <FamilyMark id={model.id} hint={model.family} size={30} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <span className="truncate text-[13px] font-semibold text-ink">{displayModel(model.id)}</span>
@@ -516,7 +526,7 @@ function ModelRowView({
             type="button"
             onClick={onToggleHidden}
             title={hidden ? "显示这个模型" : "隐藏这个模型"}
-            className="shrink-0 text-ink3 hover:text-ink2"
+            className="shrink-0 text-ink3 transition-colors hover:text-ink2 tactile"
           >
             <Icon name="eye" size={12} />
           </button>
@@ -538,7 +548,7 @@ function ModelRowView({
             type="button"
             onClick={onUse}
             disabled={busy}
-            className="inline-flex h-[26px] min-w-[52px] items-center justify-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)]"
+            className="inline-flex h-[26px] min-w-[52px] items-center justify-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2 transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)] hover:text-ink tactile"
           >
             {busy ? <Spinner size={10} /> : "使用"}
           </button>
@@ -547,37 +557,38 @@ function ModelRowView({
           <button
             type="button"
             onClick={() => setMenuOpen((value) => !value)}
-            className="flex h-[26px] w-[26px] items-center justify-center rounded-full border border-line text-ink3 hover:text-ink"
+            className="flex h-[26px] w-[26px] items-center justify-center rounded-full border border-line text-ink3 transition-colors hover:border-line-strong hover:text-ink tactile"
             aria-label="模型操作"
           >
             <Icon name="more" size={13} />
           </button>
-          {menuOpen ? (
-            <div className="absolute right-0 top-[30px] z-30 w-[160px] overflow-hidden rounded-[9px] border border-line bg-surface py-1 shadow-xl animate-fade-in">
-              <RowMenu icon="folder" label="显示权重目录" onClick={() => { setMenuOpen(false); onReveal(); }} />
-              <RowMenu icon="copy" label="复制模型 id" onClick={() => { setMenuOpen(false); void navigator.clipboard.writeText(model.id); }} />
-              {onDraft ? (
-                <RowMenu
-                  icon="spark"
-                  label="DFlash2 草稿头"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onDraft();
-                  }}
-                />
-              ) : null}
-              <div className="my-1 h-px bg-line" />
+          <Popover
+            open={menuOpen}
+            className="absolute right-0 top-[30px] z-30 w-[160px] py-1"
+          >
+            <RowMenu icon="folder" label="显示权重目录" onClick={() => { setMenuOpen(false); onReveal(); }} />
+            <RowMenu icon="copy" label="复制模型 id" onClick={() => { setMenuOpen(false); void navigator.clipboard.writeText(model.id); }} />
+            {onDraft ? (
               <RowMenu
-                icon="trash"
-                label="删除"
-                danger
+                icon="spark"
+                label="DFlash2 草稿头"
                 onClick={() => {
                   setMenuOpen(false);
-                  onDelete();
+                  onDraft();
                 }}
               />
-            </div>
-          ) : null}
+            ) : null}
+            <div className="my-1 h-px bg-line" />
+            <RowMenu
+              icon="trash"
+              label="删除"
+              danger
+              onClick={() => {
+                setMenuOpen(false);
+                onDelete();
+              }}
+            />
+          </Popover>
         </div>
       </div>
     </div>
@@ -612,12 +623,14 @@ function RowMenu({
 
 function RecommendationRow({
   row,
+  index,
   task,
   onDownload,
   onPause,
   onResume,
 }: {
   row: Recommendation;
+  index: number;
   task?: DownloadTask;
   onDownload: () => void;
   onPause: () => void;
@@ -627,8 +640,11 @@ function RecommendationRow({
     task && (task.state === "downloading" || task.state === "pending" || task.state === "paused");
   const fraction = task && task.total > 0 ? task.received / task.total : 0;
   return (
-    <div className="group flex h-[58px] items-center gap-3 rounded-[12px] border border-line bg-surface px-3.5 transition-colors hover:border-line-strong">
-      <ModelMark size={30} />
+    <div
+      className="interactive-card stagger-item group flex h-[58px] items-center gap-3 rounded-[12px] border border-line bg-surface px-3.5 surface-card"
+      style={{ "--stagger": Math.min(index, 10) } as CSSProperties}
+    >
+      <FamilyMark id={row.repo || row.id} hint={row.name} size={30} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[12.5px] font-semibold text-ink">{row.name}</div>
         <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-ink3">
@@ -639,7 +655,7 @@ function RecommendationRow({
             <span className="ml-1 font-mono text-accent">{Math.round(fraction * 100)}%</span>
           ) : null}
         </div>
-        {active ? <Progress value={fraction} className="mt-1.5 h-1" /> : null}
+        {active ? <Progress value={fraction} animated={task?.state === "downloading"} className="mt-1.5 h-1" /> : null}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {row.installed ? (
@@ -650,7 +666,7 @@ function RecommendationRow({
           <button
             type="button"
             onClick={task?.state === "paused" ? onResume : onPause}
-            className="inline-flex h-[26px] items-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2"
+            className="inline-flex h-[26px] items-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2 transition-colors hover:text-ink tactile"
           >
             <Icon name={task?.state === "paused" ? "play" : "pause"} size={10} />
             {task?.state === "paused" ? "继续" : "暂停"}
@@ -659,7 +675,7 @@ function RecommendationRow({
           <button
             type="button"
             onClick={onDownload}
-            className="inline-flex h-[26px] items-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)]"
+            className="inline-flex h-[26px] items-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2 transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)] hover:text-ink tactile"
           >
             <Icon name="download" size={11} />
             下载
@@ -667,7 +683,7 @@ function RecommendationRow({
         )}
         <button
           type="button"
-          className="flex h-[26px] w-[26px] items-center justify-center rounded-full border border-line text-ink3 hover:text-ink"
+          className="flex h-[26px] w-[26px] items-center justify-center rounded-full border border-line text-ink3 transition-colors hover:border-line-strong hover:text-ink tactile"
           onClick={onDownload}
           aria-label="下载"
         >
@@ -1180,16 +1196,5 @@ function CustomDownloadModal({
         </p>
       </div>
     </Modal>
-  );
-}
-
-function ModelMark({ size = 30 }: { size?: number }) {
-  return (
-    <span
-      className="inline-flex shrink-0 items-center justify-center rounded-[8px] bg-[color-mix(in_oklab,#3B82F6_12%,var(--surface))] text-[#3B82F6]"
-      style={{ width: size, height: size }}
-    >
-      <Icon name="models" size={size * 0.52} />
-    </span>
   );
 }

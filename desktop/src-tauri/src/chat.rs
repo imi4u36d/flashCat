@@ -147,6 +147,10 @@ impl ChatStore {
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        // Older builds wrote a thread per 「新建对话」 click, so history can
+        // still hold rows that never received a message. They are the draft,
+        // not a conversation: drop them instead of listing them forever.
+        threads.retain(|thread| !thread.messages.is_empty());
         for thread in &mut threads {
             if thread.id.is_empty() {
                 thread.id = uuid::Uuid::new_v4().to_string();
@@ -227,6 +231,33 @@ impl ChatStore {
     }
 
     pub fn new_thread(&self, workspace_id: Option<String>) -> ChatThread {
+        // A blank conversation is a draft, not a row. Clicking 「新建对话」 again
+        // (or a stuck repeat) must reuse it instead of stacking empty sessions
+        // that later land in history the moment any thread gets its first
+        // message. This matches the native app, which only lists a thread once
+        // its first turn starts.
+        let mut state = self.state.lock();
+        let reused = {
+            let mut reused = None;
+            if let Some(id) = state.active_thread.clone() {
+                if let Some(thread) = state
+                    .threads
+                    .iter_mut()
+                    .find(|thread| thread.id == id && thread.messages.is_empty())
+                {
+                    thread.workspace_id = workspace_id.clone();
+                    reused = Some(thread.clone());
+                }
+            }
+            reused
+        };
+        if let Some(thread) = reused {
+            state.conversation.clear();
+            drop(state);
+            self.persist_active();
+            self.persist_conversation(&[]);
+            return thread;
+        }
         let thread = ChatThread {
             id: uuid::Uuid::new_v4().to_string(),
             title: "新对话".into(),
@@ -234,7 +265,6 @@ impl ChatStore {
             workspace_id,
             ..ChatThread::default()
         };
-        let mut state = self.state.lock();
         state.conversation.clear();
         state.active_thread = Some(thread.id.clone());
         state.threads.push(thread.clone());
@@ -425,9 +455,15 @@ impl ChatStore {
     }
 
     fn persist_threads(&self, threads: &[ChatThread]) {
-        let mut threads = threads.to_vec();
-        threads.truncate(200);
-        let _ = write_json(&self.history_path, &threads);
+        // Blank conversations live only in memory: the draft must not occupy a
+        // history slot, or every visit to 「新建对话」 would add one more.
+        let mut rows: Vec<ChatThread> = threads
+            .iter()
+            .filter(|thread| !thread.messages.is_empty())
+            .cloned()
+            .collect();
+        rows.truncate(200);
+        let _ = write_json(&self.history_path, &rows);
     }
 
     fn persist_conversation(&self, conversation: &[ChatMessage]) {
@@ -502,9 +538,10 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         .capabilities
         .iter()
         .any(|capability| capability == "tool-use");
-    let tools_allowed = workspace.is_some()
-        && tool_capable
-        && crate::tools::available(state, request.thread_id);
+    // A workspace and the enabled toolbox decide whether this turn has tools at
+    // all; `tool-use` only picks the wire format. Engines that never declared it
+    // still get the catalog and answer with a ```tool block (native parity).
+    let tools_allowed = workspace.is_some() && crate::tools::available(state, request.thread_id);
 
     state.emit(
         "chat://phase",
@@ -515,6 +552,11 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         .prepare_model(state, request.engine, request.model)
         .await?;
     let port = view.port.ok_or_else(|| "引擎没有可用端口".to_string())?;
+    // 模型已经可用：准备阶段到此结束，后续只留「工作中」一行（与原生一致）。
+    state.emit(
+        "chat://phase",
+        json!({"threadId": request.thread_id, "turnId": request.turn_id, "phase": ""}),
+    );
     let client = &state.http;
     let meter_id = state
         .meter
@@ -533,7 +575,7 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
 
     while rounds < 4 {
         rounds += 1;
-        let settings = state.settings.read().value.clone();
+        let mut settings = state.settings.read().value.clone();
         // Re-read on every round: tool.create / delete can change the table in
         // the middle of one turn, and the next request must see it.
         let tool_definitions = if tools_allowed {
@@ -542,13 +584,19 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
             Vec::new()
         };
         let tools_enabled = tools_allowed && !tool_definitions.is_empty();
-        let body = build_request(
-            &settings,
-            request.model,
-            &messages,
-            &extra,
-            &tool_definitions,
-        )?;
+        if tools_enabled {
+            if let Some(root) = workspace.as_deref() {
+                let guidance = crate::tools::guidance(state, root, tool_capable);
+                settings.system_prompt = match settings.system_prompt.trim() {
+                    "" => guidance,
+                    base => format!("{base}\n\n{guidance}"),
+                };
+            }
+        }
+        // Native-format engines take the JSON schema; everyone else sees only
+        // the catalog in the system prompt and replies in text.
+        let wire_tools: &[Value] = if tool_capable { &tool_definitions } else { &[] };
+        let body = build_request(&settings, request.model, &messages, &extra, wire_tools)?;
         let response = client
             .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
             .header("Accept", "text/event-stream")
@@ -669,6 +717,20 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
             }
         }
 
+        // Text-protocol engines answer with a ```tool block mixed into the
+        // prose. Pull the calls out before the visible text is accumulated, so
+        // the transcript never shows the wire format the model was taught.
+        let mut raw_text_calls = false;
+        let mut raw_content = String::new();
+        if !interrupted && tools_enabled && round_calls.is_empty() {
+            let parsed = crate::text_tools::parse(&round_content);
+            if !parsed.calls.is_empty() {
+                raw_content = std::mem::take(&mut round_content);
+                round_calls = parsed.calls;
+                round_content = parsed.visible;
+                raw_text_calls = true;
+            }
+        }
         if !round_content.is_empty() {
             if !content.is_empty() {
                 content.push_str("\n\n");
@@ -691,13 +753,6 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
             );
         }
 
-        if !interrupted && tools_enabled && round_calls.is_empty() {
-            let parsed = crate::text_tools::parse(&round_content);
-            if !parsed.calls.is_empty() {
-                round_calls = parsed.calls;
-                round_content = parsed.visible;
-            }
-        }
         if interrupted || !tools_enabled || round_calls.is_empty() {
             all_calls.extend(round_calls);
             break;
@@ -746,24 +801,41 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                 break;
             }
         }
-        let mut assistant_row = json!({
-            "role": "assistant",
-            "tool_calls": round_calls.iter().map(|call| json!({
-                "id": call.id,
-                "type": "function",
-                "function": {"name": call.name, "arguments": call.arguments}
-            })).collect::<Vec<_>>()
-        });
-        if !round_content.is_empty() {
-            assistant_row["content"] = Value::String(round_content);
-        }
-        extra.push(assistant_row);
-        for result in &round_results {
-            extra.push(json!({
-                "role": "tool",
-                "tool_call_id": result.call_id,
-                "content": result.content,
-            }));
+        if raw_text_calls {
+            // The text protocol has no wire-level call/result pairing: replay
+            // the model's own block, then hand each result back as a user turn,
+            // the same shape the native app sends.
+            extra.push(json!({"role": "assistant", "content": raw_content}));
+            for (index, result) in round_results.iter().enumerate() {
+                let name = round_calls
+                    .get(index)
+                    .map(|call| call.name.as_str())
+                    .unwrap_or("tool");
+                extra.push(json!({
+                    "role": "user",
+                    "content": format!("工具 {name} 的结果（{}）：\n{}", result.call_id, result.content),
+                }));
+            }
+        } else {
+            let mut assistant_row = json!({
+                "role": "assistant",
+                "tool_calls": round_calls.iter().map(|call| json!({
+                    "id": call.id,
+                    "type": "function",
+                    "function": {"name": call.name, "arguments": call.arguments}
+                })).collect::<Vec<_>>()
+            });
+            if !round_content.is_empty() {
+                assistant_row["content"] = Value::String(round_content);
+            }
+            extra.push(assistant_row);
+            for result in &round_results {
+                extra.push(json!({
+                    "role": "tool",
+                    "tool_call_id": result.call_id,
+                    "content": result.content,
+                }));
+            }
         }
         all_results.extend(round_results);
         all_calls.extend(round_calls);
@@ -1046,6 +1118,76 @@ mod tests {
             content: content.into(),
             ..ChatMessage::default()
         }
+    }
+
+    fn temp_paths() -> Paths {
+        let root = std::env::temp_dir().join(format!("flashcat-chat-test-{}", uuid::Uuid::new_v4()));
+        Paths {
+            home: root.clone(),
+            support: root.clone(),
+            logs: root,
+        }
+    }
+
+    #[test]
+    fn new_chat_reuses_the_blank_conversation() {
+        let paths = temp_paths();
+        let store = ChatStore::load(&paths);
+        let first = store.new_thread(None);
+        let second = store.new_thread(Some("/tmp/workspace".into()));
+        assert_eq!(first.id, second.id);
+        assert_eq!(second.workspace_id.as_deref(), Some("/tmp/workspace"));
+        assert_eq!(store.snapshot().threads.len(), 1);
+        let _ = std::fs::remove_dir_all(&paths.support);
+    }
+
+    #[test]
+    fn blank_conversations_never_reach_history() {
+        let paths = temp_paths();
+        let store = ChatStore::load(&paths);
+        let saved = store.new_thread(None);
+        store.append(&saved.id, ChatMessage::user("你好".into(), None, Vec::new()));
+        let blank = store.new_thread(None);
+        assert_ne!(blank.id, saved.id);
+        // Any persist flushes the whole in-memory table; the draft must not ride along.
+        store.rename_thread(&saved.id, "改过的标题");
+        let rows: Vec<ChatThread> =
+            serde_json::from_str(&std::fs::read_to_string(paths.history_file()).unwrap()).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, saved.id);
+        assert_eq!(rows[0].title, "改过的标题");
+        let _ = std::fs::remove_dir_all(&paths.support);
+    }
+
+    #[test]
+    fn load_drops_blank_threads_left_by_older_builds() {
+        let paths = temp_paths();
+        let mut full = ChatThread {
+            id: "saved".into(),
+            title: "有内容".into(),
+            updated_at: now_seconds(),
+            ..ChatThread::default()
+        };
+        full.messages
+            .push(ChatMessage::user("你好".into(), None, Vec::new()));
+        let blank = ChatThread {
+            id: "blank".into(),
+            title: "新对话".into(),
+            updated_at: now_seconds(),
+            ..ChatThread::default()
+        };
+        write_json(&paths.history_file(), &[full, blank]).unwrap();
+        write_json(
+            &paths.support.join("chat-active.json"),
+            &json!({"threadId": "blank"}),
+        )
+        .unwrap();
+        let store = ChatStore::load(&paths);
+        let snapshot = store.snapshot();
+        assert_eq!(snapshot.threads.len(), 1);
+        assert_eq!(snapshot.threads[0].id, "saved");
+        assert_eq!(snapshot.active_thread_id, None);
+        let _ = std::fs::remove_dir_all(&paths.support);
     }
 
     #[test]

@@ -87,6 +87,62 @@ pub fn definitions_for(tools: &[crate::toolbox::ToolDefinition]) -> Vec<Value> {
         .collect()
 }
 
+/// The one system-prompt block that tells an agent what it may do. It is always
+/// injected while tools are allowed: `native` only decides whether the engine
+/// also receives a `tools` schema, so an engine without `tool-use` still gets
+/// the catalog and the ```tool wire format (see `text_tools::parse`).
+pub fn guidance(state: &AppState, workspace: &str, native: bool) -> String {
+    guidance_for(&state.toolbox.enabled_tools(), workspace, native)
+}
+
+pub fn guidance_for(tools: &[ToolDefinition], workspace: &str, native: bool) -> String {
+    let mut lines = vec![
+        format!("你正在工作目录「{workspace}」里工作。文件工具只能访问这个目录。"),
+        "写入、移动、删除文件前会请用户确认；被拒绝后不要重复请求。".to_string(),
+    ];
+    if !native {
+        lines.push("每次只输出一个 ```tool 代码块，JSON 使用双引号：".to_string());
+        lines.push(
+            "```tool\n{\"name\":\"fs.list\",\"arguments\":{\"path\":\".\"}}\n```".to_string(),
+        );
+    }
+    lines.push("可用工具：".to_string());
+    for tool in tools {
+        let inputs = tool
+            .parameters
+            .iter()
+            .map(|parameter| {
+                format!(
+                    "{}:{}{}",
+                    parameter.name,
+                    parameter.kind,
+                    if parameter.required { "" } else { "?" }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        lines.push(format!(
+            "- {} — {}{}",
+            tool.id,
+            tool.summary,
+            if inputs.is_empty() {
+                String::new()
+            } else {
+                format!("（{inputs}）")
+            }
+        ));
+    }
+    if tools.iter().any(|tool| tool.meta_action.is_some()) {
+        lines.push(
+            "用户要求新建、修改或删除工具时，使用 tool.create / tool.update / tool.delete。工具定义是 JSON；steps 只允许 fs.list/read/search/write/copy/move/mkdir/delete、filter.extensions、template，不能把 tool.* 写进 steps。修改要提交完整定义，并等待用户批准。".to_string(),
+        );
+        lines.push(
+            "工具定义示例：{\"id\":\"todo\",\"title\":\"找 TODO\",\"summary\":\"在当前目录搜索 TODO。\",\"parameters\":[{\"name\":\"path\",\"type\":\"string\"}],\"steps\":[{\"operation\":\"fs.search\",\"arguments\":{\"query\":\"TODO\",\"path\":\"{{path}}\"},\"output\":\"hits\"}]}".to_string(),
+        );
+    }
+    lines.join("\n")
+}
+
 pub async fn execute(
     state: &Arc<AppState>,
     thread_id: &str,
@@ -1154,6 +1210,30 @@ mod tests {
             assert!(row["function"]["name"].as_str().unwrap().contains('.'));
             assert_eq!(row["function"]["parameters"]["type"], "object");
         }
+    }
+
+    #[test]
+    fn guidance_switches_to_the_text_protocol_when_the_engine_cannot_call_tools() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../plugins/com.flashcat.toolbox/plugin.json"
+        ))
+        .unwrap();
+        let seeds = crate::toolbox::from_manifest_values(
+            manifest
+                .get("tools")
+                .and_then(|tools| tools.as_array())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+        );
+        let native = guidance_for(&seeds, "/tmp/project", true);
+        assert!(native.contains("可用工具："));
+        assert!(native.contains("- fs.list — "));
+        assert!(native.contains("tool.create"));
+        assert!(!native.contains("```tool"));
+
+        let text = guidance_for(&seeds, "/tmp/project", false);
+        assert!(text.contains("/tmp/project"));
+        assert!(text.contains("```tool\n{\"name\":\"fs.list\""));
     }
 
     #[test]

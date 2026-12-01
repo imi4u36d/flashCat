@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
 import { Icon } from "../components/Icon";
-import { LocalImage, Modal, Segmented } from "../components/ui";
+import { LocalImage, Modal, Segmented, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { shortModel } from "../lib/format";
 import { useApp } from "../store";
@@ -68,6 +68,24 @@ export function GalleryPage() {
     if (tab === "image" && !hasImages && hasVideos) setTab("video");
   }, [tab, hasImages, hasVideos]);
   const visible = items.filter((item) => item.kind === tab);
+  const activeIndex = active ? visible.findIndex((item) => item.id === active.id) : -1;
+
+  useEffect(() => {
+    if (!active || visible.length <= 1) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        const prev = (activeIndex - 1 + visible.length) % visible.length;
+        setActive(visible[prev]);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        const next = (activeIndex + 1) % visible.length;
+        setActive(visible[next]);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active, activeIndex, visible]);
 
   return (
     <div className="h-full overflow-y-auto">
@@ -84,7 +102,7 @@ export function GalleryPage() {
         </div>
 
         {visible.length === 0 ? (
-          <div className="flex min-h-[calc(100vh-230px)] flex-col items-center justify-center px-6 text-center">
+          <div className="flex min-h-[calc(100vh-230px)] flex-col items-center justify-center px-6 text-center animate-fade-up">
             <Icon name={tab === "image" ? "image" : "film"} size={24} className="text-ink3" />
             <div className="mt-3 text-[12.5px] font-semibold text-ink">
               {tab === "image" ? "还没有生成的图片" : "还没有生成的视频"}
@@ -97,27 +115,27 @@ export function GalleryPage() {
             <button
               type="button"
               onClick={() => setPage("chat")}
-              className="mt-3 inline-flex h-[28px] items-center rounded-full bg-[#1d1d1f] px-3.5 text-[11.5px] font-medium hover:brightness-110 dark:bg-white"
-              style={{ color: "#ffffff" }}
+              className="mt-3 inline-flex h-[28px] items-center rounded-full bg-[#1d1d1f] px-3.5 text-[11.5px] font-medium text-white transition-[filter,transform] hover:brightness-110 dark:bg-white dark:text-[#1d1d1f] tactile"
             >
               前往对话
             </button>
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
-            {visible.map((item) =>
+            {visible.map((item, index) =>
               item.kind === "image" ? (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setActive(item)}
-                  className="group relative aspect-square overflow-hidden rounded-[12px] border border-line bg-well"
+                  className="stagger-item group relative aspect-square overflow-hidden rounded-[12px] border border-line bg-well transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-[var(--shadow-card-hover)] tactile"
+                  style={{ "--stagger": Math.min(index, 12) } as CSSProperties}
                 >
                   <LocalImage
                     path={item.path}
-                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                    className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-[1.03]"
                   />
-                  <div className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-black/60 to-transparent px-3 pb-2.5 pt-8 text-left text-[10.5px] text-white transition-transform group-hover:translate-y-0">
+                  <div className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-black/70 via-black/35 to-transparent px-3 pb-2.5 pt-8 text-left text-[10.5px] text-white backdrop-blur-[2px] transition-transform duration-200 ease-[var(--ease-spring)] group-hover:translate-y-0">
                     {item.model}
                   </div>
                 </button>
@@ -126,7 +144,8 @@ export function GalleryPage() {
                   key={item.id}
                   type="button"
                   onClick={() => setActive(item)}
-                  className="group relative aspect-square overflow-hidden rounded-[12px] border border-line bg-black text-ink3 hover:border-line-strong"
+                  className="stagger-item group relative aspect-square overflow-hidden rounded-[12px] border border-line bg-black text-ink3 transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-[var(--shadow-card-hover)] tactile"
+                  style={{ "--stagger": Math.min(index, 12) } as CSSProperties}
                 >
                   <video
                     muted
@@ -141,7 +160,7 @@ export function GalleryPage() {
                     className="h-full w-full object-cover opacity-90 transition-opacity group-hover:opacity-100"
                   />
                   <span className="absolute inset-0 flex items-center justify-center">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-transform duration-200 ease-[var(--ease-spring-snappy)] group-hover:scale-110">
                       <Icon name="play" size={13} />
                     </span>
                   </span>
@@ -158,14 +177,21 @@ export function GalleryPage() {
       <Modal
         open={Boolean(active)}
         onClose={() => setActive(null)}
-        title="生成结果"
+        title={
+          active
+            ? visible.length > 1
+              ? `生成结果 (${activeIndex + 1}/${visible.length})`
+              : "生成结果"
+            : "生成结果"
+        }
         width={760}
       >
         {active ? (
           <div className="space-y-3">
-            <div className="overflow-hidden rounded-[12px] border border-line bg-black">
+            <div className="relative overflow-hidden rounded-[12px] border border-line bg-black">
               {active.kind === "video" ? (
                 <video
+                  key={active.id}
                   controls
                   autoPlay
                   preload="metadata"
@@ -173,8 +199,38 @@ export function GalleryPage() {
                   className="max-h-[62vh] w-full"
                 />
               ) : (
-                <LocalImage path={active.path} className="max-h-[62vh] w-full object-contain" />
+                <LocalImage
+                  key={active.id}
+                  path={active.path}
+                  className="max-h-[62vh] w-full object-contain animate-fade-in"
+                />
               )}
+              {visible.length > 1 ? (
+                <>
+                  <button
+                    type="button"
+                    aria-label="上一张"
+                    onClick={() => {
+                      const prev = (activeIndex - 1 + visible.length) % visible.length;
+                      setActive(visible[prev]);
+                    }}
+                    className="glass-panel absolute left-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-ink2 transition-colors hover:text-ink tactile"
+                  >
+                    <Icon name="chevronLeft" size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="下一张"
+                    onClick={() => {
+                      const next = (activeIndex + 1) % visible.length;
+                      setActive(visible[next]);
+                    }}
+                    className="glass-panel absolute right-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-ink2 transition-colors hover:text-ink tactile"
+                  >
+                    <Icon name="chevronRight" size={14} />
+                  </button>
+                </>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-ink3">
               <span className="font-mono">{active.model}</span>
@@ -182,7 +238,7 @@ export function GalleryPage() {
               <button
                 type="button"
                 onClick={() => void api.revealPath(active.path)}
-                className="ml-auto inline-flex items-center gap-1 text-accent hover:underline"
+                className={cx("ml-auto inline-flex items-center gap-1 text-accent hover:underline tactile")}
               >
                 <Icon name="folder" size={11} />
                 显示文件

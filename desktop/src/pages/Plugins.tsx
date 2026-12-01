@@ -291,7 +291,7 @@ function PluginCard({
   toolCount?: number;
 }) {
   return (
-    <Card className={cx("flex flex-col p-4", !plugin.enabled && "opacity-65")}>
+    <Card interactive className={cx("flex flex-col p-4", !plugin.enabled && "opacity-65")}>
       <div className="flex items-start gap-3">
         <span
           className={cx(
@@ -338,10 +338,14 @@ function PluginCard({
         <button
           type="button"
           onClick={onOpen}
-          className="inline-flex items-center gap-1 text-[10.5px] font-medium text-accent hover:underline"
+          className="group inline-flex items-center gap-1 text-[10.5px] font-medium text-accent hover:underline tactile"
         >
           详情
-          <Icon name="chevronRight" size={10} />
+          <Icon
+            name="chevronRight"
+            size={10}
+            className="transition-transform duration-150 group-hover:translate-x-0.5"
+          />
         </button>
       </div>
     </Card>

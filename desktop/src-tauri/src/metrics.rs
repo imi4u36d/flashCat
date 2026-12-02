@@ -7,9 +7,34 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tauri::{AppHandle, Emitter};
 
 use crate::logs::now_seconds;
 use crate::paths::Paths;
+
+const LIVE_WINDOW_SECONDS: f64 = 1.0;
+const LIVE_MIN_ELAPSED_SECONDS: f64 = 0.35;
+const LIVE_HOLD_SECONDS: f64 = 0.8;
+const LIVE_STALE_SECONDS: f64 = 1.5;
+
+/// Estimate fractional token count for a streaming delta, matching the native
+/// `TokenEstimator` weights so tiny SSE chunks still contribute smoothly.
+pub fn estimate_fractional_tokens(text: &str) -> f64 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let mut weighted = 0.0;
+    for ch in text.chars() {
+        let code = ch as u32;
+        let is_wide = matches!(
+            code,
+            0x2E80..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF
+        );
+        weighted += if is_wide { 1.0 } else { 0.25 };
+    }
+    weighted
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,7 +107,10 @@ struct Active {
     client: String,
     started: f64,
     first_token: Option<f64>,
+    last_token: Option<f64>,
     tokens: u64,
+    fractional_tokens: f64,
+    arrivals: VecDeque<(f64, f64)>,
 }
 
 struct Inner {
@@ -132,7 +160,10 @@ impl Meter {
                 client: client.to_string(),
                 started: now,
                 first_token: None,
+                last_token: None,
                 tokens: 0,
+                fractional_tokens: 0.0,
+                arrivals: VecDeque::new(),
             },
         );
         id
@@ -147,13 +178,33 @@ impl Meter {
         }
     }
 
-    pub fn add_tokens(&self, id: &str, tokens: u64) {
-        if tokens == 0 {
+    pub fn add_text(&self, id: &str, text: &str) {
+        let tokens = estimate_fractional_tokens(text);
+        if tokens > 0.0 {
+            self.add_fractional_tokens(id, tokens);
+        }
+    }
+
+    pub fn add_fractional_tokens(&self, id: &str, tokens: f64) {
+        if tokens <= 0.0 {
             return;
         }
+        let now = now_seconds();
         let mut inner = self.inner.lock();
         if let Some(active) = inner.active.get_mut(id) {
-            active.tokens = active.tokens.saturating_add(tokens);
+            active.first_token.get_or_insert(now);
+            active.last_token = Some(now);
+            active.fractional_tokens += tokens;
+            active.tokens = active.fractional_tokens.ceil() as u64;
+            active.arrivals.push_back((now, tokens));
+            let cutoff = now - 2.0;
+            while let Some(&(at, _)) = active.arrivals.front() {
+                if at < cutoff {
+                    active.arrivals.pop_front();
+                } else {
+                    break;
+                }
+            }
         }
     }
 
@@ -226,10 +277,6 @@ impl Meter {
             .values()
             .map(|active| {
                 let elapsed = (now - active.started).max(0.0);
-                let decode = active
-                    .first_token
-                    .map(|first| (now - first).max(0.001))
-                    .unwrap_or(elapsed);
                 ActiveProgress {
                     id: active.id.clone(),
                     model: active.model.clone(),
@@ -240,11 +287,7 @@ impl Meter {
                     first_token_seconds: active
                         .first_token
                         .map(|first| (first - active.started).max(0.0)),
-                    tps: if active.tokens > 0 {
-                        Some(active.tokens as f64 / decode)
-                    } else {
-                        None
-                    },
+                    tps: live_window_rate(active, now),
                 }
             })
             .collect();
@@ -258,14 +301,39 @@ impl Meter {
         }
     }
 
-    /// Wall-clock sampler for the overview's 60-second curve. It measures the
-    /// aggregate of all active requests; a quiet minute decays to zero instead
-    /// of leaving the last request's final rate pinned to the right edge.
-    pub fn spawn_sampler(self: Arc<Self>) {
+    fn live_summary(&self) -> (f64, usize) {
+        let now = now_seconds();
+        let inner = self.inner.lock();
+        let active_count = inner.active.len();
+        let live_tps: f64 = inner
+            .active
+            .values()
+            .filter_map(|active| live_window_rate(active, now))
+            .sum();
+        (live_tps, active_count)
+    }
+
+    /// Wall-clock sampler for the overview's 60-second curve and live topbar
+    /// decode rate notifications. Measures aggregate active requests; quiet
+    /// periods decay to zero and stop emitting once idle.
+    pub fn spawn_sampler(self: Arc<Self>, app: AppHandle) {
         tauri::async_runtime::spawn(async move {
+            let mut last_active = false;
             loop {
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                 self.sample();
+                let (live_tps, active_count) = self.live_summary();
+                let is_active = live_tps > 0.05;
+                if is_active || last_active {
+                    let _ = app.emit(
+                        "metrics://live",
+                        json!({
+                            "liveTps": if is_active { live_tps } else { 0.0 },
+                            "active": active_count,
+                        }),
+                    );
+                    last_active = is_active;
+                }
             }
         });
     }
@@ -302,5 +370,98 @@ impl Meter {
         }
         let text = serde_json::to_string_pretty(usage).map_err(|error| error.to_string())?;
         std::fs::write(&self.usage_path, text).map_err(|error| error.to_string())
+    }
+}
+
+fn live_window_rate(active: &Active, now: f64) -> Option<f64> {
+    let first = active.first_token?;
+    let last = active.last_token?;
+    if active.arrivals.is_empty() || now - first < 0.05 {
+        return None;
+    }
+    let tail = (now - last).max(0.0);
+    if tail >= LIVE_STALE_SECONDS {
+        return None;
+    }
+    let cutoff = last - LIVE_WINDOW_SECONDS;
+    let sum: f64 = active
+        .arrivals
+        .iter()
+        .filter(|&&(at, _)| at > cutoff && at <= last)
+        .map(|&(_, tokens)| tokens)
+        .sum();
+    if sum <= 0.0 {
+        return None;
+    }
+    let span = (last - first).max(0.0).clamp(LIVE_MIN_ELAPSED_SECONDS, LIVE_WINDOW_SECONDS);
+    let held = sum / span;
+    if tail <= LIVE_HOLD_SECONDS {
+        return Some(held);
+    }
+    let fade = ((LIVE_STALE_SECONDS - tail) / (LIVE_STALE_SECONDS - LIVE_HOLD_SECONDS)).clamp(0.0, 1.0);
+    let decayed = held * fade;
+    if decayed > 0.01 {
+        Some(decayed)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_active(first: f64, points: &[(f64, f64)]) -> Active {
+        let mut arrivals = VecDeque::new();
+        let mut total = 0.0;
+        let mut last = None;
+        for &(at, tokens) in points {
+            arrivals.push_back((at, tokens));
+            total += tokens;
+            last = Some(at);
+        }
+        Active {
+            id: "turn-1".into(),
+            model: "test-model".into(),
+            engine: "splash".into(),
+            protocol: "chat".into(),
+            client: "flashCat".into(),
+            started: first - 0.1,
+            first_token: Some(first),
+            last_token: last,
+            tokens: total.ceil() as u64,
+            fractional_tokens: total,
+            arrivals,
+        }
+    }
+
+    #[test]
+    fn fractional_tokens_weights_cjk_and_ascii() {
+        assert!((estimate_fractional_tokens("") - 0.0).abs() < 1e-6);
+        assert!((estimate_fractional_tokens("abcd") - 1.0).abs() < 1e-6);
+        assert!((estimate_fractional_tokens("你好") - 2.0).abs() < 1e-6);
+        assert!((estimate_fractional_tokens("a你") - 1.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn live_window_rate_steady_hold_and_stale() {
+        let points: Vec<(f64, f64)> = (0..=10).map(|i| (10.0 + i as f64 * 0.1, 5.0)).collect();
+        let active = sample_active(10.0, &points);
+
+        // Inside hold window (tail = 0.2s <= 0.8s): 10 chunks in (10.0, 11.0] = 50 tok / 1.0s
+        let steady = live_window_rate(&active, 11.2).expect("steady rate");
+        assert!((steady - 50.0).abs() < 1e-6);
+
+        // Ramp-up clamp: very small span uses LIVE_MIN_ELAPSED_SECONDS = 0.35s
+        let early = sample_active(10.0, &[(10.0, 3.5), (10.1, 3.5)]);
+        let early_rate = live_window_rate(&early, 10.15).expect("early rate");
+        assert!((early_rate - (7.0 / 0.35)).abs() < 1e-6);
+
+        // Decaying tail at 1.15s (halfway between 0.8s and 1.5s)
+        let fading = live_window_rate(&active, 12.15).expect("fading rate");
+        assert!((fading - 25.0).abs() < 1e-4);
+
+        // Stale pause >= 1.5s returns None
+        assert!(live_window_rate(&active, 12.5).is_none());
     }
 }

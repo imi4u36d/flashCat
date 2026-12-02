@@ -51,7 +51,7 @@ impl Default for Settings {
             temperature: 0.7,
             top_p: 0.95,
             max_tokens: 0,
-            thinking_mode: "automatic".into(),
+            thinking_mode: "on".into(),
             reasoning_effort: "medium".into(),
             system_prompt: String::new(),
             hf_endpoint: String::new(),
@@ -70,13 +70,12 @@ impl Settings {
     pub fn effective_reasoning_effort(&self) -> Option<&'static str> {
         match self.thinking_mode.as_str() {
             "off" => Some("none"),
-            "on" => Some(match self.reasoning_effort.as_str() {
+            _ => Some(match self.reasoning_effort.as_str() {
                 "low" => "low",
                 "high" => "high",
                 "xhigh" => "xhigh",
                 _ => "medium",
             }),
-            _ => None,
         }
     }
 
@@ -105,6 +104,15 @@ impl Settings {
         self.temperature = self.temperature.clamp(0.0, 2.0);
         self.top_p = self.top_p.clamp(0.0, 1.0);
         self.max_tokens = self.max_tokens.max(0);
+        if self.thinking_mode != "off" {
+            self.thinking_mode = "on".into();
+        }
+        if !matches!(
+            self.reasoning_effort.as_str(),
+            "low" | "medium" | "high" | "xhigh"
+        ) {
+            self.reasoning_effort = "medium".into();
+        }
         self.chat_column_width = self.chat_column_width.clamp(560.0, 1100.0);
         if self.hf_endpoint.trim().is_empty() {
             self.hf_endpoint = String::new();
@@ -201,5 +209,48 @@ impl SettingsStore {
         self.value = next.clone();
         self.save()?;
         Ok(next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settings;
+
+    #[test]
+    fn default_thinking_mode_is_on_medium() {
+        let settings = Settings::default();
+        assert_eq!(settings.thinking_mode, "on");
+        assert_eq!(settings.reasoning_effort, "medium");
+        assert_eq!(settings.effective_reasoning_effort(), Some("medium"));
+    }
+
+    #[test]
+    fn clamp_migrates_automatic_and_normalizes_effort() {
+        let mut legacy = Settings::default();
+        legacy.thinking_mode = "automatic".into();
+        legacy.reasoning_effort = "unknown".into();
+        legacy.clamp();
+        assert_eq!(legacy.thinking_mode, "on");
+        assert_eq!(legacy.reasoning_effort, "medium");
+
+        let mut off = Settings::default();
+        off.thinking_mode = "off".into();
+        off.reasoning_effort = "high".into();
+        off.clamp();
+        assert_eq!(off.thinking_mode, "off");
+        assert_eq!(off.reasoning_effort, "high");
+    }
+
+    #[test]
+    fn effective_reasoning_effort_maps_all_levels() {
+        let mut settings = Settings::default();
+        settings.thinking_mode = "off".into();
+        assert_eq!(settings.effective_reasoning_effort(), Some("none"));
+
+        settings.thinking_mode = "on".into();
+        for effort in ["low", "medium", "high", "xhigh"] {
+            settings.reasoning_effort = effort.into();
+            assert_eq!(settings.effective_reasoning_effort(), Some(effort));
+        }
     }
 }

@@ -3,8 +3,9 @@
 
 import { create } from "zustand";
 
-import { api, errorMessage, on } from "./lib/api";
-import { copyText } from "./lib/format";
+import { api, errorMessage, on, type FullscreenMode } from "./lib/api";
+import { copyText, shortModel } from "./lib/format";
+import { findActiveSidebarPlugin } from "./lib/sidebarOrganizer";
 import type {
   AppSnapshot,
   ApprovalRequest,
@@ -19,6 +20,7 @@ import type {
   Settings,
   ToolActivity,
   ToolCall,
+  Workspace,
 } from "./lib/types";
 
 export interface StreamState {
@@ -47,6 +49,7 @@ interface Payloads {
   "chat://start": {
     threadId: string;
     turnId: string;
+    workspaceId?: string | null;
     user: ChatMessage;
     assistant: ChatMessage;
     engine: string;
@@ -87,8 +90,11 @@ interface Payloads {
   "settings://changed": Settings;
   "models://changed": { engine: string; model?: string };
   "plugins://changed": { id: string; enabled: boolean };
+  "workspaces://changed": Workspace[];
   "engine://active": { engineId: string };
   "tray://copy-gateway": string;
+  "metrics://live": { liveTps: number; active: number };
+  "window://fullscreen-mode": FullscreenMode;
 }
 
 interface AppStore {
@@ -98,11 +104,15 @@ interface AppStore {
   fatal: string | null;
   selectedEngine: string | null;
   selectedModel: string | null;
+  switchingModel: { engineId: string; model: string } | null;
+  liveDecodeTps: number | null;
   streaming: Record<string, StreamState>;
   chatPhase: { threadId: string; turnId: string; phase: string } | null;
   toasts: Toast[];
   pendingApproval: ApprovalRequest | null;
+  fullscreenMode: FullscreenMode;
   sidebarCollapsed: boolean;
+  activeWorkspaceId: string | null;
   composerDraft: string;
   logsPaused: boolean;
   modelSquareOpen: boolean;
@@ -112,7 +122,10 @@ interface AppStore {
   setPage: (page: PageId) => void;
   selectEngine: (engine: string, model?: string | null) => void;
   selectModel: (model: string) => void;
+  switchModel: (engineId: string, model: string) => Promise<void>;
   setSidebarCollapsed: (collapsed: boolean) => void;
+  setFullscreenMode: (mode: FullscreenMode) => void;
+  setActiveWorkspaceId: (id: string | null) => void;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   send: (text: string, images?: string[]) => Promise<boolean>;
   generateImage: (prompt: string, images?: string[]) => Promise<boolean>;
@@ -126,10 +139,12 @@ interface AppStore {
   setModelSquareOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   applyChat: (chat: ChatSnapshot) => void;
+  startNewChat: (workspaceId?: string | null) => Promise<void>;
   selectPageForThread: (threadId: string) => Promise<void>;
 }
 
 let initialized = false;
+let switchGeneration = 0;
 
 function replaceMessage(
   conversation: ChatMessage[],
@@ -186,6 +201,26 @@ function chooseModel(engine: EngineView | undefined): string | null {
   return engine.models[0]?.id ?? null;
 }
 
+function validWorkspaceId(
+  workspaces: Workspace[],
+  id: string | null | undefined,
+): string | null {
+  if (!id) return null;
+  return workspaces.some((workspace) => workspace.path === id) ? id : null;
+}
+
+function resolveWorkspaceForChat(
+  chat: ChatSnapshot,
+  workspaces: Workspace[],
+  fallback: string | null,
+): string | null {
+  const active = chat.threads.find((thread) => thread.id === chat.activeThreadId);
+  if (active) {
+    return validWorkspaceId(workspaces, active.workspaceId);
+  }
+  return validWorkspaceId(workspaces, fallback);
+}
+
 export const useApp = create<AppStore>((set, get) => ({
   snapshot: null,
   page: "overview",
@@ -193,11 +228,15 @@ export const useApp = create<AppStore>((set, get) => ({
   fatal: null,
   selectedEngine: null,
   selectedModel: null,
+  switchingModel: null,
+  liveDecodeTps: null,
   streaming: {},
   chatPhase: null,
   toasts: [],
   pendingApproval: null,
+  fullscreenMode: "none",
   sidebarCollapsed: false,
+  activeWorkspaceId: null,
   composerDraft: "",
   logsPaused: false,
   modelSquareOpen: false,
@@ -208,13 +247,24 @@ export const useApp = create<AppStore>((set, get) => ({
     initialized = true;
     await Promise.all([
       on<Payloads["engine://status"]>("engine://status", ({ engineId, runtime }) => {
-        const { snapshot, selectedEngine } = get();
+        const { snapshot, selectedEngine, switchingModel } = get();
         if (!snapshot) return;
         const engines = snapshot.engines.map((engine) =>
           engine.id === engineId ? { ...engine, runtime } : engine,
         );
         let selectedModel = get().selectedModel;
-        if (selectedEngine === engineId && runtime.model) {
+        const activeState =
+          runtime.state === "starting" ||
+          runtime.state === "loading" ||
+          runtime.state === "ready";
+        if (
+          activeState &&
+          selectedEngine === engineId &&
+          Boolean(runtime.model) &&
+          (!switchingModel ||
+            switchingModel.engineId !== engineId ||
+            switchingModel.model === runtime.model)
+        ) {
           selectedModel = runtime.model;
         }
         set({
@@ -267,7 +317,7 @@ export const useApp = create<AppStore>((set, get) => ({
                   payload.user.content.trim().slice(0, 28) || "新对话",
                 updatedAt: Date.now() / 1000,
                 pinnedAt: null,
-                workspaceId: null,
+                workspaceId: payload.workspaceId ?? null,
                 messages: [payload.user, payload.assistant],
               },
               ...snapshot.chat.threads,
@@ -379,6 +429,8 @@ export const useApp = create<AppStore>((set, get) => ({
             },
           },
           streaming: nextStreaming,
+          liveDecodeTps:
+            Object.keys(nextStreaming).length === 0 ? null : get().liveDecodeTps,
           chatPhase: null,
           pendingApproval:
             get().pendingApproval?.turnId === payload.turnId
@@ -412,6 +464,8 @@ export const useApp = create<AppStore>((set, get) => ({
             },
           },
           streaming: nextStreaming,
+          liveDecodeTps:
+            Object.keys(nextStreaming).length === 0 ? null : get().liveDecodeTps,
           chatPhase: null,
           pendingApproval:
             get().pendingApproval?.turnId === payload.turnId
@@ -476,6 +530,14 @@ export const useApp = create<AppStore>((set, get) => ({
         if (!snapshot) return;
         set({ snapshot: { ...snapshot, plugins } });
       }),
+      on<Payloads["workspaces://changed"]>("workspaces://changed", (workspaces) => {
+        const { snapshot, activeWorkspaceId } = get();
+        if (!snapshot) return;
+        set({
+          snapshot: { ...snapshot, workspaces },
+          activeWorkspaceId: validWorkspaceId(workspaces, activeWorkspaceId),
+        });
+      }),
       on<Payloads["tray://copy-gateway"]>("tray://copy-gateway", async (base) => {
         const ok = await copyText(base || `http://127.0.0.1:${get().snapshot?.settings.gatewayPort ?? 9000}/v1`);
         if (ok) get().toast("success", "网关地址已复制");
@@ -496,7 +558,21 @@ export const useApp = create<AppStore>((set, get) => ({
           selectedModel: chooseModel(engineById(snapshot, engineId)),
         });
       }),
+      on<Payloads["metrics://live"]>("metrics://live", ({ liveTps }) => {
+        set({ liveDecodeTps: liveTps > 0.05 ? liveTps : null });
+      }),
+      on<Payloads["window://fullscreen-mode"]>(
+        "window://fullscreen-mode",
+        (fullscreenMode) => {
+          set({ fullscreenMode });
+        },
+      ),
     ]);
+
+    void api
+      .fullscreenMode()
+      .then((fullscreenMode) => set({ fullscreenMode }))
+      .catch(() => undefined);
 
     try {
       const snapshot = await api.bootstrap();
@@ -515,6 +591,11 @@ export const useApp = create<AppStore>((set, get) => ({
         selectedModel: chooseModel(engine),
         page: validPage(page) ? page : "overview",
         sidebarCollapsed: !snapshot.settings.sidebarVisible,
+        activeWorkspaceId: resolveWorkspaceForChat(
+          snapshot.chat,
+          snapshot.workspaces,
+          null,
+        ),
       });
     } catch (error) {
       set({ loading: false, fatal: errorMessage(error) });
@@ -524,7 +605,7 @@ export const useApp = create<AppStore>((set, get) => ({
   refresh: async () => {
     try {
       const snapshot = await api.refresh();
-      const { selectedEngine, selectedModel } = get();
+      const { selectedEngine, selectedModel, activeWorkspaceId } = get();
       const engine =
         engineById(snapshot, selectedEngine ?? "") ??
         engineById(snapshot, snapshot.activeEngine ?? "") ??
@@ -533,7 +614,16 @@ export const useApp = create<AppStore>((set, get) => ({
         (engine?.models.some((row) => row.id === selectedModel)
           ? selectedModel
           : null) ?? chooseModel(engine);
-      set({ snapshot, selectedEngine: engine?.id ?? null, selectedModel: model });
+      set({
+        snapshot,
+        selectedEngine: engine?.id ?? null,
+        selectedModel: model,
+        activeWorkspaceId: resolveWorkspaceForChat(
+          snapshot.chat,
+          snapshot.workspaces,
+          activeWorkspaceId,
+        ),
+      });
     } catch (error) {
       get().toast("error", errorMessage(error));
     }
@@ -561,6 +651,56 @@ export const useApp = create<AppStore>((set, get) => ({
 
   selectModel: (model) => set({ selectedModel: model }),
 
+  switchModel: async (engineId, model) => {
+    const { snapshot, streaming } = get();
+    if (!snapshot) return;
+    if (Object.keys(streaming).length > 0) {
+      get().toast("warning", "正在生成，先停止再切换模型");
+      return;
+    }
+    const targetEngine = engineById(snapshot, engineId);
+    if (!targetEngine) return;
+
+    set({
+      selectedEngine: engineId,
+      selectedModel: model,
+    });
+
+    if (
+      targetEngine.runtime.state === "ready" &&
+      targetEngine.runtime.model === model
+    ) {
+      return;
+    }
+
+    const generation = ++switchGeneration;
+    const anyActive = snapshot.engines.some(
+      (row) =>
+        row.runtime.state === "ready" ||
+        row.runtime.state === "starting" ||
+        row.runtime.state === "loading",
+    );
+    if (anyActive || targetEngine.runtime.state === "ready") {
+      get().toast("info", `正在切换到 ${shortModel(model)}`);
+    } else {
+      get().toast("info", `${targetEngine.name} 正在启动 ${shortModel(model)}`);
+    }
+    set({ switchingModel: { engineId, model } });
+
+    try {
+      await api.switchModel(engineId, model);
+      if (switchGeneration === generation) {
+        set({ switchingModel: null });
+        get().toast("success", `${shortModel(model)} 已就绪`);
+      }
+    } catch (error) {
+      if (switchGeneration === generation) {
+        set({ switchingModel: null });
+        get().toast("error", errorMessage(error));
+      }
+    }
+  },
+
   setSidebarCollapsed: (collapsed) => {
     const { snapshot } = get();
     set({ sidebarCollapsed: collapsed });
@@ -569,6 +709,17 @@ export const useApp = create<AppStore>((set, get) => ({
       set({ snapshot: { ...snapshot, settings } });
       void api.updateSettings(settings).catch(() => undefined);
     }
+  },
+
+  setFullscreenMode: (fullscreenMode) => set({ fullscreenMode }),
+
+  setActiveWorkspaceId: (id) => {
+    const { snapshot } = get();
+    if (!snapshot) {
+      set({ activeWorkspaceId: id });
+      return;
+    }
+    set({ activeWorkspaceId: validWorkspaceId(snapshot.workspaces, id) });
   },
 
   updateSettings: async (patch) => {
@@ -586,7 +737,7 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   send: async (text, images = []) => {
-    const { snapshot, selectedEngine, selectedModel } = get();
+    const { snapshot, selectedEngine, selectedModel, activeWorkspaceId } = get();
     if (!snapshot || !selectedEngine) {
       get().toast("warning", "先选择一个引擎");
       return false;
@@ -595,12 +746,18 @@ export const useApp = create<AppStore>((set, get) => ({
       get().toast("warning", "先下载或选择一个模型");
       return false;
     }
+    const workspaceId = resolveWorkspaceForChat(
+      snapshot.chat,
+      snapshot.workspaces,
+      activeWorkspaceId,
+    );
     try {
       const receipt = await api.sendMessage({
         engine: selectedEngine,
         model: selectedModel,
         text,
         images,
+        workspaceId,
       });
       const current = get().snapshot;
       if (current) {
@@ -625,7 +782,7 @@ export const useApp = create<AppStore>((set, get) => ({
                 title: receipt.user.content.slice(0, 28) || "新对话",
                 updatedAt: Date.now() / 1000,
                 pinnedAt: null,
-                workspaceId: null,
+                workspaceId: receipt.workspaceId ?? workspaceId ?? null,
                 messages: [receipt.user, receipt.assistant],
               },
               ...current.chat.threads,
@@ -668,21 +825,23 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   generateImage: async (prompt, images = []) => {
-    const { snapshot, selectedEngine, selectedModel } = get();
+    const { snapshot, selectedEngine, selectedModel, activeWorkspaceId } = get();
     if (!snapshot || !selectedEngine || !selectedModel) {
       get().toast("warning", "先选择一个图像模型");
       return false;
     }
+    const workspaceId = resolveWorkspaceForChat(
+      snapshot.chat,
+      snapshot.workspaces,
+      activeWorkspaceId,
+    );
     try {
       const receipt = await api.generateImage({
         engine: selectedEngine,
         model: selectedModel,
         prompt,
         images,
-        workspaceId:
-          snapshot.chat.threads.find(
-            (thread) => thread.id === snapshot.chat.activeThreadId,
-          )?.workspaceId ?? null,
+        workspaceId,
       });
       const current = get().snapshot;
       if (current) {
@@ -707,7 +866,7 @@ export const useApp = create<AppStore>((set, get) => ({
                 title: receipt.user.content.slice(0, 28) || "新对话",
                 updatedAt: Date.now() / 1000,
                 pinnedAt: null,
-                workspaceId: null,
+                workspaceId: receipt.workspaceId ?? workspaceId ?? null,
                 messages: [receipt.user, receipt.assistant],
               },
               ...current.chat.threads,
@@ -749,21 +908,23 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   generateVideo: async (prompt, images = []) => {
-    const { snapshot, selectedEngine, selectedModel } = get();
+    const { snapshot, selectedEngine, selectedModel, activeWorkspaceId } = get();
     if (!snapshot || !selectedEngine || !selectedModel) {
       get().toast("warning", "先选择一个视频模型");
       return false;
     }
+    const workspaceId = resolveWorkspaceForChat(
+      snapshot.chat,
+      snapshot.workspaces,
+      activeWorkspaceId,
+    );
     try {
       const receipt = await api.generateVideo({
         engine: selectedEngine,
         model: selectedModel,
         prompt,
         images,
-        workspaceId:
-          snapshot.chat.threads.find(
-            (thread) => thread.id === snapshot.chat.activeThreadId,
-          )?.workspaceId ?? null,
+        workspaceId,
       });
       const current = get().snapshot;
       if (current) {
@@ -788,7 +949,7 @@ export const useApp = create<AppStore>((set, get) => ({
                 title: receipt.user.content.slice(0, 28) || "新对话",
                 updatedAt: Date.now() / 1000,
                 pinnedAt: null,
-                workspaceId: null,
+                workspaceId: receipt.workspaceId ?? workspaceId ?? null,
                 messages: [receipt.user, receipt.assistant],
               },
               ...current.chat.threads,
@@ -885,9 +1046,45 @@ export const useApp = create<AppStore>((set, get) => ({
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
   applyChat: (chat) => {
-    const { snapshot } = get();
+    const { snapshot, activeWorkspaceId } = get();
     if (!snapshot) return;
-    set({ snapshot: { ...snapshot, chat } });
+    set({
+      snapshot: { ...snapshot, chat },
+      activeWorkspaceId: resolveWorkspaceForChat(
+        chat,
+        snapshot.workspaces,
+        activeWorkspaceId,
+      ),
+    });
+  },
+
+  startNewChat: async (workspaceId) => {
+    const { snapshot, activeWorkspaceId } = get();
+    let resolvedWorkspaceId: string | null;
+    if (workspaceId === undefined) {
+      const sidebarActive = Boolean(findActiveSidebarPlugin(snapshot?.plugins));
+      const activeThread = snapshot?.chat.threads.find(
+        (thread) => thread.id === snapshot.chat.activeThreadId,
+      );
+      resolvedWorkspaceId = sidebarActive
+        ? validWorkspaceId(
+            snapshot?.workspaces ?? [],
+            activeThread?.workspaceId ?? activeWorkspaceId,
+          )
+        : null;
+    } else {
+      resolvedWorkspaceId = workspaceId;
+    }
+    try {
+      const chat = await api.newChat(resolvedWorkspaceId);
+      get().applyChat(chat);
+      set({ page: "chat" });
+      requestAnimationFrame(() =>
+        window.dispatchEvent(new Event("flashcat:focus-composer")),
+      );
+    } catch (error) {
+      get().toast("error", errorMessage(error));
+    }
   },
 
   selectPageForThread: async (threadId) => {

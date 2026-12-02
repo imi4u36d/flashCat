@@ -2,14 +2,15 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useEffect, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { api, errorMessage } from "../lib/api";
-import { copyText, cx } from "../lib/format";
+import { copyText, cx, shortModel, stateLabel } from "../lib/format";
 import { useApp } from "../store";
 import type { PageId } from "../lib/types";
 import { applyAccent } from "../lib/accent";
 import { Icon } from "./Icon";
-import { Button, IconButton, Pill, Popover, PulseDot, Spinner, useClickOutside } from "./ui";
+import { Button, IconButton, Popover, PulseDot, Spinner, useClickOutside } from "./ui";
 
 const pageMeta: Record<PageId, string> = {
   chat: "对话",
@@ -31,12 +32,17 @@ export function Topbar() {
   const logsPaused = useApp((state) => state.logsPaused);
   const setLogsPaused = useApp((state) => state.setLogsPaused);
   const setModelSquareOpen = useApp((state) => state.setModelSquareOpen);
-  const setCommandPaletteOpen = useApp((state) => state.setCommandPaletteOpen);
+  const selectedEngine = useApp((state) => state.selectedEngine);
+  const selectedModel = useApp((state) => state.selectedModel);
+  const switchingModel = useApp((state) => state.switchingModel);
+  const liveDecodeTps = useApp((state) => state.liveDecodeTps);
   const sidebarCollapsed = useApp((state) => state.sidebarCollapsed);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const fullscreenMode = useApp((state) => state.fullscreenMode);
+  const fullscreen = fullscreenMode !== "none";
+  const immersive = fullscreenMode === "immersive";
+  const startNewChat = useApp((state) => state.startNewChat);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useClickOutside<HTMLDivElement>(() => setMoreOpen(false));
-  const bellRef = useClickOutside<HTMLDivElement>(() => setNotificationsOpen(false));
 
   const activeThread = snapshot?.chat.threads.find(
     (thread) => thread.id === snapshot.chat.activeThreadId,
@@ -47,6 +53,9 @@ export function Topbar() {
     firstUser?.content.trim().slice(0, 32) ??
     "新对话";
   const title = page === "chat" ? chatTitle : pageMeta[page];
+  const hasChatMessages = (snapshot?.chat.conversation ?? []).some(
+    (message) => message.role !== "tool",
+  );
 
   const engines = snapshot?.engines ?? [];
   const running = engines.find((engine) => engine.runtime.state === "ready");
@@ -54,8 +63,6 @@ export function Topbar() {
     (engine) =>
       engine.runtime.state === "starting" || engine.runtime.state === "loading",
   );
-  const powerEngine = running ?? starting;
-  const notifications = buildNotifications(snapshot);
 
   const checkUpdates = async () => {
     const [indexResult, upstreamResult] = await Promise.allSettled([
@@ -122,13 +129,27 @@ export function Topbar() {
     toast("success", "已安装的运行时与上游都是最新版本");
   };
 
-  // 原生工具栏的电源键：点一下就是启停，不跳页；没有引擎时才落到引擎页。
+  // 模型运行状态按钮：运行中显示「运行中」，悬浮变为「停止」；未运行时悬浮可快速启动。
   const powerTarget =
     running ??
     starting ??
+    engines.find((engine) => engine.id === selectedEngine) ??
     engines.find((engine) => engine.active) ??
     engines.find((engine) => engine.installed) ??
     null;
+
+  const statusPhase: "running" | "starting" | "failed" | "stopped" | "none" =
+    switchingModel || starting
+      ? "starting"
+      : running
+        ? "running"
+        : powerTarget &&
+            (powerTarget.runtime.state === "failed" ||
+              powerTarget.runtime.state === "unreachable")
+          ? "failed"
+          : powerTarget
+            ? "stopped"
+            : "none";
 
   const togglePower = async () => {
     if (!powerTarget) {
@@ -136,18 +157,19 @@ export function Topbar() {
       return;
     }
     try {
-      if (
-        powerTarget.runtime.state === "stopped" ||
-        powerTarget.runtime.state === "failed"
-      ) {
-        await api.startEngine(
-          powerTarget.id,
-          powerTarget.lastModel ?? powerTarget.runtime.model ?? null,
-        );
+      if (statusPhase === "stopped" || statusPhase === "failed") {
+        const model =
+          (selectedEngine === powerTarget.id ? selectedModel : null) ??
+          powerTarget.lastModel ??
+          powerTarget.runtime.model ??
+          null;
+        await api.startEngine(powerTarget.id, model);
         toast("info", `${powerTarget.name} 正在启动`);
       } else {
-        await api.stopEngine(powerTarget.id);
-        toast("success", `${powerTarget.name} 已停止`);
+        const activeTarget = running ?? starting;
+        if (!activeTarget) return;
+        await api.stopEngine(activeTarget.id);
+        toast("success", `${activeTarget.name} 已停止`);
       }
     } catch (error) {
       toast("error", errorMessage(error));
@@ -156,7 +178,7 @@ export function Topbar() {
 
   return (
     <header
-      data-tauri-drag-region
+      data-tauri-drag-region={fullscreen ? undefined : true}
       className={cx(
         "flex h-[52px] shrink-0 items-center gap-3 bg-canvas pr-3 transition-[padding-left] duration-[260ms] ease-[var(--ease-spring)]",
         // 收起时窗口级的侧栏开关落在 x=84..112，页名让开它；收起/展开过程中
@@ -166,13 +188,34 @@ export function Topbar() {
     >
       <h1
         key={`${page}:${title}`}
-        className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.2px] text-ink animate-fade-in"
-        data-tauri-drag-region
+        className={cx(
+          "min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.2px] text-ink animate-fade-in",
+          // 突破刘海全屏时顶栏落在刘海同高行，标题宽止步于屏幕正中刘海区前，避免被遮挡。
+          immersive &&
+            (sidebarCollapsed
+              ? "max-w-[max(120px,calc(50vw-245px))]"
+              : "max-w-[max(120px,calc(50vw-371px))]"),
+        )}
+        data-tauri-drag-region={fullscreen ? undefined : true}
       >
         {title}
       </h1>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        {page === "chat" && hasChatMessages ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            icon="compose"
+            title="新对话  ⌘N"
+            onClick={() => void startNewChat()}
+            className="animate-fade-in"
+          >
+            新对话
+          </Button>
+        ) : null}
+
         {page === "models" ? (
           <button
             type="button"
@@ -262,121 +305,97 @@ export function Topbar() {
           </div>
         ) : null}
 
-        <button
-          type="button"
-          onClick={() => setCommandPaletteOpen(true)}
-          title="命令面板  ⌘K"
-          className="inline-flex h-[26px] items-center gap-1 rounded-full border border-line bg-well/70 px-2 text-[10.5px] text-ink3 transition-[background-color,border-color,color,transform] duration-150 hover:border-line-strong hover:bg-surface hover:text-ink2 tactile"
-        >
-          <Icon name="search" size={11} />
-          <kbd className="font-mono text-[9.5px]">⌘K</kbd>
-        </button>
+        {liveDecodeTps != null && liveDecodeTps > 0 ? (
+          <div
+            className="inline-flex h-[26px] items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2.5 text-[11px] font-medium text-accent animate-fade-in"
+            title="实时解码速度"
+          >
+            <Icon name="bolt" size={11} className="shrink-0" />
+            <span className="num font-semibold">{liveDecodeTps.toFixed(1)}</span>
+            <span className="text-[10px] opacity-80">tok/s</span>
+          </div>
+        ) : null}
 
         <button
           type="button"
           onClick={() => void togglePower()}
           title={
-            powerEngine
-              ? running
-                ? `停止 ${powerEngine.name}`
-                : powerEngine.runtime.state === "ready"
-                  ? `启动 ${powerEngine.name}`
-                  : `${powerEngine.name} · ${powerEngine.runtime.state}`
-              : "没有可用的引擎"
+            statusPhase === "running" && running
+              ? `停止 ${running.name}${running.runtime.model ? ` · ${shortModel(running.runtime.model)}` : ""}`
+              : statusPhase === "starting"
+                ? `停止 ${starting?.name ?? powerTarget?.name ?? "模型"}`
+                : statusPhase === "failed" && powerTarget
+                  ? `重启 ${powerTarget.name}`
+                  : statusPhase === "stopped" && powerTarget
+                    ? `启动 ${powerTarget.name}`
+                    : "前往引擎页安装运行时"
           }
-          className="relative flex h-[28px] w-[28px] items-center justify-center rounded-full text-ink3 transition-colors duration-150 hover:bg-well hover:text-ink tactile"
+          className={cx(
+            "group inline-grid h-[26px] place-items-center rounded-full border px-2.5 text-[11px] font-medium transition-[background-color,border-color,color,transform] duration-150 tactile",
+            statusPhase === "running" &&
+              "border-[color-mix(in_oklab,var(--good)_28%,transparent)] bg-[color-mix(in_oklab,var(--good)_10%,transparent)] text-good hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
+            statusPhase === "starting" &&
+              "border-[color-mix(in_oklab,var(--warn)_28%,transparent)] bg-[color-mix(in_oklab,var(--warn)_10%,transparent)] text-warn hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
+            statusPhase === "failed" &&
+              "border-[color-mix(in_oklab,var(--bad)_28%,transparent)] bg-[color-mix(in_oklab,var(--bad)_10%,transparent)] text-bad hover:border-[color-mix(in_oklab,var(--bad)_40%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_16%,transparent)]",
+            (statusPhase === "stopped" || statusPhase === "none") &&
+              "border-line bg-well/70 text-ink3 hover:border-accent-line hover:bg-accent-soft hover:text-accent",
+          )}
         >
-          {starting ? (
-            <span className="working-orbit absolute inset-[4px] rounded-full border-[1.5px] border-warn border-r-transparent" />
-          ) : null}
-          <span
-            className={cx(
-              "flex h-[15px] w-[15px] items-center justify-center rounded-full border transition-colors duration-200",
-              powerEngine
-                ? "border-current"
-                : "border-[color-mix(in_oklab,var(--ink3)_65%,transparent)]",
+          <span className="col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap transition-[opacity,transform] duration-150 group-hover:scale-90 group-hover:opacity-0">
+            {statusPhase === "running" ? (
+              <>
+                <PulseDot color="var(--good)" size={6} />
+                <span>运行中</span>
+              </>
+            ) : statusPhase === "starting" ? (
+              <>
+                <Spinner size={11} />
+                <span>
+                  {starting?.runtime.phase ??
+                    (switchingModel
+                      ? "切换中"
+                      : stateLabel(starting?.runtime.state ?? "starting"))}
+                </span>
+              </>
+            ) : statusPhase === "failed" ? (
+              <>
+                <Icon name="warning" size={11} />
+                <span>异常</span>
+              </>
+            ) : statusPhase === "stopped" ? (
+              <>
+                <span className="h-[7px] w-[7px] rounded-full border-[1.5px] border-current" />
+                <span>未运行</span>
+              </>
+            ) : (
+              <>
+                <span className="h-[7px] w-[7px] rounded-full border-[1.5px] border-current" />
+                <span>未安装</span>
+              </>
             )}
-            style={{
-              color: powerEngine
-                ? running
-                  ? "var(--good)"
-                  : "var(--warn)"
-                : "var(--ink3)",
-            }}
-          >
-            <Icon name="power" size={9} strokeWidth={2} />
           </span>
-          {running ? (
-            <PulseDot
-              color="var(--good)"
-              size={5}
-              className="absolute right-[3px] top-[3px]"
-            />
-          ) : null}
+          <span className="col-start-1 row-start-1 inline-flex scale-90 items-center gap-1 whitespace-nowrap opacity-0 transition-[opacity,transform] duration-150 group-hover:scale-100 group-hover:opacity-100">
+            {statusPhase === "running" || statusPhase === "starting" ? (
+              <>
+                <Icon name="stop" size={10} />
+                <span>停止</span>
+              </>
+            ) : statusPhase === "failed" ? (
+              <>
+                <Icon name="refresh" size={10} />
+                <span>重启</span>
+              </>
+            ) : statusPhase === "stopped" ? (
+              <>
+                <Icon name="play" size={10} />
+                <span>启动</span>
+              </>
+            ) : (
+              <span>去安装</span>
+            )}
+          </span>
         </button>
-
-        <div className="relative" ref={bellRef}>
-          <button
-            type="button"
-            onClick={() => setNotificationsOpen((value) => !value)}
-            title="通知"
-            className="relative flex h-[28px] w-[28px] items-center justify-center rounded-full text-ink3 transition-colors duration-150 hover:bg-well hover:text-ink tactile"
-          >
-            <span className={cx("inline-flex", notifications.length > 0 && "animate-bell-ring")}>
-              <Icon name="bell" size={15} />
-            </span>
-            {notifications.length ? (
-              <PulseDot
-                color="var(--accent)"
-                size={5}
-                className="absolute right-[5px] top-[5px]"
-              />
-            ) : null}
-          </button>
-          <Popover
-            open={notificationsOpen}
-            className="absolute right-0 top-[34px] z-40 w-[320px] rounded-[13px]"
-          >
-            <div className="flex items-center justify-between border-b border-line px-3 py-2">
-              <span className="text-[11.5px] font-semibold text-ink">通知</span>
-              <Pill tone={notifications.length ? "warn" : "neutral"}>
-                {notifications.length}
-              </Pill>
-            </div>
-            <div className="max-h-[300px] overflow-y-auto p-1.5">
-              {notifications.length === 0 ? (
-                <div className="px-3 py-6 text-center text-[11px] text-ink3">没有新通知</div>
-              ) : (
-                notifications.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setPage(item.page);
-                      setNotificationsOpen(false);
-                    }}
-                    className="flex w-full items-start gap-2 rounded-[8px] px-2 py-2 text-left transition-colors duration-150 hover:bg-well/80 tactile"
-                  >
-                    <span
-                      className={cx(
-                        "mt-0.5 shrink-0",
-                        item.kind === "error" ? "text-bad" : "text-warn",
-                      )}
-                    >
-                      <Icon name="warning" size={12} />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[11px] font-medium text-ink">{item.title}</span>
-                      <span className="mt-0.5 block break-words text-[10px] leading-4 text-ink3">
-                        {item.detail}
-                      </span>
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-          </Popover>
-        </div>
       </div>
     </header>
   );
@@ -401,6 +420,57 @@ export function SidebarToggle() {
       />
     </div>
   );
+}
+
+/// 同步窗口全屏状态。系统原生全屏（绿灯、⌃⌘F）不经过 Rust 命令，后端不会
+/// 推送 `window://fullscreen-mode`，只能靠窗口尺寸与焦点变化回查；突破刘海
+/// 全屏由后端事件推送，这里只需补上迟到的那几拍。
+export function FullscreenSync() {
+  const isTauri =
+    typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const setFullscreenMode = useApp((state) => state.setFullscreenMode);
+
+  useEffect(() => {
+    if (!isTauri) return;
+    let cancelled = false;
+    const timers: number[] = [];
+    const appWindow = getCurrentWindow();
+
+    const sync = async () => {
+      try {
+        const next = await api.fullscreenMode();
+        if (!cancelled) setFullscreenMode(next);
+      } catch {
+        // Ignore transient query errors during window teardown.
+      }
+    };
+
+    const scheduleSync = () => {
+      if (cancelled) return;
+      void sync();
+      for (const timer of timers) window.clearTimeout(timer);
+      timers.length = 0;
+      timers.push(
+        window.setTimeout(() => void sync(), 180),
+        window.setTimeout(() => void sync(), 550),
+      );
+    };
+
+    void sync();
+    const unlistenResize = appWindow.onResized(scheduleSync);
+    const unlistenFocus = appWindow.onFocusChanged(scheduleSync);
+    window.addEventListener("resize", scheduleSync);
+
+    return () => {
+      cancelled = true;
+      for (const timer of timers) window.clearTimeout(timer);
+      window.removeEventListener("resize", scheduleSync);
+      void unlistenResize.then((unlisten) => unlisten()).catch(() => undefined);
+      void unlistenFocus.then((unlisten) => unlisten()).catch(() => undefined);
+    };
+  }, [isTauri, setFullscreenMode]);
+
+  return null;
 }
 
 function TopbarMenuItem({
@@ -444,50 +514,6 @@ function compareVersion(left: string, right: string): number {
     return String(one).localeCompare(String(two));
   }
   return 0;
-}
-
-function buildNotifications(snapshot: ReturnType<typeof useApp.getState>["snapshot"]) {
-  if (!snapshot) return [];
-  const rows: Array<{ id: string; kind: "error" | "warning"; title: string; detail: string; page: PageId }> = [];
-  for (const issue of snapshot.issues) {
-    rows.push({
-      id: `issue-${issue}`,
-      kind: "warning",
-      title: "运行时或插件有问题",
-      detail: issue,
-      page: "engines",
-    });
-  }
-  for (const engine of snapshot.engines) {
-    if (engine.runtime.error) {
-      rows.push({
-        id: `engine-${engine.id}`,
-        kind: "error",
-        title: `${engine.name} 没有就绪`,
-        detail: engine.runtime.error,
-        page: "engines",
-      });
-    }
-  }
-  if (snapshot.gateway.failure) {
-    rows.push({
-      id: "gateway",
-      kind: "error",
-      title: "网关没有启动",
-      detail: snapshot.gateway.failure,
-      page: "settings",
-    });
-  }
-  for (const task of snapshot.downloads.filter((row) => row.state === "failed")) {
-    rows.push({
-      id: `download-${task.id}`,
-      kind: "error",
-      title: `${task.repo} 下载失败`,
-      detail: task.error ?? "查看下载中心",
-      page: "models",
-    });
-  }
-  return rows;
 }
 
 export function ThemeSync() {

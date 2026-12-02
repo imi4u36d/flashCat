@@ -19,6 +19,7 @@ import {
   cx,
 } from "../components/ui";
 import { api, errorMessage, on } from "../lib/api";
+import { capabilityLabel } from "../lib/sidebarOrganizer";
 import type {
   PluginPermission,
   PluginTool,
@@ -26,6 +27,7 @@ import type {
   ToolboxTool,
   ToolboxView,
   ToolParameter,
+  Workspace,
 } from "../lib/types";
 import { useApp } from "../store";
 
@@ -39,14 +41,17 @@ const iconMap: Record<string, IconName> = {
 
 export function PluginsPage() {
   const snapshot = useApp((state) => state.snapshot);
+  const refresh = useApp((state) => state.refresh);
   const toast = useApp((state) => state.toast);
-  const [target, setTarget] = useState<PluginView | null>(null);
+  const [targetId, setTargetId] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<PluginView | null>(null);
   const [removed, setRemoved] = useState<string[]>([]);
   const [toolbox, setToolbox] = useState<ToolboxView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const plugins = snapshot?.plugins ?? [];
+  const workspaces = snapshot?.workspaces ?? [];
+  const target = plugins.find((plugin) => plugin.id === targetId) ?? null;
 
   useEffect(() => {
     api.removedPlugins().then(setRemoved).catch(() => undefined);
@@ -106,7 +111,7 @@ export function PluginsPage() {
       }
       setRemoved(await api.removedPlugins());
       setRemoveTarget(null);
-      setTarget(null);
+      setTargetId(null);
       toast("success", "插件目录已移到可恢复区");
     } catch (error) {
       toast("error", errorMessage(error));
@@ -180,10 +185,15 @@ export function PluginsPage() {
                 plugin={plugin}
                 busy={busy === plugin.id}
                 onToggle={(enabled) => void toggle(plugin, enabled)}
-                onOpen={() => setTarget(plugin)}
+                onOpen={() => setTargetId(plugin.id)}
                 toolCount={
                   plugin.id === "com.flashcat.toolbox"
                     ? toolbox?.tools.length
+                    : undefined
+                }
+                workspaceCount={
+                  plugin.capabilities.some((cap) => cap.toLowerCase() === "sidebar")
+                    ? workspaces.length
                     : undefined
                 }
               />
@@ -223,7 +233,7 @@ export function PluginsPage() {
 
       <Drawer
         open={Boolean(target)}
-        onClose={() => setTarget(null)}
+        onClose={() => setTargetId(null)}
         title={target?.name ?? "插件"}
         width={480}
         footer={
@@ -234,7 +244,7 @@ export function PluginsPage() {
                   移除插件
                 </Button>
               ) : null}
-              <Button variant="ghost" onClick={() => setTarget(null)}>
+              <Button variant="ghost" onClick={() => setTargetId(null)}>
                 关闭
               </Button>
             </>
@@ -244,8 +254,12 @@ export function PluginsPage() {
         {target ? (
           <PluginDetail
             plugin={target}
+            busy={busy === target.id}
+            onToggle={(enabled) => void toggle(target, enabled)}
             toolbox={toolbox}
             onToolboxChange={setToolbox}
+            workspaces={workspaces}
+            onWorkspacesRefresh={refresh}
           />
         ) : null}
       </Drawer>
@@ -283,12 +297,14 @@ function PluginCard({
   onToggle,
   onOpen,
   toolCount,
+  workspaceCount,
 }: {
   plugin: PluginView;
   busy: boolean;
   onToggle: (enabled: boolean) => void;
   onOpen: () => void;
   toolCount?: number;
+  workspaceCount?: number;
 }) {
   return (
     <Card interactive className={cx("flex flex-col p-4", !plugin.enabled && "opacity-65")}>
@@ -319,12 +335,12 @@ function PluginCard({
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         {plugin.capabilities.map((capability) => (
-          <Tag key={capability}>{capability}</Tag>
+          <Tag key={capability}>{capabilityLabel(capability)}</Tag>
         ))}
         {(toolCount ?? plugin.tools.length) ? (
           <Tag>{toolCount ?? plugin.tools.length} 个工具</Tag>
         ) : null}
-        {plugin.sidebar ? <Tag>侧栏</Tag> : null}
+        {workspaceCount !== undefined ? <Tag>{workspaceCount} 个工作目录</Tag> : null}
       </div>
 
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -382,26 +398,56 @@ function PermissionBadge({ permission }: { permission: PluginPermission }) {
 
 function PluginDetail({
   plugin,
+  busy,
+  onToggle,
   toolbox,
   onToolboxChange,
+  workspaces,
+  onWorkspacesRefresh,
 }: {
   plugin: PluginView;
+  busy: boolean;
+  onToggle: (enabled: boolean) => void;
   toolbox: ToolboxView | null;
   onToolboxChange: (view: ToolboxView) => void;
+  workspaces: Workspace[];
+  onWorkspacesRefresh: () => Promise<void>;
 }) {
+  const isToolbox =
+    plugin.detail === "toolbox" || plugin.id === "com.flashcat.toolbox";
+  const isWorkspaces =
+    plugin.detail === "workspaces" ||
+    plugin.capabilities.some((capability) => capability.toLowerCase() === "sidebar");
+
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-3">
-        <span className="flex h-12 w-12 items-center justify-center rounded-[13px] bg-accent-soft text-accent">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[13px] bg-accent-soft text-accent">
           <Icon name={iconMap[plugin.icon] ?? "plugins"} size={22} />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="text-[14px] font-semibold text-ink">{plugin.name}</div>
           <div className="mt-0.5 selectable break-all font-mono text-[9.5px] text-ink3">
             {plugin.id} · {plugin.version}
           </div>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {plugin.capabilities.map((capability) => (
+              <Tag key={capability}>{capabilityLabel(capability)}</Tag>
+            ))}
+          </div>
         </div>
+        <Switch
+          checked={plugin.enabled}
+          onChange={onToggle}
+          disabled={busy}
+          label={`${plugin.name} 启用`}
+        />
       </div>
+      {!plugin.enabled ? (
+        <div className="rounded-[9px] border border-line bg-well/50 px-2.5 py-2 text-[10px] leading-4 text-ink3">
+          已停用：运行时不会加载这个插件的侧栏接管或工具。
+        </div>
+      ) : null}
       <p className="text-[11.5px] leading-5 text-ink2">{plugin.summary}</p>
 
       <div>
@@ -422,8 +468,14 @@ function PluginDetail({
         </div>
       </div>
 
-      {plugin.id === "com.flashcat.toolbox" ? (
+      {isToolbox ? (
         <ToolboxPanel view={toolbox} onChange={onToolboxChange} />
+      ) : isWorkspaces ? (
+        <WorkspacesPanel
+          workspaces={workspaces}
+          enabled={plugin.enabled}
+          onRefresh={onWorkspacesRefresh}
+        />
       ) : (
         <div>
           <SectionHeader
@@ -450,6 +502,134 @@ function PluginDetail({
           {plugin.path}
         </div>
       </div>
+    </div>
+  );
+}
+
+function WorkspacesPanel({
+  workspaces,
+  enabled,
+  onRefresh,
+}: {
+  workspaces: Workspace[];
+  enabled: boolean;
+  onRefresh: () => Promise<void>;
+}) {
+  const toast = useApp((state) => state.toast);
+  const setActiveWorkspaceId = useApp((state) => state.setActiveWorkspaceId);
+
+  const openWorkspace = async () => {
+    try {
+      const previous = new Set(workspaces.map((ws) => ws.path));
+      const result = await api.chooseWorkspace();
+      if (!result) return;
+      await onRefresh();
+      const added =
+        result.find((ws) => !previous.has(ws.path)) ??
+        result[result.length - 1] ??
+        null;
+      if (added) setActiveWorkspaceId(added.path);
+      toast("success", "已打开工作目录");
+    } catch (error) {
+      toast("error", errorMessage(error));
+    }
+  };
+
+  const togglePin = async (workspace: Workspace) => {
+    try {
+      await api.pinWorkspace(workspace.path, workspace.pinnedAt == null);
+      await onRefresh();
+    } catch (error) {
+      toast("error", errorMessage(error));
+    }
+  };
+
+  const remove = async (workspace: Workspace) => {
+    try {
+      await api.removeWorkspace(workspace.path);
+      await onRefresh();
+      toast("info", "已从侧栏移除；任务保留在普通对话里，重新打开目录即可恢复。");
+    } catch (error) {
+      toast("error", errorMessage(error));
+    }
+  };
+
+  return (
+    <div>
+      <SectionHeader
+        title="工作目录"
+        detail={`${workspaces.length} 个目录 · 仅作用于侧栏项目与 Agent 工具范围`}
+        actions={
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="plus"
+            disabled={!enabled}
+            onClick={() => void openWorkspace()}
+          >
+            打开工作目录
+          </Button>
+        }
+      />
+      {workspaces.length === 0 ? (
+        <div className="rounded-[9px] border border-dashed border-line px-3 py-4 text-center text-[10.5px] text-ink3">
+          在侧栏「项目」中添加工作目录。
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          {workspaces.map((workspace) => (
+            <div
+              key={workspace.path}
+              className="flex items-center gap-2.5 rounded-[9px] border border-line bg-well/40 px-2.5 py-2"
+            >
+              <Icon name="folder" size={12} className="shrink-0 text-ink3" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-[11px] font-medium text-ink2">
+                    {workspace.name}
+                  </span>
+                  {workspace.pinnedAt != null ? (
+                    <Icon name="pin" size={10} className="shrink-0 text-ink3" />
+                  ) : null}
+                </div>
+                <div className="selectable truncate font-mono text-[9.5px] text-ink3">
+                  {workspace.path}
+                </div>
+              </div>
+              <button
+                type="button"
+                title={workspace.pinnedAt != null ? "取消置顶" : "置顶"}
+                aria-label={workspace.pinnedAt != null ? "取消置顶" : "置顶"}
+                onClick={() => void togglePin(workspace)}
+                className={cx(
+                  "rounded-[5px] p-1 text-ink3 hover:bg-well hover:text-ink",
+                  workspace.pinnedAt != null && "text-accent",
+                )}
+              >
+                <Icon name="pin" size={11} />
+              </button>
+              <button
+                type="button"
+                title="在 Finder 中打开"
+                aria-label="在 Finder 中打开"
+                onClick={() => void api.revealPath(workspace.path).catch(() => undefined)}
+                className="rounded-[5px] p-1 text-ink3 hover:bg-well hover:text-ink"
+              >
+                <Icon name="external" size={11} />
+              </button>
+              <button
+                type="button"
+                title="从侧栏移除"
+                aria-label="从侧栏移除"
+                onClick={() => void remove(workspace)}
+                className="rounded-[5px] p-1 text-ink3 hover:bg-bad/5 hover:text-bad"
+              >
+                <Icon name="trash" size={11} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

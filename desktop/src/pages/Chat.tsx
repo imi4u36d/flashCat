@@ -17,7 +17,9 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { Icon } from "../components/Icon";
 import { MarkdownView } from "../components/Markdown";
 import { ModelPicker } from "../components/ModelPicker";
+import { ThinkingSlider } from "../components/ThinkingSlider";
 import {
+  AppMark,
   Button,
   Collapsible,
   EngineMark,
@@ -25,15 +27,12 @@ import {
   LocalImage,
   Modal,
   Pill,
-  Popover,
   PulseDot,
   Segmented,
   Spinner,
   Tag,
   Textarea,
   cx,
-  engineColor,
-  useClickOutside,
   usePresence,
 } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
@@ -41,26 +40,12 @@ import { copyText, duration, greeting, shortModel, stateLabel } from "../lib/for
 import type { ChatMessage, EngineView, Settings } from "../lib/types";
 import { useApp, type StreamState } from "../store";
 
-const exampleBank = {
-  general: [
-    { title: "写一个 macOS 风格的计时器", detail: "单文件 HTML，键盘可用，状态清晰" },
-    { title: "解释这段代码的性能瓶颈", detail: "先给结论，再列证据与改法" },
-    { title: "把需求拆成可执行的计划", detail: "每步都有验收条件，不写空话" },
-    { title: "用中文重写这段话", detail: "保留事实，去掉重复和套话" },
-  ],
-  reasoning: [
-    { title: "逐步分析这个设计取舍", detail: "列出选项、代价与不可逆的点" },
-    { title: "检查这份方案的漏洞", detail: "按影响面排序，给出最小修复" },
-  ],
-  vision: [{ title: "看看这张图里有什么", detail: "先挂一张图片，再让模型描述构图" }],
-  tools: [{ title: "在当前工作目录里找一下", detail: "先打开一个工作目录，再让模型检索" }],
-};
-
 export function ChatPage() {
   const snapshot = useApp((state) => state.snapshot);
   const selectedEngineId = useApp((state) => state.selectedEngine);
   const selectedModel = useApp((state) => state.selectedModel);
-  const selectEngine = useApp((state) => state.selectEngine);
+  const switchModel = useApp((state) => state.switchModel);
+  const switchingModel = useApp((state) => state.switchingModel);
   const setPage = useApp((state) => state.setPage);
   const send = useApp((state) => state.send);
   const generateImage = useApp((state) => state.generateImage);
@@ -140,6 +125,12 @@ export function ChatPage() {
   useEffect(() => {
     if (stickRef.current) scrollToBottom(scrollRef);
   }, [visibleMessages.length, activeThreadId]);
+
+  useEffect(() => {
+    const focusComposer = () => textareaRef.current?.focus();
+    window.addEventListener("flashcat:focus-composer", focusComposer);
+    return () => window.removeEventListener("flashcat:focus-composer", focusComposer);
+  }, []);
 
   const onScroll = () => {
     const element = scrollRef.current;
@@ -227,45 +218,34 @@ export function ChatPage() {
     }
   };
 
-  const suggestions = useMemo(() => {
-    const caps = new Set(engine?.capabilities ?? []);
-    const rows = [...exampleBank.general];
-    if (caps.has("reasoning")) rows.push(...exampleBank.reasoning);
-    if (caps.has("vision")) rows.push(...exampleBank.vision);
-    if (caps.has("tool-use")) rows.push(...exampleBank.tools);
-    return rows;
-  }, [engine]);
-  const [suggestionIndex, setSuggestionIndex] = useState(0);
+  const isEmpty = visibleMessages.length === 0;
   useEffect(() => {
-    if (visibleMessages.length > 0) return;
-    const timer = window.setInterval(
-      () => setSuggestionIndex((index) => (index + 1) % suggestions.length),
-      3800,
-    );
-    return () => window.clearInterval(timer);
-  }, [suggestions.length, visibleMessages.length]);
-  const suggestion = suggestions[suggestionIndex % suggestions.length];
+    if (isEmpty) setJumpVisible(false);
+  }, [isEmpty, activeThreadId]);
 
   if (!snapshot) return null;
-  const workspaceName = activeThread?.workspaceId?.split("/").filter(Boolean).pop();
+  const workspaceName = activeThread?.workspaceId
+    ? snapshot.workspaces.find((workspace) => workspace.path === activeThread.workspaceId)?.name ?? null
+    : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-        {visibleMessages.length === 0 ? (
-          <Welcome
-            engine={engine}
-            suggestion={suggestion}
-            onSuggestion={(text) => {
-              setDraft(text);
-              textareaRef.current?.focus();
-            }}
-            onModels={() => setPage("models")}
-            onEngines={() => setPage("engines")}
-            capabilities={engine?.capabilities ?? []}
-          />
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className={cx(
+          "flex-1 overflow-y-auto",
+          isEmpty
+            ? "flex min-h-[150px] flex-col items-center px-6 pb-6 pt-4"
+            : "min-h-0",
+        )}
+      >
+        {isEmpty ? (
+          <div className="mt-auto">
+            <Welcome />
+          </div>
         ) : (
-          <div className="mx-auto w-full max-w-[700px] px-6 pb-6 pt-3">
+          <div className="chat-column pb-6 pt-3">
             {workspaceName ? (
               <div className="mb-3 flex justify-center">
                 <span className="inline-flex h-[20px] items-center gap-1 rounded-full bg-well px-2 text-[9.5px] text-ink3">
@@ -294,24 +274,25 @@ export function ChatPage() {
         )}
       </div>
 
-      <div className="relative shrink-0 px-4 pb-4 pt-1">
-        <JumpToBottom
-          visible={jumpVisible}
-          onClick={() => {
-            stickRef.current = true;
-            scrollToBottom(scrollRef);
-            setJumpVisible(false);
-          }}
-        />
+      <div className={cx("relative shrink-0 pb-4", isEmpty ? "pt-0" : "pt-1")}>
+        {!isEmpty ? (
+          <JumpToBottom
+            visible={jumpVisible}
+            onClick={() => {
+              stickRef.current = true;
+              scrollToBottom(scrollRef);
+              setJumpVisible(false);
+            }}
+          />
+        ) : null}
 
-        <div className="mx-auto w-full max-w-[700px]">
+        <div className={cx("chat-column", isEmpty && "chat-column-compact")}>
           {!streaming &&
           (imageMode ||
             videoMode ||
+            Boolean(switchingModel) ||
             (runtime &&
-              runtime.state !== "ready" &&
-              runtime.state !== "stopped" &&
-              runtime.state !== "failed")) ? (
+              (runtime.state === "starting" || runtime.state === "loading"))) ? (
             <div className="mb-1 flex h-[18px] items-center gap-1.5 px-1 text-[10px] text-ink3">
               {videoMode ? (
                 <>
@@ -325,10 +306,13 @@ export function ChatPage() {
                 </>
               ) : (
                 <>
-                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: engineColor(engine?.id ?? "", engine?.accent) }} />
+                  <Spinner size={10} />
                   <span>
-                    {engine?.name} {stateLabel(runtime?.state ?? "starting")}
-                    {runtime?.phase ? ` · ${runtime.phase}` : ""}；发送时会自动准备
+                    {engine?.name}{" "}
+                    {runtime?.phase ??
+                      (switchingModel
+                        ? "切换模型"
+                        : stateLabel(runtime?.state ?? "starting"))}
                   </span>
                 </>
               )}
@@ -374,13 +358,18 @@ export function ChatPage() {
         </div>
       </div>
 
+      <div
+        aria-hidden="true"
+        className={cx("chat-stage-spacer", isEmpty && "chat-stage-spacer-active")}
+      />
+
       <ModelPicker
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         engines={snapshot.engines}
         value={model}
-        onPick={(pickedEngine, row) => selectEngine(pickedEngine.id, row.id)}
-        footerHint="选择其它引擎的模型时，发送会先停掉当前引擎；同一引擎换模型则需要短暂卸载权重。"
+        onPick={(pickedEngine, row) => void switchModel(pickedEngine.id, row.id)}
+        footerHint="选择模型后会自动启动并加载权重；若当前有其它引擎或模型在运行，会先停止再切换。"
         onGoModels={() => setPage("models")}
       />
 
@@ -471,117 +460,26 @@ function JumpToBottom({
   );
 }
 
-function Welcome({
-  engine,
-  suggestion,
-  onSuggestion,
-  onModels,
-  onEngines,
-  capabilities,
-}: {
-  engine: EngineView | null;
-  suggestion: { title: string; detail: string };
-  onSuggestion: (text: string) => void;
-  onModels: () => void;
-  onEngines: () => void;
-  capabilities: string[];
-}) {
+function Welcome() {
   return (
-    <div className="flex min-h-[calc(100vh-220px)] flex-col items-center justify-center px-6 pb-10 pt-8">
+    <div className="flex flex-col items-center">
       <div
-        className="stagger-item relative mb-4 flex h-11 w-11 items-center justify-center"
+        className="stagger-item relative mb-4 flex h-14 w-14 items-center justify-center"
         style={{ "--stagger": 0 } as CSSProperties}
       >
-        <span className="breathing-dot absolute inset-[-12px] rounded-full bg-accent-soft blur-md" />
-        <span className="animate-float-slow relative flex h-11 w-11 items-center justify-center rounded-[13px] bg-accent-fill text-on-accent shadow-[0_8px_24px_-4px_var(--accent-glow)]">
-          <Icon name="bolt" size={21} />
-        </span>
+        <span className="breathing-dot pointer-events-none absolute inset-[-14px] rounded-full bg-accent-soft blur-lg" />
+        <AppMark
+          size={56}
+          className="animate-float-slow relative drop-shadow-[0_10px_24px_var(--accent-glow)]"
+        />
       </div>
       <h2
-        className="stagger-item text-center text-[21px] font-semibold tracking-[-0.02em] text-ink"
+        className="stagger-item text-center text-[22px] font-semibold tracking-[-0.02em] text-ink"
         style={{ "--stagger": 1 } as CSSProperties}
       >
-        {greeting()}，今天想让本机模型做什么？
+        {greeting()}，今天想做点什么？
       </h2>
-      <p
-        className="stagger-item mt-1.5 text-center text-[11.5px] text-ink3"
-        style={{ "--stagger": 2 } as CSSProperties}
-      >
-        {engine
-          ? `${engine.name} · ${shortModel(engine.runtime.model ?? engine.lastModel)} 常驻在你的 Mac 上`
-          : "先装一个引擎运行时，再下载一个模型"}
-      </p>
-
-      <button
-        type="button"
-        key={suggestion.title}
-        onClick={() => onSuggestion(suggestion.title)}
-        className="interactive-card group mt-7 flex w-full max-w-[520px] items-center gap-3 rounded-[14px] border border-line bg-surface px-4 py-3 text-left surface-card animate-fade-up tactile"
-      >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-accent-soft text-accent transition-transform duration-200 group-hover:scale-105">
-          <Icon name="spark" size={15} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-medium text-ink">{suggestion.title}</span>
-          <span className="mt-0.5 block truncate text-[11px] text-ink3">{suggestion.detail}</span>
-        </span>
-        <Icon
-          name="arrowUp"
-          size={14}
-          className="shrink-0 rotate-45 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-accent"
-        />
-      </button>
-
-      <div
-        className="stagger-item mt-6 flex max-w-[620px] flex-wrap items-center justify-center gap-1.5"
-        style={{ "--stagger": 3 } as CSSProperties}
-      >
-        <span className="mr-1 text-[10px] text-ink3">试试</span>
-        <SuggestionChip icon="chat" label="写一段代码" onClick={() => onSuggestion("写一个 macOS 风格的计时器，单文件 HTML。")} />
-        {capabilities.includes("reasoning") ? (
-          <SuggestionChip icon="spark" label="深入分析" onClick={() => onSuggestion("逐步分析这个设计取舍，列出代价。")} />
-        ) : null}
-        {capabilities.includes("vision") ? (
-          <SuggestionChip icon="image" label="看图" onClick={() => onSuggestion("看看这张图里有什么，先描述再判断。")} />
-        ) : null}
-        {capabilities.includes("tool-use") ? (
-          <SuggestionChip icon="folder" label="工作目录" onClick={() => onSuggestion("在当前工作目录里找一下最近的改动。")} />
-        ) : null}
-        <SuggestionChip icon="models" label="换模型" onClick={onModels} />
-        {!engine?.installed ? <SuggestionChip icon="engines" label="装引擎" onClick={onEngines} /> : null}
-      </div>
-
-      {engine && engine.runtime.state !== "ready" ? (
-        <div
-          className="stagger-item mt-5 flex items-center gap-2 rounded-full border border-line bg-well/60 px-3 py-1.5 text-[10.5px] text-ink3"
-          style={{ "--stagger": 4 } as CSSProperties}
-        >
-          <Icon name="info" size={12} />
-          {engine.name} 当前{stateLabel(engine.runtime.state)}，第一条消息会自动启动并加载模型。
-        </div>
-      ) : null}
     </div>
-  );
-}
-
-function SuggestionChip({
-  icon,
-  label,
-  onClick,
-}: {
-  icon: "chat" | "spark" | "image" | "folder" | "models" | "engines";
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[10.5px] text-ink2 transition-[border-color,color,background-color,transform,box-shadow] duration-150 ease-[var(--ease-spring)] hover:-translate-y-px hover:border-accent-line hover:text-ink hover:shadow-sm tactile"
-    >
-      <Icon name={icon} size={11} />
-      {label}
-    </button>
   );
 }
 
@@ -1190,7 +1088,7 @@ function Composer({
             <Icon name="chevronDown" size={10} className="text-ink3" />
           </button>
         </div>
-        <ThinkingMenu
+        <ThinkingSlider
           mode={thinkingMode}
           effort={reasoningEffort}
           onChange={onThinkingChange}
@@ -1224,87 +1122,6 @@ function Composer({
         )}
       </div>
     </div>
-  );
-}
-
-function ThinkingMenu({
-  mode,
-  effort,
-  onChange,
-  onOpenParams,
-}: {
-  mode: Settings["thinkingMode"];
-  effort: Settings["reasoningEffort"];
-  onChange: (mode: Settings["thinkingMode"], effort?: Settings["reasoningEffort"]) => void;
-  onOpenParams: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useClickOutside<HTMLDivElement>(() => setOpen(false));
-  const effortLabel =
-    effort === "xhigh" ? "极高" : effort === "high" ? "高" : effort === "low" ? "低" : "中";
-  const label = mode === "automatic" ? "自动" : mode === "off" ? "关" : effortLabel;
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        className={cx(
-          "inline-flex h-[28px] items-center gap-1 rounded-full px-2 text-[10.5px] transition-colors duration-150 tactile",
-          mode === "off" ? "text-ink3 hover:bg-well" : "text-ink2 hover:bg-well",
-        )}
-        title="思考模式"
-      >
-        <Icon
-          name="spark"
-          size={11}
-          className={mode === "off" ? "opacity-45" : "text-accent"}
-        />
-        {label}
-      </button>
-      <Popover
-        open={open}
-        direction="up"
-        className="absolute bottom-[34px] right-0 z-40 w-[174px] py-1"
-      >
-        <ThinkOption label="自动" active={mode === "automatic"} onClick={() => { onChange("automatic"); setOpen(false); }} />
-        <ThinkOption label="关闭" active={mode === "off"} onClick={() => { onChange("off"); setOpen(false); }} />
-        <div className="my-1 h-px bg-line" />
-        <ThinkOption label="低" active={mode === "on" && effort === "low"} onClick={() => { onChange("on", "low"); setOpen(false); }} />
-        <ThinkOption label="中" active={mode === "on" && effort === "medium"} onClick={() => { onChange("on", "medium"); setOpen(false); }} />
-        <ThinkOption label="高" active={mode === "on" && effort === "high"} onClick={() => { onChange("on", "high"); setOpen(false); }} />
-        <ThinkOption label="极高" active={mode === "on" && effort === "xhigh"} onClick={() => { onChange("on", "xhigh"); setOpen(false); }} />
-        <div className="my-1 h-px bg-line" />
-        <ThinkOption
-          label="生成参数…"
-          active={false}
-          onClick={() => {
-            setOpen(false);
-            onOpenParams();
-          }}
-        />
-      </Popover>
-    </div>
-  );
-}
-
-function ThinkOption({
-  label,
-  active,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex h-[27px] w-full items-center justify-between px-2.5 text-left text-[11.5px] text-ink2 hover:bg-well"
-    >
-      {label}
-      {active ? <Icon name="check" size={11} className="text-accent" /> : null}
-    </button>
   );
 }
 
@@ -1403,7 +1220,6 @@ function ParamsModal({
             value={draft.thinkingMode}
             onChange={(value) => setDraft({ ...draft, thinkingMode: value })}
             options={[
-              { value: "automatic", label: "自动" },
               { value: "off", label: "关闭" },
               { value: "on", label: "开启" },
             ]}

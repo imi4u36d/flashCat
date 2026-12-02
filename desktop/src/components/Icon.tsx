@@ -45,7 +45,6 @@ export type IconName =
   | "eye"
   | "link"
   | "spark"
-  | "bell"
   | "compose"
   | "film"
   | "memory"
@@ -59,7 +58,8 @@ export type IconName =
   | "transfer"
   | "pulse"
   | "circleDashed"
-  | "dots";
+  | "dots"
+  | "filter";
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
   name: IconName;
@@ -240,12 +240,6 @@ const paths: Record<IconName, ReactNode> = {
   spark: (
     <path d="M12 3.2c.4 4.4 2.4 6.4 6.8 6.8-4.4.4-6.4 2.4-6.8 6.8-.4-4.4-2.4-6.4-6.8-6.8 4.4-.4 6.4-2.4 6.8-6.8Z" fill="currentColor" stroke="none" />
   ),
-  bell: (
-    <>
-      <path d="M18 9.2a6 6 0 1 0-12 0c0 4.2-1.6 5.6-1.6 5.6h15.2S18 13.4 18 9.2Z" />
-      <path d="M10.3 18.2a2 2 0 0 0 3.4 0" />
-    </>
-  ),
   compose: (
     <>
       <path d="M12.5 5.5H6.6c-1 0-1.8.8-1.8 1.8v10c0 1 .8 1.8 1.8 1.8h10c1 0 1.8-.8 1.8-1.8v-5.9" />
@@ -309,6 +303,7 @@ const paths: Record<IconName, ReactNode> = {
   ),
   pulse: <path d="M2.6 12h4.1l2.1-5.2 3.5 10.4 2.3-5.2h6.8" />,
   circleDashed: <circle cx="12" cy="12" r="8.2" strokeDasharray="3 3.2" />,
+  filter: <path d="M4 6.5h16M7 12h10M10 17.5h4" />,
 };
 
 export function Icon({

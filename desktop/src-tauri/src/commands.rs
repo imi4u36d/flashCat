@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use serde_json::json;
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::chat::{ChatMessage, ChatSnapshot, SendReceipt, StreamRequest};
 use crate::downloads::DownloadTask;
@@ -567,6 +567,7 @@ pub async fn send_chat_impl(
         json!({
             "threadId": thread.id,
             "turnId": turn_id,
+            "workspaceId": thread.workspace_id,
             "user": user,
             "assistant": assistant,
             "engine": engine,
@@ -664,6 +665,7 @@ pub async fn send_chat_impl(
     Ok(SendReceipt {
         thread_id: thread.id,
         turn_id,
+        workspace_id: thread.workspace_id,
         user,
         assistant,
     })
@@ -699,6 +701,7 @@ pub async fn generate_image(
         json!({
             "threadId": thread.id,
             "turnId": turn_id,
+            "workspaceId": thread.workspace_id,
             "user": user,
             "assistant": assistant,
             "engine": engine,
@@ -769,6 +772,7 @@ pub async fn generate_image(
     Ok(SendReceipt {
         thread_id: thread.id,
         turn_id,
+        workspace_id: thread.workspace_id,
         user,
         assistant,
     })
@@ -804,6 +808,7 @@ pub async fn generate_video(
         json!({
             "threadId": thread.id,
             "turnId": turn_id,
+            "workspaceId": thread.workspace_id,
             "user": user,
             "assistant": assistant,
             "engine": engine,
@@ -873,6 +878,7 @@ pub async fn generate_video(
     Ok(SendReceipt {
         thread_id: thread.id,
         turn_id,
+        workspace_id: thread.workspace_id,
         user,
         assistant,
     })
@@ -984,6 +990,7 @@ pub fn remove_plugin(state: Shared<'_>, id: String) -> Result<Vec<PluginView>, S
     state.refresh_tool_seeds();
     let toolbox = crate::toolbox::view(&state);
     state.emit("toolbox://changed", toolbox);
+    state.emit("plugins://changed", json!({"id": id, "enabled": false}));
     Ok(state.plugins.list())
 }
 
@@ -994,6 +1001,7 @@ pub fn restore_plugin(state: Shared<'_>, id: String) -> Result<Vec<PluginView>, 
     state.refresh_tool_seeds();
     let toolbox = crate::toolbox::view(&state);
     state.emit("toolbox://changed", toolbox);
+    state.emit("plugins://changed", json!({"id": id, "enabled": true}));
     Ok(state.plugins.list())
 }
 
@@ -1008,6 +1016,7 @@ pub fn rescan_plugins(state: Shared<'_>) -> Vec<PluginView> {
     state.refresh_tool_seeds();
     let toolbox = crate::toolbox::view(&state);
     state.emit("toolbox://changed", toolbox);
+    state.emit("plugins://changed", json!({"id": "", "enabled": true}));
     state.plugins.list()
 }
 
@@ -1019,7 +1028,9 @@ pub fn workspaces(state: Shared<'_>) -> Vec<Workspace> {
 #[tauri::command]
 pub fn add_workspace(state: Shared<'_>, path: String) -> Result<Vec<Workspace>, String> {
     state.workspaces.add(&path)?;
-    Ok(state.workspaces.list())
+    let list = state.workspaces.list();
+    state.emit("workspaces://changed", &list);
+    Ok(list)
 }
 
 #[tauri::command]
@@ -1032,20 +1043,25 @@ pub async fn choose_workspace(state: Shared<'_>) -> Result<Option<Vec<Workspace>
         return Ok(None);
     };
     state.workspaces.add(&folder.path().display().to_string())?;
-    Ok(Some(state.workspaces.list()))
+    let list = state.workspaces.list();
+    state.emit("workspaces://changed", &list);
+    Ok(Some(list))
 }
 
 #[tauri::command]
 pub fn remove_workspace(state: Shared<'_>, id: String) -> Vec<Workspace> {
     state.workspaces.remove(&id);
-    state.chat.clear_workspace(&id);
-    state.workspaces.list()
+    let list = state.workspaces.list();
+    state.emit("workspaces://changed", &list);
+    list
 }
 
 #[tauri::command]
 pub fn pin_workspace(state: Shared<'_>, id: String, pinned: bool) -> Vec<Workspace> {
     state.workspaces.set_pinned(&id, pinned);
-    state.workspaces.list()
+    let list = state.workspaces.list();
+    state.emit("workspaces://changed", &list);
+    list
 }
 
 #[tauri::command]
@@ -1177,6 +1193,40 @@ pub fn set_engine_tuning(
         entry.tuning = Some(tuning.clone());
     })?;
     Ok(state.config.read().config(&engine))
+}
+
+#[tauri::command]
+pub fn fullscreen_mode(app: tauri::AppHandle) -> String {
+    app.get_webview_window("main")
+        .map(|window| crate::fullscreen::mode(&window).to_string())
+        .unwrap_or_else(|| "none".into())
+}
+
+#[tauri::command]
+pub fn set_immersive_fullscreen(
+    app: tauri::AppHandle,
+    fullscreen: bool,
+) -> Result<String, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "主窗口不存在".to_string())?;
+    crate::fullscreen::set_immersive(&window, fullscreen).map(str::to_string)
+}
+
+#[tauri::command]
+pub fn toggle_immersive_fullscreen(app: tauri::AppHandle) -> Result<String, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "主窗口不存在".to_string())?;
+    crate::fullscreen::toggle_immersive(&window).map(str::to_string)
+}
+
+#[tauri::command]
+pub fn exit_fullscreen(app: tauri::AppHandle) -> Result<String, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "主窗口不存在".to_string())?;
+    crate::fullscreen::exit_any(&window).map(str::to_string)
 }
 
 fn estimate_tokens(text: &str) -> u64 {

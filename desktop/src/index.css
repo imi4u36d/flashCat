@@ -30,7 +30,7 @@
 
 :root {
   --canvas: #ffffff;
-  --sidebar: #f2f4f8;
+  --sidebar: #f7f8fa;
   --surface: #ffffff;
   --raised: #ffffff;
   --well: #f6f7f9;
@@ -38,7 +38,7 @@
   --line-strong: rgba(17, 24, 39, 0.15);
   --ink: #1a1a1e;
   --ink2: #667085;
-  --ink3: #98a2b3;
+  --ink3: #7c8698;
   --accent: #c2410c;
   --accent-fill: #f97316;
   --accent-soft: rgba(249, 115, 22, 0.11);
@@ -85,15 +85,15 @@
 .dark {
   /* 夜间使用中性石墨，而不是带蓝的炭黑：表面 #272727，文字去蓝。 */
   --canvas: #1e1e1e;
-  --sidebar: #232323;
+  --sidebar: #252525;
   --surface: #272727;
   --raised: #2d2d2d;
   --well: #2b2b2b;
   --line: rgba(255, 255, 255, 0.09);
   --line-strong: rgba(255, 255, 255, 0.16);
-  --ink: #f2f2f2;
-  --ink2: #a9a9a9;
-  --ink3: #7a7a7a;
+  --ink: #f5f5f5;
+  --ink2: #c6c6c6;
+  --ink3: #979797;
   --accent: #ffb067;
   --accent-fill: #ff8a3d;
   --accent-soft: rgba(255, 138, 61, 0.16);
@@ -148,6 +148,8 @@ body {
   color: var(--ink);
   font-family: var(--font-sans);
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overflow: hidden;
   user-select: none;
 }
@@ -199,6 +201,10 @@ textarea {
 [data-tauri-drag-region] input,
 [data-tauri-drag-region] a,
 [data-tauri-drag-region] [role="button"] {
+  -webkit-app-region: no-drag;
+}
+
+.no-drag {
   -webkit-app-region: no-drag;
 }
 
@@ -435,23 +441,6 @@ textarea {
   }
 }
 
-@keyframes bell-ring {
-  0%,
-  84%,
-  100% {
-    transform: rotate(0deg);
-  }
-  88% {
-    transform: rotate(12deg);
-  }
-  92% {
-    transform: rotate(-10deg);
-  }
-  96% {
-    transform: rotate(6deg);
-  }
-}
-
 @keyframes float-slow {
   0%,
   100% {
@@ -548,11 +537,6 @@ textarea {
   animation: progress-sheen 1.8s ease-in-out infinite;
 }
 
-.animate-bell-ring {
-  transform-origin: 50% 15%;
-  animation: bell-ring 3.8s ease-in-out infinite;
-}
-
 .animate-float-slow {
   animation: float-slow 3.8s ease-in-out infinite;
 }
@@ -608,7 +592,6 @@ textarea {
   .animate-pop-in,
   .animate-pulse-ring,
   .animate-progress-sheen,
-  .animate-bell-ring,
   .animate-float-slow,
   .caret-glow,
   .stagger-item,
@@ -620,6 +603,11 @@ textarea {
 
   .interactive-card:hover {
     transform: none !important;
+  }
+
+  .chat-column,
+  .chat-stage-spacer {
+    transition: none !important;
   }
 
   .shimmer-label {
@@ -670,6 +658,29 @@ textarea {
 
 .tactile:active {
   transform: scale(0.97);
+}
+
+/* 对话页内容列：新会话先保持紧凑居中，进入对话后平滑展开到舒适阅读宽度，宽屏两侧留足留白。 */
+.chat-column {
+  width: 100%;
+  max-width: 1248px;
+  margin-inline: auto;
+  padding-inline: 24px;
+  transition: max-width 420ms var(--ease-spring);
+}
+
+.chat-column-compact {
+  max-width: 760px;
+}
+
+.chat-stage-spacer {
+  min-height: 0;
+  flex: 0 1 0%;
+  transition: flex-grow 420ms var(--ease-spring);
+}
+
+.chat-stage-spacer-active {
+  flex-grow: 0.72;
 }
 
 /* ——— Markdown ——— */

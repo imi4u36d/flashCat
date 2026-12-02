@@ -41,6 +41,7 @@ export function SettingsPage() {
   const updateSettings = useApp((state) => state.updateSettings);
   const setPage = useApp((state) => state.setPage);
   const setSidebarCollapsed = useApp((state) => state.setSidebarCollapsed);
+  const fullscreenMode = useApp((state) => state.fullscreenMode);
   const toast = useApp((state) => state.toast);
   const refresh = useApp((state) => state.refresh);
 
@@ -282,6 +283,21 @@ export function SettingsPage() {
                   }
                 />
                 <SettingRow
+                  title="突破刘海全屏"
+                  detail="快捷键 ⌃⌥⌘F；铺满屏幕最顶端与刘海两侧，不创建独立全屏桌面"
+                  control={
+                    <Switch
+                      checked={fullscreenMode === "immersive"}
+                      onChange={(value) => {
+                        void api
+                          .setImmersiveFullscreen(value)
+                          .catch((error) => toast("info", errorMessage(error)));
+                      }}
+                      label="突破刘海全屏"
+                    />
+                  }
+                />
+                <SettingRow
                   title="减少动态效果"
                   detail="关闭淡入、呼吸与轨道动画"
                   control={
@@ -516,7 +532,7 @@ export function SettingsPage() {
 
           {section === "chat" ? (
             <Card className="p-4">
-              <SectionTitle title="对话" detail="新建请求使用这些参数；思考模式也可以从输入框上方快速切换" />
+              <SectionTitle title="对话" detail="新建请求使用这些参数；思考等级也可以在对话输入框底部点击切换" />
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <Field label="温度" hint={`${draft.temperature.toFixed(2)} · 越高越发散`}>
                   <input
@@ -557,7 +573,6 @@ export function SettingsPage() {
                     value={draft.thinkingMode}
                     onChange={(value) => setDraft({ ...draft, thinkingMode: value })}
                     options={[
-                      { value: "automatic", label: "自动" },
                       { value: "off", label: "关闭" },
                       { value: "on", label: "开启" },
                     ]}
@@ -600,7 +615,7 @@ export function SettingsPage() {
                       temperature: 0.7,
                       topP: 0.95,
                       maxTokens: 0,
-                      thinkingMode: "automatic",
+                      thinkingMode: "on",
                       reasoningEffort: "medium",
                     })
                   }
@@ -628,31 +643,62 @@ export function SettingsPage() {
           ) : null}
 
           {section === "plugins" ? (
-            <Card className="p-4">
-              <SectionTitle title="插件" detail="目录里的声明式包；扫描不执行任何插件代码" />
-              <SettingRow
-                title="已启用"
-                detail={`${snapshot.plugins.filter((plugin) => plugin.enabled).length} / ${snapshot.plugins.length} 个插件`}
-                control={
-                  <Button size="sm" variant="secondary" icon="plugins" onClick={() => setPage("plugins")}>
-                    管理插件
-                  </Button>
-                }
-              />
-              <SettingRow
-                title="插件目录"
-                detail={<span className="selectable font-mono text-[9.5px]">{snapshot.supportDir}/plugins</span>}
-                control={
-                  <IconButton
-                    icon="folder"
-                    label="显示插件目录"
-                    onClick={() =>
-                      void api.revealPath(`${snapshot.supportDir}/plugins`).catch(() => undefined)
-                    }
-                  />
-                }
-              />
-            </Card>
+            <div className="space-y-2.5">
+              <Card className="p-4">
+                <SectionTitle title="插件" detail="目录里的声明式包；扫描不执行任何插件代码" />
+                <SettingRow
+                  title="已启用"
+                  detail={`${snapshot.plugins.filter((plugin) => plugin.enabled).length} / ${snapshot.plugins.length} 个插件`}
+                  control={
+                    <Button size="sm" variant="secondary" icon="plugins" onClick={() => setPage("plugins")}>
+                      管理插件
+                    </Button>
+                  }
+                />
+                <SettingRow
+                  title="插件目录"
+                  detail={<span className="selectable font-mono text-[9.5px]">{snapshot.supportDir}/plugins</span>}
+                  control={
+                    <IconButton
+                      icon="folder"
+                      label="显示插件目录"
+                      onClick={() =>
+                        void api.revealPath(`${snapshot.supportDir}/plugins`).catch(() => undefined)
+                      }
+                    />
+                  }
+                />
+              </Card>
+              {snapshot.plugins.length ? (
+                <Card className="divide-y divide-line px-4 py-1">
+                  {snapshot.plugins.map((plugin) => (
+                    <SettingRow
+                      key={plugin.id}
+                      title={plugin.name}
+                      detail={plugin.summary}
+                      control={
+                        <Switch
+                          checked={plugin.enabled}
+                          onChange={async (enabled) => {
+                            try {
+                              const next = await api.togglePlugin(plugin.id, enabled);
+                              const current = useApp.getState().snapshot;
+                              if (current) {
+                                useApp.setState({ snapshot: { ...current, plugins: next } });
+                              }
+                              toast("success", `${plugin.name} 已${enabled ? "启用" : "停用"}`);
+                            } catch (error) {
+                              toast("error", errorMessage(error));
+                            }
+                          }}
+                          label={`${plugin.name} 启用`}
+                        />
+                      }
+                    />
+                  ))}
+                </Card>
+              ) : null}
+            </div>
           ) : null}
 
           {section === "about" ? (
@@ -730,7 +776,7 @@ export function SettingsPage() {
                     temperature: 0.7,
                     topP: 0.95,
                     maxTokens: 0,
-                    thinkingMode: "automatic",
+                    thinkingMode: "on",
                     reasoningEffort: "medium",
                     systemPrompt: "",
                     autoStartEngine: false,

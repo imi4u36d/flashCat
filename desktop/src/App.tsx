@@ -3,7 +3,14 @@
 
 import { useEffect } from "react";
 
-import { BootScreen, SidebarToggle, ThemeSync, ToastHost, Topbar } from "./components/Chrome";
+import {
+  BootScreen,
+  FullscreenSync,
+  SidebarToggle,
+  ThemeSync,
+  ToastHost,
+  Topbar,
+} from "./components/Chrome";
 import { CommandPalette } from "./components/CommandPalette";
 import { Sidebar } from "./components/Sidebar";
 import { ToolApprovalModal } from "./components/ToolApproval";
@@ -36,7 +43,7 @@ export default function App() {
     );
   }, [snapshot?.settings.reduceMotion]);
 
-  // 全局快捷键：⌘K 命令面板、⌃⌘S 边栏、⌘N 新对话、⌘, 设置、⌘1..6 切页。
+  // 全局快捷键：⌘K 命令面板、⌃⌘S 边栏、⌃⌥⌘F 突破刘海全屏、⌘N 新对话、⌘, 设置、⌘1..6 切页。
   useEffect(() => {
     const numberPages: Record<string, PageId> = {
       Digit1: "chat",
@@ -48,12 +55,28 @@ export default function App() {
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing) return;
-      if (!event.metaKey || event.altKey || event.shiftKey) return;
+      if (!event.metaKey || event.shiftKey) return;
       const state = useApp.getState();
+
+      if (event.ctrlKey && event.altKey && event.code === "KeyF") {
+        event.preventDefault();
+        void api
+          .toggleImmersiveFullscreen()
+          .catch((error) => state.toast("info", errorMessage(error)));
+        return;
+      }
+      if (event.altKey) return;
 
       if (event.ctrlKey && event.code === "KeyS") {
         event.preventDefault();
         state.setSidebarCollapsed(!state.sidebarCollapsed);
+        return;
+      }
+      if (event.ctrlKey && event.code === "KeyF") {
+        if (state.fullscreenMode === "immersive") {
+          event.preventDefault();
+          void api.exitFullscreen().catch(() => undefined);
+        }
         return;
       }
       if (event.ctrlKey) return;
@@ -72,13 +95,7 @@ export default function App() {
       if (event.code === "KeyN") {
         event.preventDefault();
         state.setCommandPaletteOpen(false);
-        void api
-          .newChat(null)
-          .then((chat) => {
-            state.applyChat(chat);
-            state.setPage("chat");
-          })
-          .catch((error) => state.toast("error", errorMessage(error)));
+        void state.startNewChat();
         return;
       }
       const targetPage = numberPages[event.code];
@@ -120,6 +137,7 @@ export default function App() {
           </div>
         </main>
       </div>
+      <FullscreenSync />
       <SidebarToggle />
       <ToastHost />
       <CommandPalette />

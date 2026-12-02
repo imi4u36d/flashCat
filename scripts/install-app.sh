@@ -41,6 +41,9 @@ if [ ! -d "$APP/Contents/MacOS" ]; then
     echo "error: $APP is not an app bundle; run make app first" >&2
     exit 1
 fi
+# Absolute path: process command lines carry one, so the pgrep checks below
+# only match when $APP is absolute too.
+APP="$(cd "$APP" && pwd)"
 
 if [ ! -w "$PREFIX" ]; then
     echo "error: $PREFIX is not writable; install with sudo or change PREFIX" >&2
@@ -48,9 +51,12 @@ if [ ! -w "$PREFIX" ]; then
 fi
 
 # 1. Stop the running copies so the new install launches cleanly.
+#    Match the bundle's MacOS/ prefix rather than one hard-coded executable
+#    name: the native build runs `flashCat`, the Tauri build `flashcat-desktop`,
+#    and an install may be replacing either one.
 echo "==> Stop running flashCat instances"
-pids="$(pgrep -f "$APP/Contents/MacOS/$EXE_NAME" || true)"
-pids="$pids $(pgrep -f "$TARGET/Contents/MacOS/$EXE_NAME" || true)"
+pids="$(pgrep -f "$APP/Contents/MacOS/" || true)"
+pids="$pids $(pgrep -f "$TARGET/Contents/MacOS/" || true)"
 if [ -n "${pids// /}" ]; then
     kill $pids 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -173,7 +179,10 @@ done
 if [ "${LAUNCH:-0}" = "1" ]; then
     open "$TARGET"
     sleep 4
-    if pgrep -f "$TARGET/Contents/MacOS/$EXE_NAME" >/dev/null; then
+    # The bundle's own executable name: `flashCat` in the native build,
+    # `flashcat-desktop` in the Tauri rewrite.
+    INSTALLED_EXE="$(plutil -extract CFBundleExecutable raw "$TARGET/Contents/Info.plist" 2>/dev/null || echo "$EXE_NAME")"
+    if pgrep -f "$TARGET/Contents/MacOS/$INSTALLED_EXE" >/dev/null; then
         echo "     launched"
     else
         echo "warning: the installed app did not stay running" >&2

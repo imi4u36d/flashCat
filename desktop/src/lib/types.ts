@@ -23,7 +23,7 @@ export interface Settings {
   temperature: number;
   topP: number;
   maxTokens: number;
-  thinkingMode: "automatic" | "off" | "on";
+  thinkingMode: "off" | "on";
   reasoningEffort: "low" | "medium" | "high" | "xhigh";
   systemPrompt: string;
   hfEndpoint: string;
@@ -378,7 +378,11 @@ export interface PluginView {
   capabilities: string[];
   permissions: PluginPermission[];
   tools: PluginTool[];
-  sidebar: { title?: string; generalGroupTitle?: string } | null;
+  sidebar: {
+    title?: string;
+    generalGroupTitle?: string;
+    generalGroupID?: string;
+  } | null;
   enabled: boolean;
   bundled: boolean;
   path: string;
@@ -529,6 +533,7 @@ export interface EngineConfig {
 export interface SendReceipt {
   threadId: string;
   turnId: string;
+  workspaceId?: string | null;
   user: ChatMessage;
   assistant: ChatMessage;
 }

@@ -6,6 +6,7 @@ mod commands;
 mod control;
 mod downloads;
 mod engine;
+mod fullscreen;
 mod gateway;
 mod hub;
 mod images;
@@ -244,7 +245,20 @@ pub fn run() {
             commands::set_launch_at_login,
             commands::open_path,
             commands::reveal_path,
+            commands::fullscreen_mode,
+            commands::set_immersive_fullscreen,
+            commands::toggle_immersive_fullscreen,
+            commands::exit_fullscreen,
         ])
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::Focused(true) = event {
+                    if let Some(wv) = window.app_handle().get_webview_window("main") {
+                        fullscreen::on_focus_gained(&wv);
+                    }
+                }
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building flashCat");
 

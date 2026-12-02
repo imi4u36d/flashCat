@@ -42,7 +42,10 @@ pub fn available(state: &Arc<AppState>, thread_id: &str) -> bool {
     if !state.plugins.has_enabled_agent_tools() || !state.toolbox.available() {
         return false;
     }
-    state.chat.thread_workspace(thread_id).is_some()
+    let Some(workspace_id) = state.chat.thread_workspace(thread_id) else {
+        return false;
+    };
+    state.workspaces.contains(&workspace_id)
 }
 
 pub fn definitions(state: &AppState) -> Vec<Value> {

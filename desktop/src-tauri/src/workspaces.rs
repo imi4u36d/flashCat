@@ -112,6 +112,13 @@ impl WorkspaceStore {
         self.workspaces.lock().clone()
     }
 
+    pub fn contains(&self, id: &str) -> bool {
+        self.workspaces
+            .lock()
+            .iter()
+            .any(|workspace| workspace.path == id)
+    }
+
     pub fn add(&self, path: &str) -> Result<Workspace, String> {
         let path = std::path::Path::new(path)
             .canonicalize()
@@ -221,10 +228,14 @@ mod tests {
         };
         let store = WorkspaceStore::load(&paths);
         let id = work.display().to_string();
+        assert!(store.contains(&id));
+        assert!(!store.contains("/nonexistent/workspace"));
         assert!(store.fenced(&id, "sub/file.txt").is_ok());
         assert!(store.fenced(&id, "../outside.txt").is_err());
         assert!(store.fenced(&id, "/etc/passwd").is_err());
         assert!(store.fenced(&id, "escape.txt").is_err());
+        store.remove(&id);
+        assert!(!store.contains(&id));
         let _ = std::fs::remove_dir_all(root);
     }
 }

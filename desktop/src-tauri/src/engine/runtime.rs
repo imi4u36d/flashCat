@@ -621,6 +621,7 @@ impl RuntimeManager {
                 let mut entry = config.config(id);
                 entry.last_model = Some(model.to_string());
                 let _ = config.set(id, &entry);
+                let _ = config.set_active(id);
             }
             if let Some(view) = self.view(id) {
                 let mut view = view;

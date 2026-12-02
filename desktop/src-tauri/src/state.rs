@@ -140,7 +140,7 @@ impl AppState {
             upstream: crate::upstream::UpstreamChecker::new(),
             started_at: now_seconds(),
         });
-        meter.spawn_sampler();
+        meter.spawn_sampler(state.app.clone());
         crate::sharing::synchronize(&state.paths);
         state
     }

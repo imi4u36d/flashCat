@@ -494,7 +494,8 @@ impl MeterWalk {
                         .div_ceil(3)
                         .max(if piece.is_empty() && reasoning.is_empty() { 0 } else { 1 });
                     self.content_tokens = self.content_tokens.saturating_add(tokens);
-                    self.state.meter.add_tokens(&self.meter, tokens);
+                    self.state.meter.add_text(&self.meter, piece);
+                    self.state.meter.add_text(&self.meter, reasoning);
                 }
             }
         }

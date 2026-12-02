@@ -48,13 +48,14 @@ export function CommandPalette() {
   const snapshot = useApp((state) => state.snapshot);
   const page = useApp((state) => state.page);
   const setPage = useApp((state) => state.setPage);
-  const selectEngine = useApp((state) => state.selectEngine);
+  const switchModel = useApp((state) => state.switchModel);
   const selectedModel = useApp((state) => state.selectedModel);
   const sidebarCollapsed = useApp((state) => state.sidebarCollapsed);
+  const fullscreenMode = useApp((state) => state.fullscreenMode);
   const setSidebarCollapsed = useApp((state) => state.setSidebarCollapsed);
   const setModelSquareOpen = useApp((state) => state.setModelSquareOpen);
   const updateSettings = useApp((state) => state.updateSettings);
-  const applyChat = useApp((state) => state.applyChat);
+  const startNewChat = useApp((state) => state.startNewChat);
   const toast = useApp((state) => state.toast);
 
   const { mounted, state } = usePresence(open, 160);
@@ -110,15 +111,7 @@ export function CommandPalette() {
         keywords: "new chat 新建 对话",
         icon: "compose",
         shortcut: "⌘N",
-        run: async () => {
-          try {
-            const chat = await api.newChat(null);
-            applyChat(chat);
-            setPage("chat");
-          } catch (error) {
-            toast("error", errorMessage(error));
-          }
-        },
+        run: () => startNewChat(),
       },
       {
         id: "action:hub",
@@ -140,6 +133,25 @@ export function CommandPalette() {
         icon: "sidebar",
         shortcut: "⌃⌘S",
         run: () => setSidebarCollapsed(!sidebarCollapsed),
+      },
+      {
+        id: "action:immersive-fullscreen",
+        group: "快捷操作",
+        label:
+          fullscreenMode === "immersive"
+            ? "退出突破刘海全屏"
+            : "突破刘海全屏（沉浸模式）",
+        subtitle: "铺满屏幕最顶端与刘海两侧，不创建独立全屏桌面",
+        keywords: "fullscreen notch immersive 全屏 沉浸 刘海 顶栏",
+        icon: "eye",
+        shortcut: "⌃⌥⌘F",
+        run: async () => {
+          try {
+            await api.toggleImmersiveFullscreen();
+          } catch (error) {
+            toast("info", errorMessage(error));
+          }
+        },
       },
       {
         id: "action:copy-gateway",
@@ -228,9 +240,8 @@ export function CommandPalette() {
           loaded,
           active,
           run: () => {
-            selectEngine(engine.id, model.id);
             setPage("chat");
-            toast("info", `已选定 ${shortModel(model.id)}`);
+            void switchModel(engine.id, model.id);
           },
         });
       }
@@ -242,12 +253,13 @@ export function CommandPalette() {
     page,
     selectedModel,
     sidebarCollapsed,
+    fullscreenMode,
     setPage,
-    selectEngine,
+    switchModel,
     setSidebarCollapsed,
     setModelSquareOpen,
     updateSettings,
-    applyChat,
+    startNewChat,
     toast,
   ]);
 

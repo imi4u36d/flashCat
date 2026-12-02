@@ -120,6 +120,7 @@ pub struct ChatSnapshot {
 pub struct SendReceipt {
     pub thread_id: String,
     pub turn_id: String,
+    pub workspace_id: Option<String>,
     pub user: ChatMessage,
     pub assistant: ChatMessage,
 }
@@ -392,6 +393,7 @@ impl ChatStore {
         self.persist_threads(&threads);
     }
 
+    #[allow(dead_code)]
     pub fn clear_workspace(&self, workspace_id: &str) {
         let mut state = self.state.lock();
         for thread in state.threads.iter_mut() {
@@ -667,11 +669,11 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                         }
                         if !piece.is_empty() {
                             round_content.push_str(&piece);
-                            state.meter.add_tokens(&meter_id, estimate_tokens(&piece));
+                            state.meter.add_text(&meter_id, &piece);
                         }
                         if !reason.is_empty() {
                             round_reasoning.push_str(&reason);
-                            state.meter.add_tokens(&meter_id, estimate_tokens(&reason));
+                            state.meter.add_text(&meter_id, &reason);
                         }
                         if let Some(delta_calls) = delta_calls {
                             merge_tool_calls(&mut round_calls, delta_calls);

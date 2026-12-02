@@ -715,10 +715,33 @@ export function Metric({
   );
 }
 
+import appIcon from "../assets/app-icon.png";
 import splashLogo from "../assets/engine-splash.png";
 import omlxLogo from "../assets/engine-omlx.png";
 import mtplxLogo from "../assets/engine-mtplx.png";
 import mlxserveLogo from "../assets/engine-mlxserve.png";
+
+export function AppMark({
+  size = 44,
+  className,
+}: {
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cx("inline-flex shrink-0 select-none items-center justify-center", className)}
+      style={{ width: size, height: size }}
+    >
+      <img
+        src={appIcon}
+        alt="flashCat"
+        draggable={false}
+        className="h-full w-full scale-[1.2] object-contain"
+      />
+    </span>
+  );
+}
 
 const engineLogos: Record<string, string> = {
   splash: splashLogo,

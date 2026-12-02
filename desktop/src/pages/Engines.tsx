@@ -200,7 +200,7 @@ export function EnginesPage() {
               <Card
                 key={engine.id}
                 interactive
-                className="stagger-item relative px-[18px] py-[17px]"
+                className={`stagger-item relative px-[18px] py-[17px]${installMenu ? " z-20" : ""}`}
                 style={
                   {
                     "--stagger": index,

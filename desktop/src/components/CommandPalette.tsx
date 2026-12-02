@@ -38,7 +38,7 @@ const pageShortcuts: Array<{
   { id: "models", label: "模型", icon: "models", shortcut: "⌘4", keywords: "models 模型 权重 广场" },
   { id: "engines", label: "引擎", icon: "engines", shortcut: "⌘5", keywords: "engines 引擎 运行时" },
   { id: "logs", label: "日志", icon: "logs", shortcut: "⌘6", keywords: "logs 日志 终端" },
-  { id: "plugins", label: "插件", icon: "plugins", shortcut: "", keywords: "plugins 插件 工具箱" },
+  { id: "plugins", label: "插件与技能", icon: "plugins", shortcut: "", keywords: "plugins 插件 技能 skill skills 工具箱" },
   { id: "settings", label: "设置", icon: "settings", shortcut: "⌘,", keywords: "settings 设置 偏好 外观" },
 ];
 

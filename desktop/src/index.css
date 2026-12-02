@@ -79,6 +79,12 @@
   --ease-spring-snappy: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-spring-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* 字粒动效（晕开）：只动 opacity/text-shadow，不参与布局。 */
+  --type-bloom-ms: 440ms;
+  --type-bloom-blur: 8px;
+  --type-stagger: 12ms;
+  --type-stagger-max: 80ms;
+  --type-ease: cubic-bezier(0.65, 0, 0.35, 1);
   color-scheme: light;
 }
 
@@ -681,6 +687,101 @@ textarea {
 
 .chat-stage-spacer-active {
   flex-grow: 0.72;
+}
+
+/* ——— 输入框字粒层 ——— */
+/* 真 textarea 只负责光标、选区、撤销和输入法；文字由镜像层绘制。
+   两边必须逐字同宽，所以关掉 kerning/ligatures；消息正文不受影响。 */
+.composer-field {
+  position: relative;
+}
+
+.composer-input,
+.composer-mirror-inner {
+  font-family: inherit;
+  font-size: 14.5px;
+  line-height: 1.6;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: 0;
+  word-spacing: 0;
+  text-align: start;
+  text-indent: 0;
+  text-transform: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  padding: 4px 6px;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  font-feature-settings: "kern" 0, "liga" 0, "calt" 0;
+  text-rendering: auto;
+}
+
+.composer-input {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  max-height: 180px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.composer-input::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.composer-input::placeholder {
+  color: var(--ink3);
+  opacity: 1;
+}
+
+/* 选区底色由 textarea 画在镜像文字上方，形成淡淡的一层主题色。 */
+.composer-input::selection {
+  background: var(--accent-soft);
+  color: transparent;
+}
+
+.composer-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.composer-mirror-inner {
+  min-height: 100%;
+  color: var(--ink);
+  transform: translateY(0);
+}
+
+/* 组合态：拼音交还给原生 textarea，镜像让位，上屏后再切回。 */
+.composer-field.is-composing .composer-input {
+  color: var(--ink);
+}
+
+.composer-field.is-composing .composer-mirror {
+  visibility: hidden;
+}
+
+/* 动画只加在新字上，inline span 不影响折行；模糊用 text-shadow，避开 WebKit 的 inline filter 兼容性。 */
+.composer-type-char {
+  position: relative;
 }
 
 /* ——— Markdown ——— */

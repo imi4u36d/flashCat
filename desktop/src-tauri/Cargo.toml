@@ -38,6 +38,10 @@ url = "2"
 regex = "1"
 libc = "0.2"
 rfd = "0.15"
+# ⌘V 的截图兜底：WebKit 只按纯文本校验粘贴时不会派发 paste 事件，
+# 由命令直接读系统剪贴板里的位图再落盘。
+arboard = "3"
+png = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }

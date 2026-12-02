@@ -19,6 +19,7 @@ use crate::models::{Hardware, ModelRow, Recommendation};
 use crate::paths::Paths;
 use crate::plugins::{PluginRegistry, PluginView};
 use crate::settings::{Settings, SettingsStore};
+use crate::skills::{SkillRegistry, SkillView};
 use crate::workspaces::{Workspace, WorkspaceStore};
 
 #[derive(Clone, Serialize)]
@@ -62,6 +63,7 @@ pub struct AppSnapshot {
     pub chat: ChatSnapshot,
     pub workspaces: Vec<Workspace>,
     pub plugins: Vec<PluginView>,
+    pub skills: Vec<SkillView>,
     pub downloads: Vec<crate::downloads::DownloadTask>,
     pub gateway: GatewayView,
     pub metrics: MetricsSnapshot,
@@ -90,6 +92,7 @@ pub struct AppState {
     pub downloads: Arc<DownloadManager>,
     pub packs_installer: Arc<crate::packs::PackInstaller>,
     pub plugins: PluginRegistry,
+    pub skills: SkillRegistry,
     pub toolbox: crate::toolbox::ToolboxStore,
     pub workspaces: WorkspaceStore,
     pub upstream: crate::upstream::UpstreamChecker,
@@ -106,6 +109,7 @@ impl AppState {
         let chat = ChatStore::load(&paths);
         let downloads = Arc::new(DownloadManager::load(&paths));
         let plugins = PluginRegistry::load(&paths);
+        let skills = SkillRegistry::load(&paths);
         let toolbox = crate::toolbox::ToolboxStore::load(&paths, plugins.tool_seed_state());
         let workspaces = WorkspaceStore::load(&paths);
         let http = reqwest::Client::builder()
@@ -135,6 +139,7 @@ impl AppState {
             downloads,
             packs_installer: Arc::new(crate::packs::PackInstaller::new()),
             plugins,
+            skills,
             toolbox,
             workspaces,
             upstream: crate::upstream::UpstreamChecker::new(),
@@ -274,6 +279,7 @@ impl AppState {
         let chat = self.chat.snapshot();
         let workspaces = self.workspaces.list();
         let plugins = self.plugins.list();
+        let skills = self.skills.list(&workspaces);
         let downloads = self.downloads.list();
         let gateway = self.gateway.read().clone();
         let metrics = self.meter.snapshot();
@@ -291,6 +297,7 @@ impl AppState {
             let packs = self.packs.read();
             let mut issues = packs.issues.clone();
             issues.extend(self.plugins.issues());
+            issues.extend(self.skills.issues());
             issues
         };
         let engines = self.engine_views();
@@ -309,6 +316,7 @@ impl AppState {
             chat,
             workspaces,
             plugins,
+            skills,
             downloads,
             gateway,
             metrics,

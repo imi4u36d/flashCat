@@ -20,7 +20,7 @@ const pageMeta: Record<PageId, string> = {
   engines: "引擎",
   logs: "日志",
   settings: "设置",
-  plugins: "插件",
+  plugins: "插件与技能",
 };
 
 export function Topbar() {

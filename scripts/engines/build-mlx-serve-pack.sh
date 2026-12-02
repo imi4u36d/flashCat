@@ -168,7 +168,7 @@ cat > "$PACK_STAGING/manifest.json" <<EOF
   "modelArgument": "name",
   "capabilities": [
     "chat", "streaming", "vision", "reasoning", "tool-use",
-    "multi-model", "hot-load", "hot-unload", "model-rescan"
+    "image", "multi-model", "hot-load", "hot-unload", "model-rescan"
   ],
   "adapter": "mlx-serve",
   "startupTimeout": 600,

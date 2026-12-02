@@ -18,6 +18,7 @@ mod paths;
 mod plugins;
 mod settings;
 mod sharing;
+mod skills;
 mod state;
 mod text_tools;
 mod toolbox;
@@ -233,6 +234,15 @@ pub fn run() {
             commands::restore_plugin,
             commands::rescan_plugins,
             commands::removed_plugins,
+            commands::skills,
+            commands::rescan_skills,
+            commands::toggle_skill,
+            commands::skill_detail,
+            commands::create_skill,
+            commands::import_skill,
+            commands::remove_skill,
+            commands::restore_skill,
+            commands::removed_skills,
             commands::workspaces,
             commands::add_workspace,
             commands::choose_workspace,
@@ -242,6 +252,8 @@ pub fn run() {
             commands::restart_gateway,
             commands::pick_images,
             commands::image_data_url,
+            commands::save_pasted_image,
+            commands::paste_image_from_clipboard,
             commands::set_launch_at_login,
             commands::open_path,
             commands::reveal_path,

@@ -44,6 +44,7 @@ export function SettingsPage() {
   const fullscreenMode = useApp((state) => state.fullscreenMode);
   const toast = useApp((state) => state.toast);
   const refresh = useApp((state) => state.refresh);
+  const setPluginsTab = useApp((state) => state.setPluginsTab);
 
   const [section, setSection] = useState<SectionId>("general");
   const navRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -664,6 +665,36 @@ export function SettingsPage() {
                       label="显示插件目录"
                       onClick={() =>
                         void api.revealPath(`${snapshot.supportDir}/plugins`).catch(() => undefined)
+                      }
+                    />
+                  }
+                />
+                <SettingRow
+                  title="技能"
+                  detail={`${snapshot.skills.filter((skill) => skill.enabled).length} / ${snapshot.skills.length} 个技能`}
+                  control={
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon="book"
+                      onClick={() => {
+                        setPluginsTab("skills");
+                        setPage("plugins");
+                      }}
+                    >
+                      管理技能
+                    </Button>
+                  }
+                />
+                <SettingRow
+                  title="技能目录"
+                  detail={<span className="selectable font-mono text-[9.5px]">{snapshot.supportDir}/skills</span>}
+                  control={
+                    <IconButton
+                      icon="folder"
+                      label="显示技能目录"
+                      onClick={() =>
+                        void api.revealPath(`${snapshot.supportDir}/skills`).catch(() => undefined)
                       }
                     />
                   }

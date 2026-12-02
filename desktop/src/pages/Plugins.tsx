@@ -14,6 +14,7 @@ import {
   Modal,
   Pill,
   SectionHeader,
+  Segmented,
   Switch,
   Tag,
   cx,
@@ -30,6 +31,7 @@ import type {
   Workspace,
 } from "../lib/types";
 import { useApp } from "../store";
+import { SkillsPanel } from "./Skills";
 
 const iconMap: Record<string, IconName> = {
   "wrench.and.screwdriver": "tool",
@@ -43,6 +45,8 @@ export function PluginsPage() {
   const snapshot = useApp((state) => state.snapshot);
   const refresh = useApp((state) => state.refresh);
   const toast = useApp((state) => state.toast);
+  const tab = useApp((state) => state.pluginsTab);
+  const setTab = useApp((state) => state.setPluginsTab);
   const [targetId, setTargetId] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<PluginView | null>(null);
   const [removed, setRemoved] = useState<string[]>([]);
@@ -56,6 +60,13 @@ export function PluginsPage() {
   useEffect(() => {
     api.removedPlugins().then(setRemoved).catch(() => undefined);
   }, [plugins.length]);
+
+  useEffect(() => {
+    if (tab === "skills") {
+      setTargetId(null);
+      setRemoveTarget(null);
+    }
+  }, [tab]);
 
   useEffect(() => {
     void api.toolboxTools().then(setToolbox).catch(() => undefined);
@@ -137,6 +148,22 @@ export function PluginsPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-[1180px] px-5 pb-8 pt-4">
+        <div className="mb-3">
+          <Segmented
+            value={tab}
+            size="sm"
+            options={[
+              { value: "plugins", label: "插件" },
+              { value: "skills", label: "技能" },
+            ]}
+            onChange={setTab}
+          />
+        </div>
+
+        {tab === "skills" ? (
+          <SkillsPanel />
+        ) : (
+          <>
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">插件</h2>
@@ -229,6 +256,8 @@ export function PluginsPage() {
           插件是目录里的声明式包：manifest 只描述侧栏展示、权限与工具配方，扫描器不执行插件代码。
           删除插件目录只是卸载，不会改动会话历史或工作目录。工具写盘前展示路径与计划，删除默认拒绝。
         </div>
+          </>
+        )}
       </div>
 
       <Drawer

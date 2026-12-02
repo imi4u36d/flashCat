@@ -512,6 +512,7 @@ function ModelRowView({
           ? "border-accent-line bg-accent-soft"
           : "border-line bg-surface",
         hidden && "opacity-55",
+        menuOpen && "z-20",
       )}
       style={{ "--stagger": Math.min(index, 10) } as CSSProperties}
     >

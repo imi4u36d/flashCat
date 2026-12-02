@@ -556,7 +556,15 @@ pub async fn send_chat_impl(
         return Err("消息是空的".into());
     }
     let thread = state.chat.ensure_thread(workspace_id);
-    let user = ChatMessage::user(text, Some(model.clone()), images.unwrap_or_default());
+    let skill = crate::skills::parse_invocation(&text).filter(|id| {
+        state
+            .skills
+            .resolve(thread.workspace_id.as_deref())
+            .iter()
+            .any(|skill| skill.id.eq_ignore_ascii_case(id))
+    });
+    let mut user = ChatMessage::user(text, Some(model.clone()), images.unwrap_or_default());
+    user.skill = skill.clone();
     let assistant = ChatMessage::assistant(model.clone());
     state.chat.append(&thread.id, user.clone());
     state.chat.append(&thread.id, assistant.clone());
@@ -605,6 +613,14 @@ pub async fn send_chat_impl(
                 };
                 message.tool_calls = outcome.tool_calls;
                 message.tool_results = outcome.tool_results;
+                if !outcome.image_paths.is_empty() {
+                    message.image_paths = outcome.image_paths.clone();
+                    message.image_path = outcome.image_paths.first().cloned();
+                    message.image_note = outcome
+                        .image_note
+                        .clone()
+                        .or_else(|| Some("generate_images 工具生成".into()));
+                }
                 message.prompt_tokens = Some(outcome.prompt_tokens);
                 message.completion_tokens = Some(outcome.completion_tokens);
                 message.cached_tokens = Some(outcome.cached_tokens);
@@ -685,10 +701,12 @@ pub async fn generate_image(
         return Err("描述是空的".into());
     }
     let thread = state.chat.ensure_thread(workspace_id);
+    // 第一张附件当底图：与原生版「底图重绘」一致，其余附件仍留在用户消息里。
+    let references = images.unwrap_or_default();
     let user = ChatMessage::user(
         prompt.clone(),
         Some(model.clone()),
-        images.unwrap_or_default(),
+        references.clone(),
     );
     let mut assistant = ChatMessage::assistant(model.clone());
     assistant.streaming = true;
@@ -716,6 +734,7 @@ pub async fn generate_image(
     let prompt_task = prompt.clone();
     let assistant_task = assistant.clone();
     let turn_task = turn_id.clone();
+    let reference_task = references.first().cloned();
     tauri::async_runtime::spawn(async move {
         let started = crate::logs::now_seconds();
         let result = crate::images::generate(
@@ -723,6 +742,8 @@ pub async fn generate_image(
             &engine_task,
             &model_task,
             &prompt_task,
+            reference_task.as_deref(),
+            "1024x1024",
             &thread_id,
             &turn_task,
             &cancel,
@@ -1020,6 +1041,111 @@ pub fn rescan_plugins(state: Shared<'_>) -> Vec<PluginView> {
     state.plugins.list()
 }
 
+fn skill_rows(state: &AppState) -> Vec<crate::skills::SkillView> {
+    state.skills.list(&state.workspaces.list())
+}
+
+fn emit_skills(state: &AppState) {
+    state.emit("skills://changed", skill_rows(state));
+}
+
+#[tauri::command]
+pub fn skills(state: Shared<'_>) -> Vec<crate::skills::SkillView> {
+    skill_rows(&state)
+}
+
+#[tauri::command]
+pub fn rescan_skills(state: Shared<'_>) -> Vec<crate::skills::SkillView> {
+    state.skills.rescan();
+    emit_skills(&state);
+    skill_rows(&state)
+}
+
+#[tauri::command]
+pub fn toggle_skill(
+    state: Shared<'_>,
+    scope: String,
+    id: String,
+    workspace_id: Option<String>,
+    enabled: bool,
+) -> Result<Vec<crate::skills::SkillView>, String> {
+    state
+        .skills
+        .set_enabled(&scope, &id, workspace_id.as_deref(), enabled)?;
+    emit_skills(&state);
+    Ok(skill_rows(&state))
+}
+
+#[tauri::command]
+pub fn skill_detail(
+    state: Shared<'_>,
+    scope: String,
+    id: String,
+    workspace_id: Option<String>,
+) -> Result<crate::skills::SkillDetail, String> {
+    state.skills.detail(&scope, &id, workspace_id.as_deref())
+}
+
+#[tauri::command]
+pub fn create_skill(
+    state: Shared<'_>,
+    name: String,
+    description: String,
+) -> Result<crate::skills::SkillView, String> {
+    let skill = state.skills.create(&name, &description)?;
+    state.log_line("app", "info", &format!("创建技能 {}", skill.id));
+    emit_skills(&state);
+    state
+        .skills
+        .detail("user", &skill.id, None)
+        .map(|detail| detail.skill)
+}
+
+#[tauri::command]
+pub async fn import_skill(
+    state: Shared<'_>,
+) -> Result<Option<crate::skills::SkillView>, String> {
+    let Some(folder) = rfd::AsyncFileDialog::new()
+        .set_title("选择包含 SKILL.md 的技能目录")
+        .pick_folder()
+        .await
+    else {
+        return Ok(None);
+    };
+    let skill = state.skills.import(folder.path())?;
+    state.log_line(
+        "app",
+        "info",
+        &format!("导入技能 {} ← {}", skill.id, folder.path().display()),
+    );
+    emit_skills(&state);
+    Ok(state.skills.detail("user", &skill.id, None).ok().map(|detail| detail.skill))
+}
+
+#[tauri::command]
+pub fn remove_skill(
+    state: Shared<'_>,
+    scope: String,
+    id: String,
+    workspace_id: Option<String>,
+) -> Result<Vec<crate::skills::SkillView>, String> {
+    state.skills.remove(&scope, &id, workspace_id.as_deref())?;
+    emit_skills(&state);
+    Ok(skill_rows(&state))
+}
+
+#[tauri::command]
+pub fn restore_skill(state: Shared<'_>, id: String) -> Result<Vec<crate::skills::SkillView>, String> {
+    state.skills.restore(&id)?;
+    emit_skills(&state);
+    Ok(skill_rows(&state))
+}
+
+#[tauri::command]
+pub fn removed_skills(state: Shared<'_>) -> Vec<String> {
+    state.skills.removed()
+}
+
 #[tauri::command]
 pub fn workspaces(state: Shared<'_>) -> Vec<Workspace> {
     state.workspaces.list()
@@ -1119,6 +1245,88 @@ pub fn image_data_url(path: String) -> Result<String, String> {
     };
     let encoded = base64::engine::general_purpose::STANDARD.encode(data);
     Ok(format!("data:{mime};base64,{encoded}"))
+}
+
+/// 粘贴板里的截图：webview 只拿得到 data URL，落盘到支持目录后再走附件路径。
+/// 放在支持目录而不是系统 temp，发送前不会因为系统清理而丢。
+#[tauri::command]
+pub fn save_pasted_image(state: Shared<'_>, data_url: String) -> Result<String, String> {
+    let path = write_pasted_image(&state.paths.pasted_images_dir(), &data_url)?;
+    Ok(path.display().to_string())
+}
+
+/// WebKit 只按纯文本校验 ⌘V：剪贴板里只有位图时不会派发 paste 事件（微信 /
+/// QQ 截图正是这种形态）。前端在按键后短等，如果没有 paste 事件就直接读系统
+/// 剪贴板，把位图落成一张 PNG 再走同一条附件路径。
+#[tauri::command]
+pub fn paste_image_from_clipboard(state: Shared<'_>) -> Result<Option<String>, String> {
+    let mut clipboard =
+        arboard::Clipboard::new().map_err(|error| format!("打开剪贴板失败：{error}"))?;
+    let image = match clipboard.get_image() {
+        Ok(image) => image,
+        Err(arboard::Error::ContentNotAvailable) => return Ok(None),
+        Err(error) => return Err(format!("读取剪贴板图片失败：{error}")),
+    };
+    if image.width == 0 || image.height == 0 {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, image.width as u32, image.height as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder
+            .write_header()
+            .map_err(|error| format!("编码剪贴板图片失败：{error}"))?;
+        writer
+            .write_image_data(&image.bytes)
+            .map_err(|error| format!("编码剪贴板图片失败：{error}"))?;
+    }
+    let path = write_pasted_bytes(&state.paths.pasted_images_dir(), &bytes, "png")?;
+    Ok(Some(path.display().to_string()))
+}
+
+fn write_pasted_image(directory: &std::path::Path, data_url: &str) -> Result<std::path::PathBuf, String> {
+    let (header, encoded) = data_url
+        .split_once(',')
+        .ok_or_else(|| "粘贴数据不是 data URL".to_string())?;
+    let mime = header
+        .strip_prefix("data:")
+        .and_then(|value| value.split(';').next())
+        .unwrap_or("image/png")
+        .to_ascii_lowercase();
+    let extension = match mime.as_str() {
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/heic" | "image/heif" => "heic",
+        _ => "png",
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|error| format!("粘贴图片解码失败：{error}"))?;
+    write_pasted_bytes(directory, &bytes, extension)
+}
+
+fn write_pasted_bytes(
+    directory: &std::path::Path,
+    bytes: &[u8],
+    extension: &str,
+) -> Result<std::path::PathBuf, String> {
+    if bytes.is_empty() {
+        return Err("粘贴的图片是空的".into());
+    }
+    if bytes.len() > 32 * 1024 * 1024 {
+        return Err("粘贴的图片超过 32 MB".into());
+    }
+    std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    let path = directory.join(format!(
+        "paste-{}.{}",
+        uuid::Uuid::new_v4().simple(),
+        extension
+    ));
+    std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
+    Ok(path)
 }
 
 #[tauri::command]
@@ -1231,4 +1439,30 @@ pub fn exit_fullscreen(app: tauri::AppHandle) -> Result<String, String> {
 
 fn estimate_tokens(text: &str) -> u64 {
     (text.chars().count() as u64).div_ceil(3).max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("flashcat-paste-{}", uuid::Uuid::new_v4()))
+    }
+
+    #[test]
+    fn pasted_images_land_in_the_support_directory() {
+        let directory = temp_dir();
+        let path = write_pasted_image(&directory, "data:image/png;base64,iVBORw0KGgo=").unwrap();
+        assert!(path.starts_with(&directory));
+        assert_eq!(path.extension().and_then(|value| value.to_str()), Some("png"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"\x89PNG\r\n\x1a\n");
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn pasted_images_reject_non_data_urls_and_empty_payloads() {
+        let directory = temp_dir();
+        assert!(write_pasted_image(&directory, "not-a-data-url").is_err());
+        assert!(write_pasted_image(&directory, "data:image/png;base64,").is_err());
+    }
 }

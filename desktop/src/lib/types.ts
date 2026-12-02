@@ -285,6 +285,7 @@ export interface ChatMessage {
   toolCalls: ToolCall[];
   toolResults: ToolResult[];
   toolProtocol: string | null;
+  skill: string | null;
   attachmentNames: string[];
   userImagePaths: string[];
   imagePaths: string[];
@@ -386,6 +387,31 @@ export interface PluginView {
   enabled: boolean;
   bundled: boolean;
   path: string;
+}
+
+export interface SkillView {
+  id: string;
+  name: string;
+  description: string;
+  scope: "user" | "project" | "claude" | string;
+  path: string;
+  workspaceId: string | null;
+  enabled: boolean;
+  removable: boolean;
+  bytes: number;
+}
+
+export interface SkillResource {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  size: number;
+}
+
+export interface SkillDetail {
+  skill: SkillView;
+  body: string;
+  resources: SkillResource[];
 }
 
 export interface DownloadTask {
@@ -494,6 +520,7 @@ export interface AppSnapshot {
   chat: ChatSnapshot;
   workspaces: Workspace[];
   plugins: PluginView[];
+  skills: SkillView[];
   downloads: DownloadTask[];
   gateway: GatewayView;
   metrics: MetricsSnapshot;

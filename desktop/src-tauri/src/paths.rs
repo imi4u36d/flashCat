@@ -118,6 +118,11 @@ impl Paths {
         self.support.join("plugin-data")
     }
 
+    /// User-installed skills. Project skills live in `<workspace>/.flashcat/skills`.
+    pub fn skills_dir(&self) -> PathBuf {
+        self.support.join("skills")
+    }
+
     pub fn log_file(&self, engine: &str) -> PathBuf {
         self.logs.join(format!("{engine}.log"))
     }
@@ -139,6 +144,7 @@ impl Paths {
             &self.shared_models_dir(),
             &self.plugin_data_dir(),
             &self.pasted_images_dir(),
+            &self.skills_dir(),
         ] {
             std::fs::create_dir_all(dir)?;
         }

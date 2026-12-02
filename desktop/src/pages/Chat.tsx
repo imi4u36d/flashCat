@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent,
   type CSSProperties,
   type KeyboardEvent,
   type RefObject,
@@ -18,6 +19,7 @@ import { Icon } from "../components/Icon";
 import { MarkdownView } from "../components/Markdown";
 import { ModelPicker } from "../components/ModelPicker";
 import { ThinkingSlider } from "../components/ThinkingSlider";
+import { TypedTextarea } from "../components/TypedTextarea";
 import {
   AppMark,
   Button,
@@ -37,8 +39,28 @@ import {
 } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { copyText, duration, greeting, shortModel, stateLabel } from "../lib/format";
-import type { ChatMessage, EngineView, Settings } from "../lib/types";
+import type { ChatMessage, EngineView, Settings, SkillView } from "../lib/types";
 import { useApp, type StreamState } from "../store";
+
+/// 输入框一次最多几张附件：与原生版的视觉输入上限一致。
+const MAX_ATTACHMENTS = 4;
+
+/// 有些截图工具会在剪贴板里顺带留一段图片名；只有这种文字才让位给位图，
+/// 普通整句正文仍然走正常粘贴。
+function looksLikeImageReference(text: string): boolean {
+  if (!text || text.includes("\n") || text.length > 260) return false;
+  if (text.toLowerCase().startsWith("file://")) return true;
+  return /\.(png|jpe?g|gif|webp|heic|heif|tiff?)$/i.test(text);
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error ?? new Error("读取剪贴板图片失败"));
+    reader.readAsDataURL(file);
+  });
+}
 
 export function ChatPage() {
   const snapshot = useApp((state) => state.snapshot);
@@ -96,6 +118,9 @@ export function ChatPage() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  /// 最近一次真正派发了 paste 事件的时间。WebKit 在剪贴板只有位图时不会
+  /// 派发该事件，⌘V 的兜底据此判断要不要直接读系统剪贴板。
+  const pasteEventAt = useRef(0);
 
   useEffect(() => {
     if (!imageCapable) {
@@ -115,12 +140,45 @@ export function ChatPage() {
     [conversation],
   );
 
-  useEffect(() => {
-    if (!textareaRef.current) return;
-    const area = textareaRef.current;
-    area.style.height = "0px";
-    area.style.height = `${Math.min(180, Math.max(40, area.scrollHeight))}px`;
-  }, [draft]);
+  // Global skills plus this thread's project skills; a project skill wins over
+  // a global one with the same id, matching the backend resolver.
+  const skills = useMemo(() => {
+    const workspaceId = activeThread?.workspaceId ?? null;
+    const merged = new Map<string, SkillView>();
+    for (const skill of snapshot?.skills ?? []) {
+      if (!skill.enabled) continue;
+      if (skill.workspaceId && skill.workspaceId !== workspaceId) continue;
+      const existing = merged.get(skill.id);
+      if (!existing || skill.workspaceId) merged.set(skill.id, skill);
+    }
+    return [...merged.values()].sort((left, right) => left.id.localeCompare(right.id));
+  }, [snapshot?.skills, activeThread?.workspaceId]);
+  const slashQuery = /^\/([^\s]*)$/.exec(draft)?.[1] ?? null;
+  const slashSkills =
+    slashQuery === null
+      ? []
+      : skills
+          .filter((skill) => {
+            const query = slashQuery.toLowerCase();
+            return (
+              skill.id.toLowerCase().includes(query) ||
+              skill.name.toLowerCase().includes(query)
+            );
+          })
+          .slice(0, 8);
+  const [slashIndex, setSlashIndex] = useState(0);
+  useEffect(() => setSlashIndex(0), [slashQuery]);
+
+  const pickSkill = (skill: SkillView) => {
+    setDraft(`/${skill.id} `);
+    window.requestAnimationFrame(() => {
+      const area = textareaRef.current;
+      if (!area) return;
+      area.focus();
+      const end = area.value.length;
+      area.setSelectionRange(end, end);
+    });
+  };
 
   useEffect(() => {
     if (stickRef.current) scrollToBottom(scrollRef);
@@ -201,9 +259,44 @@ export function ChatPage() {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    const native = event.nativeEvent as unknown as { isComposing?: boolean };
+    if (native.isComposing) return;
+    // ⌘V 后没有 paste 事件 = 剪贴板里只有位图（微信截图），走原生兜底。
+    if (
+      event.metaKey &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === "v"
+    ) {
+      const started = performance.now();
+      window.setTimeout(() => {
+        if (pasteEventAt.current >= started) return;
+        void pasteFromClipboard();
+      }, 90);
+    }
+    if (slashSkills.length) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setSlashIndex((index) => (index + 1) % slashSkills.length);
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setSlashIndex((index) => (index - 1 + slashSkills.length) % slashSkills.length);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDraft("");
+        return;
+      }
+      if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+        event.preventDefault();
+        pickSkill(slashSkills[Math.min(slashIndex, slashSkills.length - 1)]);
+        return;
+      }
+    }
     if (event.key === "Enter" && !event.shiftKey) {
-      const native = event.nativeEvent as unknown as { isComposing?: boolean };
-      if (native.isComposing) return;
       event.preventDefault();
       void submit();
     }
@@ -212,7 +305,62 @@ export function ChatPage() {
   const addImages = async () => {
     try {
       const picked = await api.pickImages();
-      if (picked.length) setImages((current) => [...current, ...picked].slice(0, 4));
+      if (picked.length) {
+        setImages((current) => [...current, ...picked].slice(0, MAX_ATTACHMENTS));
+      }
+    } catch (error) {
+      toast("error", errorMessage(error));
+    }
+  };
+
+  /// 微信 / QQ 截图只把位图放在剪贴板里，没有文件路径。webview 能拿到
+  /// File，落盘到支持目录后再走和「添加图片」相同的附件路径。
+  const pasteImages = async (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    pasteEventAt.current = performance.now();
+    const clipboard = event.clipboardData;
+    if (!clipboard) return;
+    const files = Array.from(clipboard.items)
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => Boolean(file));
+    if (!files.length) return;
+    const text = clipboard.getData("text/plain").trim();
+    // 截图工具偶尔顺带写一段文件名；没有正文时按图片处理，有正文就让文字
+    // 正常粘贴，避免抢走用户真正想贴的内容。
+    if (text && !looksLikeImageReference(text)) return;
+    event.preventDefault();
+    const slots = MAX_ATTACHMENTS - images.length;
+    if (slots <= 0) {
+      toast("warning", `最多附 ${MAX_ATTACHMENTS} 张图片`);
+      return;
+    }
+    try {
+      const saved: string[] = [];
+      for (const file of files.slice(0, slots)) {
+        const dataUrl = await readAsDataUrl(file);
+        saved.push(await api.savePastedImage(dataUrl));
+      }
+      if (saved.length) {
+        setImages((current) => [...current, ...saved].slice(0, MAX_ATTACHMENTS));
+      }
+    } catch (error) {
+      toast("error", errorMessage(error));
+    }
+  };
+
+  /// WebKit 对「只有位图」的剪贴板不派发 paste 事件，⌘V 看起来完全没反应。
+  /// 按键后等一小会儿，如果没有任何 paste 事件，就直接读系统剪贴板。
+  const pasteFromClipboard = async () => {
+    if (images.length >= MAX_ATTACHMENTS) {
+      toast("warning", `最多附 ${MAX_ATTACHMENTS} 张图片`);
+      return;
+    }
+    try {
+      const path = await api.pasteImageFromClipboard();
+      if (!path) return;
+      setImages((current) =>
+        current.length >= MAX_ATTACHMENTS ? current : [...current, path],
+      );
     } catch (error) {
       toast("error", errorMessage(error));
     }
@@ -234,7 +382,9 @@ export function ChatPage() {
         ref={scrollRef}
         onScroll={onScroll}
         className={cx(
-          "flex-1 overflow-y-auto",
+          // 始终预留滚动条轨道：思考展开等导致内容变高时，滚动条只是出现，
+          // 不会把整列内容往左挤。
+          "flex-1 overflow-y-scroll",
           isEmpty
             ? "flex min-h-[150px] flex-col items-center px-6 pb-6 pt-4"
             : "min-h-0",
@@ -319,42 +469,53 @@ export function ChatPage() {
             </div>
           ) : null}
 
-          <Composer
-            value={draft}
-            onChange={setDraft}
-            onSend={() => void submit()}
-            onStop={() => activeTurnId && void stop(activeTurnId)}
-            streaming={streaming}
-            engine={engine}
-            model={model}
-            images={images}
-            onAddImages={() => void addImages()}
-            onRemoveImage={(index) => setImages((current) => current.filter((_, at) => at !== index))}
-            onPickModel={() => setPickerOpen(true)}
-            onOpenParams={() => setParamsOpen(true)}
-            textareaRef={textareaRef}
-            onKeyDown={onKeyDown}
-            thinkingMode={snapshot.settings.thinkingMode}
-            reasoningEffort={snapshot.settings.reasoningEffort}
-            imageMode={imageMode}
-            imageCapable={imageCapable}
-            videoMode={videoMode}
-            videoCapable={videoCapable}
-            onToggleImageMode={() => {
-              setImageMode((value) => !value);
-              setVideoMode(false);
-            }}
-            onToggleVideoMode={() => {
-              setVideoMode((value) => !value);
-              setImageMode(false);
-            }}
-            onThinkingChange={(mode, effort) =>
-              void useApp.getState().updateSettings({
-                thinkingMode: mode,
-                ...(effort ? { reasoningEffort: effort } : {}),
-              })
-            }
-          />
+          <div className="relative">
+            {slashSkills.length ? (
+              <SlashMenu
+                skills={slashSkills}
+                index={slashIndex}
+                onPick={pickSkill}
+              />
+            ) : null}
+            <Composer
+              value={draft}
+              onChange={setDraft}
+              onSend={() => void submit()}
+              onStop={() => activeTurnId && void stop(activeTurnId)}
+              onPaste={pasteImages}
+              streaming={streaming}
+              engine={engine}
+              model={model}
+              images={images}
+              onAddImages={() => void addImages()}
+              onRemoveImage={(index) => setImages((current) => current.filter((_, at) => at !== index))}
+              onPickModel={() => setPickerOpen(true)}
+              onOpenParams={() => setParamsOpen(true)}
+              textareaRef={textareaRef}
+              onKeyDown={onKeyDown}
+              thinkingMode={snapshot.settings.thinkingMode}
+              reasoningEffort={snapshot.settings.reasoningEffort}
+              imageMode={imageMode}
+              imageCapable={imageCapable}
+              videoMode={videoMode}
+              videoCapable={videoCapable}
+              skillCount={skills.length}
+              onToggleImageMode={() => {
+                setImageMode((value) => !value);
+                setVideoMode(false);
+              }}
+              onToggleVideoMode={() => {
+                setVideoMode((value) => !value);
+                setImageMode(false);
+              }}
+              onThinkingChange={(mode, effort) =>
+                void useApp.getState().updateSettings({
+                  thinkingMode: mode,
+                  ...(effort ? { reasoningEffort: effort } : {}),
+                })
+              }
+            />
+          </div>
         </div>
       </div>
 
@@ -495,6 +656,12 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
               className="h-[96px] w-[96px] rounded-[12px] border border-line object-cover shadow-sm"
             />
           ))}
+        </div>
+      ) : null}
+      {message.skill ? (
+        <div className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2 py-[2px] text-[10px] font-medium text-accent">
+          <Icon name="spark" size={10} />
+          /{message.skill}
         </div>
       ) : null}
       {message.content ? (
@@ -944,11 +1111,66 @@ function CopyButtonIcon({ text, label }: { text: string; label: string }) {
   );
 }
 
+function SlashMenu({
+  skills,
+  index,
+  onPick,
+}: {
+  skills: SkillView[];
+  index: number;
+  onPick: (skill: SkillView) => void;
+}) {
+  return (
+    <div
+      role="listbox"
+      className="absolute bottom-[calc(100%+7px)] left-0 right-0 z-30 overflow-hidden rounded-[13px] border border-line bg-surface p-1 shadow-[var(--rim-light),var(--shadow-float)] animate-pop-in"
+    >
+      <div className="flex items-center gap-1.5 px-2 pb-1 pt-1.5 text-[9.5px] uppercase tracking-[0.08em] text-ink3">
+        <Icon name="spark" size={10} className="text-accent" />
+        技能 · ↑↓ 选择，Enter 确认
+      </div>
+      {skills.map((skill, row) => (
+        <button
+          key={`${skill.scope}:${skill.id}`}
+          type="button"
+          role="option"
+          aria-selected={row === index}
+          onMouseDown={(event) => {
+            event.preventDefault();
+            onPick(skill);
+          }}
+          className={cx(
+            "flex w-full items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-left transition-colors",
+            row === index ? "bg-accent-soft" : "hover:bg-well",
+          )}
+        >
+          <span
+            className={cx(
+              "flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px]",
+              row === index ? "bg-surface/60 text-accent" : "bg-well text-ink3",
+            )}
+          >
+            <Icon name="book" size={12} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[12px] font-medium text-ink">/{skill.id}</span>
+            <span className="block truncate text-[10px] text-ink3">{skill.description}</span>
+          </span>
+          <span className="shrink-0 font-mono text-[9.5px] text-ink3">
+            {skill.workspaceId ? "项目" : "全局"}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Composer({
   value,
   onChange,
   onSend,
   onStop,
+  onPaste,
   streaming,
   engine,
   model,
@@ -965,6 +1187,7 @@ function Composer({
   imageCapable,
   videoMode,
   videoCapable,
+  skillCount,
   onToggleImageMode,
   onToggleVideoMode,
   onThinkingChange,
@@ -973,6 +1196,7 @@ function Composer({
   onChange: (value: string) => void;
   onSend: () => void;
   onStop: () => void;
+  onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
   streaming: boolean;
   engine: EngineView | null;
   model: string | null;
@@ -989,6 +1213,7 @@ function Composer({
   imageCapable: boolean;
   videoMode: boolean;
   videoCapable: boolean;
+  skillCount: number;
   onToggleImageMode: () => void;
   onToggleVideoMode: () => void;
   onThinkingChange: (mode: Settings["thinkingMode"], effort?: Settings["reasoningEffort"]) => void;
@@ -1016,20 +1241,21 @@ function Composer({
           ))}
         </div>
       ) : null}
-      <textarea
-        ref={textareaRef}
+      <TypedTextarea
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={onChange}
         onKeyDown={onKeyDown}
+        onPaste={onPaste}
         placeholder={
           videoMode
             ? "描述想生成的视频…"
             : imageMode
               ? "描述想生成的画面…"
-              : "问问 FlashCat"
+              : skillCount
+                ? "问问 FlashCat，或输入 / 使用技能"
+                : "问问 FlashCat"
         }
-        rows={1}
-        className="max-h-[180px] min-h-[40px] w-full resize-none bg-transparent px-1.5 py-1 text-[14.5px] leading-[1.6] text-ink outline-none placeholder:text-ink3"
+        textareaRef={textareaRef}
       />
       <div className="mt-1 flex items-center gap-1">
         <button
@@ -1040,6 +1266,19 @@ function Composer({
         >
           <Icon name="plus" size={15} />
         </button>
+        {skillCount ? (
+          <button
+            type="button"
+            onClick={() => {
+              onChange("/");
+              window.requestAnimationFrame(() => textareaRef.current?.focus());
+            }}
+            title="使用技能"
+            className="flex h-[28px] w-[28px] items-center justify-center rounded-full text-ink3 transition-colors duration-150 hover:bg-well hover:text-ink tactile"
+          >
+            <Icon name="spark" size={14} />
+          </button>
+        ) : null}
         {imageCapable ? (
           <button
             type="button"

@@ -3,6 +3,14 @@
   "engines": {
     "mlx-serve": [
       {
+        "version": "26.11.4",
+        "url": "mlx-serve-26.11.4-arm64-macos26.4.tar.gz",
+        "sha256": "3c92263710ae15f58226d03fe7320142d52814a6f1fbe5ad4e0e7744d6ba0612",
+        "bytes": 98363546,
+        "minMacOS": "26.4",
+        "notes": ""
+      },
+      {
         "version": "26.11.3",
         "url": "mlx-serve-26.11.3-arm64-macos26.4.tar.gz",
         "sha256": "4473936c1aad734ac67228b96090d64a2b38cfa73b4f3a3779bc034a761261fa",
@@ -120,6 +128,14 @@
       }
     ],
     "splash": [
+      {
+        "version": "1.7.5",
+        "url": "splash-1.7.5-arm64-macos26.0.tar.gz",
+        "sha256": "048a26dc2f7c08d0a29e6d1d04916a67a296026ca01c84dcbb8af5ef87e1296f",
+        "bytes": 99148984,
+        "minMacOS": "26.0",
+        "notes": ""
+      },
       {
         "version": "1.7.4",
         "url": "splash-1.7.4-arm64-macos26.0.tar.gz",

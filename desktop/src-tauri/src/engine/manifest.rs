@@ -225,7 +225,20 @@ impl Manifest {
         descriptor.startup_timeout = self.startup_timeout.unwrap_or(fallback.startup_timeout);
         descriptor.switch_mode = self.switch_mode();
         if !self.capabilities.is_empty() {
-            descriptor.capabilities = normalize_capabilities(&self.capabilities);
+            let mut capabilities = normalize_capabilities(&self.capabilities);
+            // Media support belongs to the binary, not to a launch profile, and
+            // older mlx-serve packs never listed `image` even though the engine
+            // serves /v1/images/generations. Keep the built-in media
+            // capabilities so the composer's 画图 mode and the model-callable
+            // drawing tool do not disappear on those packs.
+            for capability in &fallback.capabilities {
+                if matches!(capability.as_str(), "image" | "video")
+                    && !capabilities.contains(capability)
+                {
+                    capabilities.push(capability.clone());
+                }
+            }
+            descriptor.capabilities = capabilities;
         }
         descriptor.model_layout = self.model_layout(fallback.model_layout);
         descriptor.license = self.license.clone().or(fallback.license.clone());
@@ -529,5 +542,24 @@ mod tests {
         assert_eq!(merged.max_memory.as_deref(), Some("24G"));
         assert_eq!(merged.prefix_cache_disk_gb, Some(20));
         assert_eq!(merged.ple_ssd_offload, Some(true));
+    }
+
+    #[test]
+    fn manifests_keep_builtin_image_capability() {
+        let manifest: Manifest = serde_json::from_value(serde_json::json!({
+            "id": "mlx-serve",
+            "name": "MLX-Serve",
+            "capabilities": ["chat", "tool-use"],
+        }))
+        .unwrap();
+        let descriptor = manifest.describe(&crate::engine::descriptor::descriptor("mlx-serve"));
+        assert!(descriptor
+            .capabilities
+            .iter()
+            .any(|capability| capability == "image"));
+        assert!(descriptor
+            .capabilities
+            .iter()
+            .any(|capability| capability == "tool-use"));
     }
 }

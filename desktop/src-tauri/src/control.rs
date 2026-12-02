@@ -340,6 +340,9 @@ struct ImageBody {
     engine: String,
     model: String,
     prompt: String,
+    /// 第一张当成底图重绘；与 Tauri 命令和画图模式同一条路径。
+    #[serde(default)]
+    images: Option<Vec<String>>,
 }
 
 async fn chat_snapshot(State(state): State<ControlState>, headers: HeaderMap) -> Response {
@@ -450,11 +453,18 @@ async fn image_generate(
         return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
     }
     let cancel = CancellationToken::new();
+    let reference = body
+        .images
+        .as_deref()
+        .and_then(|rows| rows.first())
+        .map(String::as_str);
     match crate::images::generate(
         &state.app,
         &body.engine,
         &body.model,
         &body.prompt,
+        reference,
+        "1024x1024",
         "control",
         "control",
         &cancel,

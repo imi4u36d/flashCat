@@ -74,6 +74,7 @@ desktop/
       logs.rs     内存环形缓冲 + 日志文件
       metrics.rs  按请求打点、60 秒曲线、日用量
       plugins.rs  plugin.json 扫描、启停、移除/恢复
+      skills.rs   SKILL.md 技能扫描、启停、导入/新建与 skill.read 工具
       workspaces.rs 工作目录围栏
   .cargo/config.toml  rsproxy 镜像（可删）
 ```
@@ -98,6 +99,7 @@ desktop/
 | 控制接口 `/v1/status`、引擎动作、模型、配置、日志、下载 | 已接；`mode:"shared"`、`engines` 与 `source` 已支持 |
 | 日志分源、分级、搜索、暂停、清空 | 已接 |
 | 插件目录扫描、启停、移除/恢复 | 已接 |
+| 技能（`SKILL.md`） | 已接：扫描用户、项目与 Claude 兼容目录；目录里只给模型看 name + description，需要时用 `skill.read` 读全文或参考文件；消息以 `/技能 id` 开头时把正文注入该轮 |
 | 工具箱定义与 `tool.*` 元数据编辑 | 已接：插件清单作为种子，`plugin-data/toolbox/tools.json` 持久化；可改名称/描述/参数/启停、删除/恢复内置；`tool.create/update/delete/test/list/get` 在对话里可用并走审批 |
 | 设置：外观、主题色、端口、对话参数、HF 端点/令牌、登录项 | 已接 |
 | 主题色预设（图标橙/杏桃/玫瑰/青瓷/靛蓝/紫罗兰/自定义） | 已接，首次启动读原生偏好 |
@@ -113,6 +115,35 @@ desktop/
 
 能力表里的已知项都已接；pack 安装、三家模型来源、Agent 工具箱、图像与视频链路
 都有实际运行记录。界面不会把没有后端支持的入口伪装成可用。
+
+## 技能
+
+技能是一个带 `SKILL.md` 的目录，格式与 Claude / ZCode 的 Agent Skills 一致：
+
+```markdown
+---
+name: code-review
+description: 审查 diff，列出问题与修改建议
+---
+
+# Code Review
+步骤与判断标准写在这里。
+```
+
+发现位置（同名时项目技能覆盖全局技能）：
+
+| 位置 | 作用域 |
+| --- | --- |
+| `~/Library/Application Support/flashCat/skills` | 用户技能；插件页「技能」里可新建、导入、移除 |
+| `<工作目录>/.flashcat/skills` | 项目技能，只在该工作目录的对话里生效 |
+| `<工作目录>/.claude/skills` | 兼容已有 Claude 项目技能 |
+| `~/.claude/skills` | 兼容已有 Claude 用户技能（只读） |
+| `$FLASHCAT_SKILLS_DIR` | 开发时覆盖/追加用户技能目录（只读） |
+
+扫描只读文件，不执行技能里的脚本。对话系统提示里只放启用技能的 id 与一句描述；
+模型需要正文时调用 `skill.read`（也可以用 `path` 读取技能目录内的参考文件，包括
+`.skills/` 下由 meta 技能指向共享库的子技能；子技能也可以直接按名字读取）。
+在输入框输入 `/` 会列出可用技能，选中后发送即可强制加载该技能。
 
 ## 安全与回环
 

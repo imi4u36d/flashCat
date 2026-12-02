@@ -55,6 +55,9 @@ pub struct ChatMessage {
     pub tool_calls: Vec<ToolCall>,
     pub tool_results: Vec<ToolResult>,
     pub tool_protocol: Option<String>,
+    /// Skill invoked with `/skill-name` on this user message. Persisted so a
+    /// reload keeps the chip and a replay injects the same instructions.
+    pub skill: Option<String>,
     pub attachment_names: Vec<String>,
     pub user_image_paths: Vec<String>,
     pub image_paths: Vec<String>,
@@ -508,6 +511,11 @@ pub struct StreamOutcome {
     pub reasoning: String,
     pub tool_calls: Vec<ToolCall>,
     pub tool_results: Vec<ToolResult>,
+    /// Images drawn by `generate_images` during this turn. They are attached
+    /// to the assistant message (and therefore the gallery) by the caller.
+    pub image_paths: Vec<String>,
+    /// Canvas/count caption for those images (e.g. `1024x1024 · 3 张`).
+    pub image_note: Option<String>,
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
     pub cached_tokens: u64,
@@ -540,10 +548,45 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         .capabilities
         .iter()
         .any(|capability| capability == "tool-use");
-    // A workspace and the enabled toolbox decide whether this turn has tools at
-    // all; `tool-use` only picks the wire format. Engines that never declared it
-    // still get the catalog and answer with a ```tool block (native parity).
-    let tools_allowed = workspace.is_some() && crate::tools::available(state, request.thread_id);
+    // A workspace and the enabled toolbox decide whether filesystem tools
+    // exist; skills are directory instructions and also work without a
+    // workspace. `tool-use` only picks the wire format: engines that never
+    // declared it still get the catalog and answer with a ```tool block.
+    let toolbox_allowed = workspace.is_some() && crate::tools::available(state, request.thread_id);
+    let skills = state.skills.resolve(workspace.as_deref());
+    // The active engine is the only one running, so an image pack it serves is
+    // the only one a tool call can hot-swap in. Advertise `generate_images`
+    // only when such a pack exists; the model should not promise what the
+    // engine on this port cannot load.
+    let image_models = if descriptor
+        .capabilities
+        .iter()
+        .any(|capability| capability == "image")
+    {
+        crate::images::image_models(state, request.engine)
+    } else {
+        Vec::new()
+    };
+    let image_tool = crate::images::tool_definition(&image_models);
+    // Images attached to the user's message double as references when the
+    // model asks for a repaint instead of a fresh prompt.
+    let turn_images = messages
+        .iter()
+        .rev()
+        .find(|message| message.role == "user")
+        .map(|message| message.user_image_paths.clone())
+        .unwrap_or_default();
+    let invoked_skill = messages
+        .iter()
+        .rev()
+        .find(|message| message.role == "user")
+        .and_then(|message| message.skill.as_deref())
+        .and_then(|id| {
+            skills
+                .iter()
+                .find(|skill| skill.id.eq_ignore_ascii_case(id))
+                .cloned()
+        });
 
     state.emit(
         "chat://phase",
@@ -574,26 +617,48 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
     let mut finish_reason = None;
     let mut interrupted = false;
     let mut rounds = 0;
+    let mut generated_images: Vec<String> = Vec::new();
+    let mut generated_note: Option<String> = None;
+    // Same budget as the native app: a turn can draw eight images even when
+    // the model keeps asking for one more.
+    let mut image_allowance = 8usize;
 
-    while rounds < 4 {
+    // Native parity: eight tool rounds. A skill router may need
+    // read-router → read-nested-skill → answer in separate rounds.
+    while rounds < 8 {
         rounds += 1;
         let mut settings = state.settings.read().value.clone();
         // Re-read on every round: tool.create / delete can change the table in
         // the middle of one turn, and the next request must see it.
-        let tool_definitions = if tools_allowed {
+        let mut tool_definitions = if toolbox_allowed {
             crate::tools::definitions(state)
         } else {
             Vec::new()
         };
-        let tools_enabled = tools_allowed && !tool_definitions.is_empty();
+        if !skills.is_empty() {
+            tool_definitions.push(crate::skills::definition());
+        }
+        if let Some(tool) = &image_tool {
+            tool_definitions.push(tool.clone());
+        }
+        let tools_enabled = !tool_definitions.is_empty();
         if tools_enabled {
-            if let Some(root) = workspace.as_deref() {
-                let guidance = crate::tools::guidance(state, root, tool_capable);
-                settings.system_prompt = match settings.system_prompt.trim() {
-                    "" => guidance,
-                    base => format!("{base}\n\n{guidance}"),
-                };
+            let mut blocks = Vec::new();
+            if toolbox_allowed {
+                if let Some(root) = workspace.as_deref() {
+                    blocks.push(crate::tools::guidance(state, root, tool_capable));
+                }
             }
+            if !skills.is_empty() {
+                blocks.push(crate::skills::guidance(&skills, tool_capable));
+            }
+            if image_tool.is_some() {
+                blocks.push(crate::images::guidance(&image_models, tool_capable));
+            }
+            if let Some(skill) = &invoked_skill {
+                blocks.push(crate::skills::injection(skill));
+            }
+            settings.system_prompt = merge_prompt(&settings.system_prompt, &blocks);
         }
         // Native-format engines take the JSON schema; everyone else sees only
         // the catalog in the system prompt and replies in text.
@@ -760,10 +825,6 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
             break;
         }
 
-        let Some(workspace_id) = workspace.as_ref() else {
-            all_calls.extend(round_calls);
-            break;
-        };
         let mut round_results: Vec<ToolResult> = Vec::new();
         for call in &round_calls {
             state.emit(
@@ -775,15 +836,42 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                     "status": "running",
                 }),
             );
-            let result = crate::tools::execute(
+            let outcome = execute_call(
                 state,
+                request.engine,
                 request.thread_id,
                 request.turn_id,
-                workspace_id,
+                workspace.as_deref(),
+                &turn_images,
+                image_allowance,
                 call,
                 &request.cancel,
             )
             .await;
+            if !outcome.images.is_empty() {
+                image_allowance = image_allowance.saturating_sub(outcome.images.len());
+                generated_images.extend(outcome.images.iter().cloned());
+                if let Some(note) = outcome.note.clone() {
+                    generated_note = Some(note);
+                }
+            }
+            // A draw call hot-swapped the runtime to an image pack. Put the
+            // chat model back before the next round; leaving it out makes the
+            // model's own final sentence wait on a reload (or fail with 503).
+            if call.name == crate::images::TOOL_NAME {
+                if let Err(error) = state
+                    .runtime
+                    .prepare_model(state, request.engine, request.model)
+                    .await
+                {
+                    state.log_line("app", "warn", &format!("切回聊天模型失败：{error}"));
+                }
+                state.emit(
+                    "chat://phase",
+                    json!({"threadId": request.thread_id, "turnId": request.turn_id, "phase": ""}),
+                );
+            }
+            let result = outcome.content;
             state.emit(
                 "chat://tool",
                 json!({
@@ -871,6 +959,8 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         reasoning,
         tool_calls: all_calls,
         tool_results: all_results,
+        image_paths: generated_images,
+        image_note: generated_note,
         prompt_tokens: usage.prompt_tokens,
         completion_tokens: usage.completion_tokens,
         cached_tokens: usage.cached_tokens,
@@ -879,6 +969,95 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         finish_reason,
         interrupted,
     })
+}
+
+struct CallOutcome {
+    content: String,
+    /// Images this call produced, already saved under the support directory.
+    images: Vec<String>,
+    /// Caption for those images (canvas and count).
+    note: Option<String>,
+}
+
+impl CallOutcome {
+    fn text(content: String) -> Self {
+        Self {
+            content,
+            images: Vec::new(),
+            note: None,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_call(
+    state: &Arc<crate::state::AppState>,
+    engine: &str,
+    thread_id: &str,
+    turn_id: &str,
+    workspace: Option<&str>,
+    turn_images: &[String],
+    image_allowance: usize,
+    call: &ToolCall,
+    cancel: &CancellationToken,
+) -> CallOutcome {
+    if call.name == crate::images::TOOL_NAME {
+        // Not a filesystem tool: it works without a workspace because the
+        // engine and the image models are global.
+        let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
+        return match crate::images::run_tool(
+            state,
+            engine,
+            &args,
+            turn_images,
+            image_allowance,
+            thread_id,
+            turn_id,
+            cancel,
+        )
+        .await
+        {
+            Ok(generated) => CallOutcome {
+                content: format!(
+                    "已生成 {} 张图片（{}）：{}。图片已自动附在你的回复里，不要重复调用。",
+                    generated.paths.len(),
+                    generated.note,
+                    generated.paths.join("、")
+                ),
+                images: generated.paths,
+                note: Some(generated.note),
+            },
+            Err(error) => CallOutcome::text(format!("画图失败：{error}")),
+        };
+    }
+    if call.name == crate::skills::TOOL_NAME {
+        let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
+        return CallOutcome::text(match state.skills.read_tool(workspace, &args) {
+            Ok(text) => text,
+            Err(error) => format!("错误：{error}"),
+        });
+    }
+    let Some(workspace) = workspace else {
+        return CallOutcome::text("没有工作目录，不能使用文件工具。".into());
+    };
+    CallOutcome::text(
+        crate::tools::execute(state, thread_id, turn_id, workspace, call, cancel).await,
+    )
+}
+
+fn merge_prompt(base: &str, blocks: &[String]) -> String {
+    let mut prompt = base.trim().to_string();
+    for block in blocks
+        .iter()
+        .map(|block| block.trim())
+        .filter(|block| !block.is_empty())
+    {
+        if !prompt.is_empty() {
+            prompt.push_str("\n\n");
+        }
+        prompt.push_str(block);
+    }
+    prompt
 }
 
 fn build_request(
@@ -936,12 +1115,32 @@ fn build_request(
         if message.content.is_empty() && message.user_image_paths.is_empty() {
             continue;
         }
+        // A `/skill-name` command is for the transcript and the system prompt;
+        // the model receives the rest of the sentence without the token.
+        let content = match message
+            .skill
+            .as_deref()
+            .filter(|skill| !skill.is_empty() && message.role == "user")
+        {
+            Some(skill) => {
+                let stripped = crate::skills::strip_invocation(&message.content);
+                if stripped.is_empty() && message.user_image_paths.is_empty() {
+                    format!("使用技能 {skill}。")
+                } else {
+                    stripped
+                }
+            }
+            None => message.content.clone(),
+        };
+        if content.is_empty() && message.user_image_paths.is_empty() {
+            continue;
+        }
         if message.user_image_paths.is_empty() {
-            rows.push(json!({"role": message.role, "content": message.content}));
+            rows.push(json!({"role": message.role, "content": content}));
         } else {
             let mut parts: Vec<Value> = Vec::new();
-            if !message.content.is_empty() {
-                parts.push(json!({"type": "text", "text": message.content}));
+            if !content.is_empty() {
+                parts.push(json!({"type": "text", "text": content}));
             }
             for path in message.user_image_paths.iter().take(4) {
                 if let Some(url) = image_data_url(path) {
@@ -1099,6 +1298,8 @@ impl Default for StreamOutcome {
             reasoning: String::new(),
             tool_calls: Vec::new(),
             tool_results: Vec::new(),
+            image_paths: Vec::new(),
+            image_note: None,
             prompt_tokens: 0,
             completion_tokens: 0,
             cached_tokens: 0,
@@ -1248,6 +1449,29 @@ mod tests {
         assert_eq!(rows[2]["role"], "tool");
         assert_eq!(rows[2]["tool_call_id"], "call_1");
         assert_eq!(rows[2]["content"], "a.txt");
+    }
+
+    #[test]
+    fn skill_invocations_reach_the_model_without_the_slash_token() {
+        let settings = crate::settings::Settings::default();
+        let mut user = message("user", "/review 看看这个 diff");
+        user.skill = Some("review".into());
+        let body = build_request(&settings, "m", &[user], &[], &[]).unwrap();
+        assert_eq!(body["messages"][0]["content"], "看看这个 diff");
+
+        let mut empty = message("user", "/review");
+        empty.skill = Some("review".into());
+        let body = build_request(&settings, "m", &[empty], &[], &[]).unwrap();
+        assert_eq!(body["messages"][0]["content"], "使用技能 review。");
+    }
+
+    #[test]
+    fn prompt_blocks_join_without_dropping_the_user_prompt() {
+        let merged = merge_prompt(
+            "  你是助手。 ",
+            &["技能一".into(), "".into(), "技能二".into()],
+        );
+        assert_eq!(merged, "你是助手。\n\n技能一\n\n技能二");
     }
 
     #[test]

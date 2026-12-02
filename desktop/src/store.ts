@@ -116,10 +116,12 @@ interface AppStore {
   composerDraft: string;
   logsPaused: boolean;
   modelSquareOpen: boolean;
+  pluginsTab: "plugins" | "skills";
   commandPaletteOpen: boolean;
   init: () => Promise<void>;
   refresh: () => Promise<void>;
   setPage: (page: PageId) => void;
+  setPluginsTab: (tab: "plugins" | "skills") => void;
   selectEngine: (engine: string, model?: string | null) => void;
   selectModel: (model: string) => void;
   switchModel: (engineId: string, model: string) => Promise<void>;
@@ -240,6 +242,7 @@ export const useApp = create<AppStore>((set, get) => ({
   composerDraft: "",
   logsPaused: false,
   modelSquareOpen: false,
+  pluginsTab: "plugins",
   commandPaletteOpen: false,
 
   init: async () => {
@@ -638,6 +641,8 @@ export const useApp = create<AppStore>((set, get) => ({
       void api.updateSettings(settings).catch(() => undefined);
     }
   },
+
+  setPluginsTab: (tab) => set({ pluginsTab: tab }),
 
   selectEngine: (engineId, model) => {
     const { snapshot } = get();

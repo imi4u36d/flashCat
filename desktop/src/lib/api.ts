@@ -25,6 +25,8 @@ import type {
   RuntimeView,
   SendReceipt,
   Settings,
+  SkillDetail,
+  SkillView,
   ToolboxTool,
   ToolboxView,
   Tuning,
@@ -211,6 +213,24 @@ export const api = {
   rescanPlugins: () => call<PluginView[]>("rescan_plugins"),
   removedPlugins: () => call<string[]>("removed_plugins"),
 
+  skills: () => call<SkillView[]>("skills"),
+  rescanSkills: () => call<SkillView[]>("rescan_skills"),
+  toggleSkill: (args: {
+    scope: string;
+    id: string;
+    workspaceId?: string | null;
+    enabled: boolean;
+  }) => call<SkillView[]>("toggle_skill", args),
+  skillDetail: (scope: string, id: string, workspaceId?: string | null) =>
+    call<SkillDetail>("skill_detail", { scope, id, workspaceId: workspaceId ?? null }),
+  createSkill: (name: string, description: string) =>
+    call<SkillView>("create_skill", { name, description }),
+  importSkill: () => call<SkillView | null>("import_skill"),
+  removeSkill: (scope: string, id: string, workspaceId?: string | null) =>
+    call<SkillView[]>("remove_skill", { scope, id, workspaceId: workspaceId ?? null }),
+  restoreSkill: (id: string) => call<SkillView[]>("restore_skill", { id }),
+  removedSkills: () => call<string[]>("removed_skills"),
+
   workspaces: () => call<Workspace[]>("workspaces"),
   addWorkspace: (path: string) =>
     call<Workspace[]>("add_workspace", { path }),
@@ -226,6 +246,10 @@ export const api = {
 
   pickImages: () => call<string[]>("pick_images"),
   imageDataUrl: (path: string) => call<string>("image_data_url", { path }),
+  savePastedImage: (dataUrl: string) =>
+    call<string>("save_pasted_image", { dataUrl }),
+  pasteImageFromClipboard: () =>
+    call<string | null>("paste_image_from_clipboard"),
   setLaunchAtLogin: (enabled: boolean) =>
     call<void>("set_launch_at_login", { enabled }),
   openPath: (path: string) => call<void>("open_path", { path }),

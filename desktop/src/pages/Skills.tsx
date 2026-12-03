@@ -7,7 +7,6 @@ import { Icon } from "../components/Icon";
 import { MarkdownView } from "../components/Markdown";
 import {
   Button,
-  Card,
   Drawer,
   Empty,
   Field,
@@ -179,16 +178,10 @@ export function SkillsPanel() {
 
   return (
     <div>
-      <Card
-        className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] p-5"
-        style={{
-          backgroundImage:
-            "radial-gradient(360px circle at 0% 0%, var(--accent-soft), transparent 70%), var(--surface-grad)",
-        }}
-      >
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
         <div>
           <h2 className="text-[16px] font-semibold tracking-[-0.015em] text-ink">技能</h2>
-          <p className="mt-0.5 text-[12px] text-ink2">
+          <p className="mt-0.5 text-[12px] text-ink3">
             {skills.length} 个技能 · {enabled} 个启用 · 扫描只读 SKILL.md，不执行技能里的代码
           </p>
         </div>
@@ -214,28 +207,26 @@ export function SkillsPanel() {
             重新扫描
           </Button>
         </div>
-      </Card>
+      </div>
 
       {skills.length === 0 ? (
-        <Card>
-          <Empty
-            icon="book"
-            title="还没有技能"
-            detail="把包含 SKILL.md 的目录放进支持目录的 skills 下，或点「新建技能」。项目技能还可以放在工作目录的 .flashcat/skills 或 .claude/skills 里。"
-            action={
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" icon="plus" onClick={() => setCreateOpen(true)}>
-                  新建技能
-                </Button>
-                <Button variant="ghost" icon="download" onClick={() => void importSkill()}>
-                  从文件夹安装
-                </Button>
-              </div>
-            }
-          />
-        </Card>
+        <Empty
+          icon="book"
+          title="还没有技能"
+          detail="把包含 SKILL.md 的目录放进支持目录的 skills 下，或点「新建技能」。项目技能还可以放在工作目录的 .flashcat/skills 或 .claude/skills 里。"
+          action={
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" icon="plus" onClick={() => setCreateOpen(true)}>
+                新建技能
+              </Button>
+              <Button variant="ghost" icon="download" onClick={() => void importSkill()}>
+                从文件夹安装
+              </Button>
+            </div>
+          }
+        />
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-6">
           {global.length ? (
             <section>
               <SectionHeader
@@ -270,27 +261,27 @@ export function SkillsPanel() {
       )}
 
       {removed.length ? (
-        <div className="mt-5">
+        <div className="mt-6">
           <SectionHeader
             title="可恢复"
             detail="被移除的用户技能目录仍在 plugin-data/removed-skills 下"
           />
-          <div className="space-y-1.5">
+          <div className="divide-y divide-line border-t border-b border-line">
             {removed.map((id) => (
-              <Card key={id} className="flex items-center gap-3 px-3.5 py-2">
+              <div key={id} className="flex items-center gap-3 py-2.5">
                 <Icon name="book" size={13} className="text-ink3" />
                 <span className="flex-1 truncate font-mono text-[11px] text-ink2">{id}</span>
                 <Button size="sm" variant="secondary" icon="restore" onClick={() => void restore(id)}>
                   恢复
                 </Button>
-              </Card>
+              </div>
             ))}
           </div>
         </div>
       ) : null}
 
-      <div className="tactile-trough mt-5 rounded-[14px] px-4 py-3.5 text-[11.5px] leading-5 text-ink2">
-        <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink">
+      <div className="mt-8 border-t border-line pt-5 text-[11.5px] leading-5 text-ink3">
+        <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink2">
           <Icon name="book" size={13} className="text-accent" />
           技能格式
         </div>
@@ -301,7 +292,7 @@ export function SkillsPanel() {
           模型也可以在对话里调用 <span className="font-mono text-ink2">skill.read</span> 按需读取，
           并用 path 参数读取技能目录里的参考文件（包括 `.skills/` 下的子技能）。扫描不会执行技能里的脚本。
         </p>
-        <pre className="mt-2 overflow-x-auto rounded-[7px] bg-canvas px-2.5 py-2 font-mono text-[10px] leading-[1.6] text-ink2">{`---
+        <pre className="mt-2.5 overflow-x-auto rounded-[8px] border border-line bg-well/65 px-3 py-2 font-mono text-[10.5px] leading-[1.6] text-ink2">{`---
 name: code-review
 description: 审查 diff，列出问题与修改建议
 ---
@@ -426,62 +417,43 @@ function SkillGrid({
   onToggle: (skill: SkillView, enabled: boolean) => void;
 }) {
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
+    <div className="divide-y divide-line border-t border-b border-line">
       {skills.map((skill) => {
         const key = `${skill.scope}:${skill.id}:${skill.workspaceId ?? ""}`;
         return (
-          <Card
+          <div
             key={key}
-            interactive
-            className={cx("flex flex-col rounded-[16px] p-4.5", !skill.enabled && "opacity-70")}
-            style={
-              skill.enabled
-                ? {
-                    backgroundImage:
-                      "radial-gradient(220px circle at 0% 0%, color-mix(in oklab, var(--accent-fill) 8%, transparent), transparent 72%), var(--surface-grad)",
-                  }
-                : undefined
-            }
+            className={cx(
+              "-mx-2 flex flex-col gap-3 rounded-[10px] px-3 py-3.5 transition-colors hover:bg-well/45 sm:flex-row sm:items-center sm:gap-4",
+              !skill.enabled && "opacity-70",
+            )}
           >
-            <div className="flex items-start gap-3">
-              <span
-                className={cx(
-                  "icon-tile flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]",
-                  skill.enabled ? "text-accent" : "text-ink3",
-                )}
-              >
-                <Icon name="book" size={18} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <h3 className="truncate text-[14px] font-semibold text-ink">{skill.name}</h3>
-                  <span className="font-mono text-[10.5px] text-ink3">/{skill.id}</span>
-                </div>
-                <p className="mt-1 line-clamp-2 text-[12px] leading-[1.45] text-ink3">
-                  {skill.description}
-                </p>
+            <span
+              className={cx(
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-well",
+                skill.enabled ? "text-accent" : "text-ink3",
+              )}
+            >
+              <Icon name="book" size={17} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h3 className="truncate text-[14px] font-semibold text-ink">{skill.name}</h3>
+                <span className="font-mono text-[10.5px] text-ink3">/{skill.id}</span>
+                <Tag>{scopeLabels[skill.scope] ?? skill.scope}</Tag>
+                {skill.workspaceId ? <Tag>{workspaceName(skill.workspaceId)}</Tag> : null}
+                <Tag>{bytes(skill.bytes)}</Tag>
+                {!skill.removable ? <Tag>只读</Tag> : null}
               </div>
-              <Switch
-                checked={skill.enabled}
-                onChange={(enabled) => onToggle(skill, enabled)}
-                disabled={busy === key}
-                label={`${skill.name} 启用`}
-              />
+              <p className="mt-1 line-clamp-2 text-[12px] leading-[1.5] text-ink3">
+                {skill.description}
+              </p>
             </div>
-
-            <div className="mt-3 flex flex-wrap items-center gap-1.5">
-              <Tag>{scopeLabels[skill.scope] ?? skill.scope}</Tag>
-              {skill.workspaceId ? <Tag>{workspaceName(skill.workspaceId)}</Tag> : null}
-              <Tag>{bytes(skill.bytes)}</Tag>
-              {!skill.removable ? <Tag>只读</Tag> : null}
-            </div>
-
-            <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5">
-              <span className="truncate font-mono text-[10.5px] text-ink3">{skill.path}</span>
+            <div className="flex shrink-0 items-center gap-3 self-end sm:self-center">
               <button
                 type="button"
                 onClick={() => onOpen(skill)}
-                className="group inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-accent hover:underline tactile"
+                className="group inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-accent hover:underline tactile"
               >
                 详情
                 <Icon
@@ -490,8 +462,14 @@ function SkillGrid({
                   className="transition-transform duration-150 group-hover:translate-x-0.5"
                 />
               </button>
+              <Switch
+                checked={skill.enabled}
+                onChange={(enabled) => onToggle(skill, enabled)}
+                disabled={busy === key}
+                label={`${skill.name} 启用`}
+              />
             </div>
-          </Card>
+          </div>
         );
       })}
     </div>

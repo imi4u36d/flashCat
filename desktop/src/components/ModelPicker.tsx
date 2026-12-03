@@ -102,19 +102,11 @@ export function ModelPicker({
                     onClose();
                   }}
                   className={cx(
-                    "flex w-full items-center gap-3 rounded-[12px] px-3.5 py-2.5 text-left transition-[background-color,border-color,box-shadow,transform] duration-150 tactile",
+                    "flex w-full items-center gap-3 rounded-[10px] px-3.5 py-2.5 text-left transition-colors duration-150 tactile",
                     selected
-                      ? "tactile-keycap border-accent-line/65"
-                      : "border border-transparent hover:border-line hover:bg-well/65",
+                      ? "border border-accent-line/50 bg-accent-soft/60"
+                      : "border border-transparent hover:bg-well/70",
                   )}
-                  style={
-                    selected
-                      ? {
-                          backgroundImage:
-                            "radial-gradient(220px circle at 0% 50%, var(--accent-soft), transparent 72%), linear-gradient(180deg, var(--raised) 0%, var(--surface) 100%)",
-                        }
-                      : undefined
-                  }
                 >
                   <FamilyMark id={model.id} hint={model.family} size={32} />
                   <div className="min-w-0 flex-1">

@@ -394,10 +394,10 @@ export function CommandPalette() {
                         void item.run();
                       }}
                       className={cx(
-                        "flex w-full items-center gap-2.5 rounded-[11px] px-2.5 py-2 text-left transition-colors duration-100 tactile",
+                        "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors duration-100 tactile",
                         selected
-                          ? "tactile-keycap text-ink"
-                          : "border border-transparent text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)]",
+                          ? "bg-well text-ink"
+                          : "border border-transparent text-ink2 hover:bg-well/55",
                       )}
                     >
                       {item.engine ? (
@@ -409,7 +409,7 @@ export function CommandPalette() {
                       ) : item.icon ? (
                         <span
                           className={cx(
-                            "icon-tile flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px]",
+                            "flex h-6 w-6 shrink-0 items-center justify-center",
                             selected ? "text-accent" : "text-ink3",
                           )}
                         >

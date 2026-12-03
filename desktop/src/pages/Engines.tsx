@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Icon } from "../components/Icon";
 import {
   Button,
-  Card,
   Drawer,
   EngineMark,
   Field,
@@ -21,7 +20,6 @@ import {
   SectionHeader,
   Switch,
   cx,
-  engineColor,
   useClickOutside,
 } from "../components/ui";
 import { api, errorMessage, on } from "../lib/api";
@@ -184,9 +182,9 @@ export function EnginesPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1180px] px-6 pb-8 pt-4">
-        <div className="grid gap-3 lg:grid-cols-2">
-          {engines.map((engine, index) => {
+      <div className="mx-auto w-full max-w-[1120px] px-6 pb-10 pt-5">
+        <div className="divide-y divide-line border-t border-b border-line">
+          {engines.map((engine) => {
             const runtime = engine.runtime;
             const running = runtime.state !== "stopped" && runtime.state !== "failed";
             const installMenu = menuFor === engine.id;
@@ -197,103 +195,105 @@ export function EnginesPage() {
               Boolean(packUpdate) &&
               (!upstreamUpdate ||
                 compareVersion(packUpdate!, upstreamUpdate.version) >= 0);
-            const accent = engineColor(engine.id, engine.accent);
             return (
-              <Card
+              <div
                 key={engine.id}
-                interactive
                 className={cx(
-                  "stagger-item relative flex flex-col rounded-[18px] p-5",
-                  engine.active && running && "border-accent-line/65",
+                  "relative -mx-2 flex flex-col gap-3 rounded-[10px] px-3 py-4 transition-colors hover:bg-well/45 sm:flex-row sm:items-center sm:gap-4",
                   installMenu && "z-20",
                 )}
-                style={
-                  {
-                    "--stagger": index,
-                    backgroundImage: `radial-gradient(280px circle at 0% 0%, color-mix(in oklab, ${accent} ${engine.active && running ? 13 : 7}%, transparent), transparent 70%), var(--surface-grad)`,
-                  } as CSSProperties
-                }
               >
-                <div className="flex items-start gap-3.5">
-                  <span className="icon-tile flex shrink-0 items-center justify-center rounded-[13px] p-1.5">
-                    <EngineMark engine={engine.id} accent={engine.accent} size={32} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="text-[14.5px] font-semibold tracking-[-0.01em] text-ink">
-                        {engine.name}
-                      </h3>
-                      {engine.installed ? (
-                        <Pill tone="accent" dot>
-                          已安装
-                        </Pill>
-                      ) : (
-                        <Pill tone="neutral" dot>
-                          未安装
-                        </Pill>
-                      )}
-                      {engine.active && running ? (
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink2">
-                          <PulseDot
-                            color={runtime.state === "ready" ? "var(--good)" : "var(--warn)"}
-                            size={5}
-                          />
-                          {stateLabel(runtime.state)}
-                        </span>
-                      ) : null}
-                      {packIsHeadline && packUpdate ? (
-                        <button
-                          type="button"
-                          onClick={() => setInstallTarget(engine)}
-                          title={
-                            upstreamUpdate
-                              ? `上游 ${upstreamUpdate.version}；pack 归档 v${packUpdate}`
-                              : undefined
-                          }
-                          className="rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors hover:brightness-95"
-                        >
-                          v{packUpdate} 可更新
-                        </button>
-                      ) : upstreamUpdate ? (
-                        <button
-                          type="button"
-                          onClick={() => void api.openPath(upstreamUpdate.pageUrl)}
-                          title={`GitHub 上游 ${upstreamUpdate.version}；应用内安装仍使用 pack 索引归档`}
-                          className="rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors hover:brightness-95"
-                        >
-                          上游 v{upstreamUpdate.version}
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="mt-1 flex items-center gap-1.5 text-[11.5px] text-ink3">
-                      <span className="font-mono">
-                        {engine.installed ? `v${engine.installed.version}` : "—"}
-                      </span>
-                      <span>·</span>
-                      <span>{engine.license ?? "—"}</span>
-                      {upstreamRow?.error ? (
-                        <>
-                          <span>·</span>
-                          <span
-                            className="text-warn"
-                            title={`上游检查失败：${upstreamRow.error}`}
-                          >
-                            上游检查失败
-                          </span>
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
+                <EngineMark engine={engine.id} accent={engine.accent} size={36} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-[14.5px] font-semibold tracking-[-0.01em] text-ink">
+                      {engine.name}
+                    </h3>
                     {engine.installed ? (
-                      <>
-                        <IconButton
-                          size="iconSm"
-                          variant="ghost"
-                          icon="sliders"
-                          label="引擎配置"
-                          onClick={() => setConfigTarget(engine)}
+                      <Pill tone="accent" dot>
+                        已安装
+                      </Pill>
+                    ) : (
+                      <Pill tone="neutral" dot>
+                        未安装
+                      </Pill>
+                    )}
+                    {engine.active && running ? (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink2">
+                        <PulseDot
+                          color={runtime.state === "ready" ? "var(--good)" : "var(--warn)"}
+                          size={5}
                         />
+                        {stateLabel(runtime.state)}
+                      </span>
+                    ) : null}
+                    {packIsHeadline && packUpdate ? (
+                      <button
+                        type="button"
+                        onClick={() => setInstallTarget(engine)}
+                        title={
+                          upstreamUpdate
+                            ? `上游 ${upstreamUpdate.version}；pack 归档 v${packUpdate}`
+                            : undefined
+                        }
+                        className="rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors hover:brightness-95"
+                      >
+                        v{packUpdate} 可更新
+                      </button>
+                    ) : upstreamUpdate ? (
+                      <button
+                        type="button"
+                        onClick={() => void api.openPath(upstreamUpdate.pageUrl)}
+                        title={`GitHub 上游 ${upstreamUpdate.version}；应用内安装仍使用 pack 索引归档`}
+                        className="rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors hover:brightness-95"
+                      >
+                        上游 v{upstreamUpdate.version}
+                      </button>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-[12px] leading-[1.55] text-ink2">
+                    {engine.summary}
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-ink3">
+                    <span className="font-mono">
+                      {engine.installed ? `v${engine.installed.version}` : "—"}
+                    </span>
+                    <span>·</span>
+                    <span>{engine.license ?? "—"}</span>
+                    <span>·</span>
+                    <span className="num">
+                      {engine.installed ? `${engine.models.length} 个本地模型` : "未下载运行时"}
+                    </span>
+                    <span>·</span>
+                    <span className="font-mono">
+                      {running && runtime.port
+                        ? `127.0.0.1:${runtime.port}`
+                        : `端口 ${engine.configuredPort ?? engine.defaultPort}`}
+                    </span>
+                    {upstreamRow?.error ? (
+                      <>
+                        <span>·</span>
+                        <span
+                          className="text-warn"
+                          title={`上游检查失败：${upstreamRow.error}`}
+                        >
+                          上游检查失败
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1 self-end sm:self-center">
+                  {engine.installed ? (
+                    <>
+                      <IconButton
+                        size="iconSm"
+                        variant="ghost"
+                        icon="sliders"
+                        label="引擎配置"
+                        onClick={() => setConfigTarget(engine)}
+                      />
+                      <div className="relative" ref={installMenu ? menuRef : undefined}>
                         <IconButton
                           size="iconSm"
                           variant="secondary"
@@ -303,9 +303,8 @@ export function EnginesPage() {
                           onClick={() => setMenuFor(installMenu ? null : engine.id)}
                         />
                         <Popover
-                          ref={installMenu ? menuRef : undefined}
                           open={installMenu}
-                          className="absolute right-4 top-[52px] z-30 w-[180px]"
+                          className="absolute right-0 top-[32px] z-30 w-[180px]"
                         >
                           <MenuItem icon="play" label="启动" onClick={() => { setMenuFor(null); void start(engine); }} />
                           <MenuItem icon="stop" label="停止" onClick={() => { setMenuFor(null); setConfirm({ kind: "stop", engine }); }} />
@@ -328,59 +327,44 @@ export function EnginesPage() {
                           <MenuItem icon="external" label="上游仓库" onClick={() => { setMenuFor(null); if (engine.upstreamRepository) void api.openPath(`https://github.com/${engine.upstreamRepository}`); }} />
                           <MenuItem icon="logs" label="查看日志" onClick={() => { setMenuFor(null); setPage("logs"); }} />
                         </Popover>
-                        {running ? (
-                          <Button
-                            size="xs"
-                            variant="danger"
-                            icon="stop"
-                            loading={busy === `stop:${engine.id}`}
-                            onClick={() => setConfirm({ kind: "stop", engine })}
-                            className="ml-1"
-                          >
-                            停止
-                          </Button>
-                        ) : (
-                          <Button
-                            size="xs"
-                            variant="soft"
-                            icon="play"
-                            loading={busy === `start:${engine.id}`}
-                            onClick={() => void start(engine)}
-                            className="ml-1"
-                          >
-                            启动
-                          </Button>
-                        )}
-                      </>
-                    ) : (
-                      <Button
-                        size="xs"
-                        variant="primary"
-                        pill
-                        icon="download"
-                        onClick={() => setInstallTarget(engine)}
-                      >
-                        下载
-                      </Button>
-                    )}
-                  </div>
+                      </div>
+                      {running ? (
+                        <Button
+                          size="xs"
+                          variant="danger"
+                          icon="stop"
+                          loading={busy === `stop:${engine.id}`}
+                          onClick={() => setConfirm({ kind: "stop", engine })}
+                          className="ml-1"
+                        >
+                          停止
+                        </Button>
+                      ) : (
+                        <Button
+                          size="xs"
+                          variant="soft"
+                          icon="play"
+                          loading={busy === `start:${engine.id}`}
+                          onClick={() => void start(engine)}
+                          className="ml-1"
+                        >
+                          启动
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <Button
+                      size="xs"
+                      variant="primary"
+                      pill
+                      icon="download"
+                      onClick={() => setInstallTarget(engine)}
+                    >
+                      下载
+                    </Button>
+                  )}
                 </div>
-                <p className="mt-3 line-clamp-2 text-[12px] leading-[1.6] text-ink2">
-                  {engine.summary}
-                </p>
-                <div className="mt-auto pt-3.5">
-                  <div className="tactile-trough flex items-center justify-between gap-2 rounded-[11px] px-3 py-2 text-[11px] text-ink2">
-                    <span className="num font-medium">
-                      {engine.installed ? `${engine.models.length} 个本地模型` : "未下载运行时"}
-                    </span>
-                    <span className="font-mono text-ink3">
-                      {running && runtime.port
-                        ? `127.0.0.1:${runtime.port}`
-                        : `端口 ${engine.configuredPort ?? engine.defaultPort}`}
-                    </span>
-                  </div>
-                </div>
-              </Card>
+              </div>
             );
           })}
         </div>

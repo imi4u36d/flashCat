@@ -158,7 +158,7 @@ function blend(fg: RGB, bg: RGB, alpha: number): RGB {
 
 function derive(seedHex: number, dark: boolean) {
   const seed = hexToRgb(seedHex);
-  const surface = hexToRgb(dark ? 0x212124 : 0xffffff);
+  const surface = hexToRgb(dark ? 0x181818 : 0xffffff);
   const fill = dark
     ? fit(seed, 2.8, [surface], "lighten")
     : fit(seed, 2.2, [surface], "darken");

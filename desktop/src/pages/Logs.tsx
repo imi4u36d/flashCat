@@ -4,7 +4,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "../components/Icon";
-import { Button, Card, Empty, Modal, PulseDot, SearchInput, Segmented, Select, cx, usePresence } from "../components/ui";
+import { Button, Empty, Modal, PulseDot, SearchInput, Segmented, Select, cx, usePresence } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { clock } from "../lib/format";
 import type { LogLine } from "../lib/types";
@@ -111,8 +111,8 @@ export function LogsPage() {
   const jumpBottom = usePresence(!autoScroll && !paused && filtered.length > 0, 150);
 
   return (
-    <div className="flex h-full min-h-0 flex-col px-6 pb-5 pt-4">
-      <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
+    <div className="flex h-full min-h-0 flex-col px-6 pb-4 pt-4">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line pb-3">
         <Segmented
           size="sm"
           value={level}
@@ -141,9 +141,9 @@ export function LogsPage() {
         />
       </div>
 
-      <Card className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[18px] p-2.5">
-        <div className="flex h-[34px] shrink-0 items-center justify-between px-1.5 pb-2">
-          <div className="tactile-pill-well inline-flex items-center gap-2 rounded-full px-2.5 py-1">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="flex h-[34px] shrink-0 items-center justify-between border-b border-line text-ink3">
+          <div className="flex items-center gap-2">
             <PulseDot
               color={paused ? "var(--ink3)" : "var(--good)"}
               size={6}
@@ -156,9 +156,7 @@ export function LogsPage() {
               <span className="text-[11px] text-ink3">· {sourceLabel}</span>
             ) : null}
           </div>
-          <span className="tactile-pill-well num rounded-full px-2.5 py-1 font-mono text-[11px] text-ink2">
-            {filtered.length} 行
-          </span>
+          <span className="font-mono text-[11px] text-ink3">{filtered.length} 行</span>
         </div>
         <div
           ref={scrollRef}
@@ -168,7 +166,7 @@ export function LogsPage() {
             if (distance > 80 && autoScroll) setAutoScroll(false);
             if (distance < 40 && !autoScroll) setAutoScroll(true);
           }}
-          className="tactile-trough min-h-0 flex-1 overflow-auto rounded-[12px] px-2.5 py-2"
+          className="min-h-0 flex-1 overflow-auto py-2"
         >
           {filtered.length === 0 ? (
             <Empty
@@ -208,7 +206,7 @@ export function LogsPage() {
             回到底部 · LIVE
           </button>
         ) : null}
-      </Card>
+      </div>
 
       <Modal
         open={clearOpen}

@@ -681,23 +681,8 @@ function Welcome({
   const ready = engine?.runtime.state === "ready";
   return (
     <div className="flex flex-col items-center py-4">
-      <div
-        className="stagger-rise relative mb-5 flex h-[76px] w-[76px] items-center justify-center"
-        style={{ "--stagger": 0 } as CSSProperties}
-      >
-        <span className="breathing-dot pointer-events-none absolute inset-[-20px] rounded-full bg-accent-soft opacity-90 blur-2xl" />
-        <div
-          className="surface-card relative flex h-[76px] w-[76px] items-center justify-center rounded-[24px] border border-line"
-          style={{
-            backgroundImage:
-              "radial-gradient(120px circle at 0% 0%, var(--accent-soft), transparent 72%), var(--surface-grad)",
-          }}
-        >
-          <AppMark
-            size={50}
-            className="animate-float-slow relative drop-shadow-[0_8px_18px_var(--accent-glow)]"
-          />
-        </div>
+      <div className="stagger-rise mb-4 flex items-center justify-center" style={{ "--stagger": 0 } as CSSProperties}>
+        <AppMark size={46} className="animate-float-slow" />
       </div>
       <h2
         className="stagger-rise text-center text-[25px] font-semibold tracking-[-0.028em] text-ink"
@@ -712,16 +697,14 @@ function Welcome({
         <button
           type="button"
           onClick={onPickModel}
-          className="tactile-trough inline-flex h-[32px] items-center gap-2 rounded-full p-[3px] pr-3 text-[12px] text-ink2 transition-[border-color,color,box-shadow,transform] duration-150 hover:border-accent-line hover:text-ink tactile"
+          className="inline-flex h-[30px] items-center gap-2 rounded-full border border-line px-3 text-[12px] text-ink2 transition-colors duration-150 hover:border-line-strong hover:bg-well hover:text-ink tactile"
           title="切换模型"
         >
           {model ? (
             <>
-              <span className="tactile-keycap inline-flex h-[24px] items-center gap-1.5 rounded-full px-2.5">
-                <FamilyMark id={model} size={15} className="!rounded-[4px]" />
-                <span className="max-w-[220px] truncate font-semibold text-ink">
-                  {shortModel(model)}
-                </span>
+              <FamilyMark id={model} size={15} className="!rounded-[4px]" />
+              <span className="max-w-[220px] truncate font-medium text-ink">
+                {shortModel(model)}
               </span>
               <span
                 className={cx(
@@ -731,21 +714,21 @@ function Welcome({
               />
             </>
           ) : (
-            <span className="tactile-keycap inline-flex h-[24px] items-center gap-1.5 rounded-full px-2.5">
+            <>
               {engine ? (
                 <EngineMark engine={engine.id} accent={engine.accent} size={15} />
               ) : (
                 <Icon name="models" size={12.5} className="text-accent" />
               )}
               <span className="font-medium text-ink">选择一个模型开始 · ⌘K</span>
-            </span>
+            </>
           )}
           <Icon name="chevronDown" size={10.5} className="text-ink3" />
         </button>
       </div>
 
       <div
-        className="stagger-rise mt-6 grid w-full grid-cols-2 gap-3 sm:grid-cols-4"
+        className="stagger-rise mt-6 grid w-full grid-cols-2 gap-2 sm:grid-cols-4"
         style={{ "--stagger": 3 } as CSSProperties}
       >
         {welcomeStarters.map((item) => (
@@ -753,16 +736,12 @@ function Welcome({
             key={item.title}
             type="button"
             onClick={() => onPickPrompt(item.prompt)}
-            className="interactive-card surface-card group flex flex-col items-start rounded-[16px] border border-line px-3.5 py-3.5 text-left tactile"
-            style={{
-              backgroundImage:
-                "radial-gradient(150px circle at 0% 0%, color-mix(in oklab, var(--accent-fill) 6%, transparent), transparent 72%), var(--surface-grad)",
-            }}
+            className="group flex flex-col items-start rounded-[10px] border border-line/80 bg-transparent px-3 py-2.5 text-left transition-colors duration-150 hover:border-line-strong/70 hover:bg-well/70 tactile"
           >
-            <span className="icon-tile mb-2.5 flex h-7 w-7 items-center justify-center rounded-[8px] text-accent transition-transform duration-200 ease-[var(--ease-spring-snappy)] group-hover:scale-105">
-              <Icon name={item.icon} size={13.5} />
+            <span className="mb-1.5 inline-flex items-center gap-1.5 text-ink3 transition-colors group-hover:text-accent">
+              <Icon name={item.icon} size={13} />
             </span>
-            <span className="text-[12.5px] font-semibold leading-snug text-ink">
+            <span className="text-[12.5px] font-medium leading-snug text-ink">
               {item.title}
             </span>
             <span className="mt-0.5 text-[11px] leading-snug text-ink3">
@@ -997,7 +976,7 @@ function ReasoningRow({
     return lines[lines.length - 1]?.trim().slice(0, 160) ?? "";
   }, [text, open, live]);
   return (
-    <div className="surface-card mb-2.5 rounded-[14px] border border-line px-3.5 py-2">
+    <div className="mb-2.5">
       <button
         type="button"
         onClick={onToggle}
@@ -1027,7 +1006,7 @@ function ReasoningRow({
         />
       </button>
       <Collapsible open={open}>
-        <div className="mt-1.5 max-h-[240px] overflow-y-auto border-l-2 border-accent-line/60 pl-3 pb-1">
+        <div className="mt-1.5 max-h-[240px] overflow-y-auto border-l-2 border-line-strong pl-3 pb-1">
           <div className="selectable whitespace-pre-wrap text-[12.5px] leading-[1.7] text-ink2">
             {live && text.length > 2400 ? `…${text.slice(-2400)}` : text}
           </div>
@@ -1124,14 +1103,14 @@ function MessageMedia({ message }: { message: ChatMessage }) {
 function StreamingToolList({ tools }: { tools: StreamState["tools"] }) {
   const [open, setOpen] = useState(true);
   return (
-    <div className="surface-card mb-2.5 overflow-hidden rounded-[14px] border border-line">
+    <div className="mb-2.5">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex h-[32px] w-full items-center gap-2 px-3 text-left transition-colors hover:bg-well/75"
+        className="flex h-[26px] w-full items-center gap-2 text-left text-ink2 transition-colors hover:text-ink"
       >
         <Icon name="tool" size={12} className="text-ink3" />
-        <span className="text-[12px] font-medium text-ink2">
+        <span className="text-[12px] font-medium">
           工具调用 {tools.length} 项
         </span>
         <span className="ml-auto flex items-center gap-1 text-[11px] text-ink3">
@@ -1147,9 +1126,9 @@ function StreamingToolList({ tools }: { tools: StreamState["tools"] }) {
         </span>
       </button>
       <Collapsible open={open}>
-        <div className="space-y-1.5 border-t border-line p-2.5">
+        <div className="mt-1.5 space-y-2 border-l-2 border-line pl-3">
           {tools.map((tool) => (
-            <div key={tool.callId} className="rounded-[9px] border border-line/60 bg-surface px-3 py-2 animate-fade-in">
+            <div key={tool.callId} className="py-0.5 animate-fade-in">
               <div className="flex items-center gap-2">
                 {tool.status === "running" ? (
                   <Spinner size={11} />
@@ -1186,14 +1165,14 @@ function ToolCalls({
   const [open, setOpen] = useState(calls.length <= 2);
   if (!calls.length) return null;
   return (
-    <div className="surface-card mb-2.5 overflow-hidden rounded-[14px] border border-line">
+    <div className="mb-2.5">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex h-[32px] w-full items-center gap-2 px-3 text-left transition-colors hover:bg-well/75"
+        className="flex h-[26px] w-full items-center gap-2 text-left text-ink2 transition-colors hover:text-ink"
       >
         <Icon name="tool" size={12} className="text-ink3" />
-        <span className="text-[12px] font-medium text-ink2">工具调用 {calls.length} 项</span>
+        <span className="text-[12px] font-medium">工具调用 {calls.length} 项</span>
         <span className="ml-auto flex items-center gap-1 text-[11px] text-ink3">
           {open ? "收起" : "展开"}
           <Icon
@@ -1207,9 +1186,9 @@ function ToolCalls({
         </span>
       </button>
       <Collapsible open={open}>
-        <div className="space-y-1.5 border-t border-line p-2.5">
+        <div className="mt-1.5 space-y-2.5 border-l-2 border-line pl-3">
           {calls.map((call) => (
-            <div key={call.id || call.name} className="rounded-[9px] border border-line/60 bg-surface px-3 py-2">
+            <div key={call.id || call.name} className="py-0.5">
               <div className="flex items-center gap-2">
                 <Tag>{call.name || "tool"}</Tag>
                 <span className="truncate font-mono text-[11px] text-ink3">{call.id}</span>
@@ -1396,10 +1375,10 @@ function Composer({
         if (target.closest("button, input, textarea, [role='slider'], [role='dialog']")) return;
         textareaRef.current?.focus();
       }}
-      className="composer-shell overflow-visible rounded-[24px]"
+      className="composer-shell overflow-visible rounded-[20px]"
     >
       <Collapsible open={Boolean(showBanner)}>
-        <div className="flex items-center gap-2 rounded-t-[21px] border-b border-line/60 bg-[color-mix(in_oklab,var(--ink)_2.8%,transparent)] px-4 py-1.5 text-[11.5px] text-ink2 dark:bg-white/[0.03]">
+        <div className="flex items-center gap-2 rounded-t-[20px] border-b border-line/60 bg-[color-mix(in_oklab,var(--ink)_2.8%,transparent)] px-4 py-1.5 text-[11.5px] text-ink2 dark:bg-white/[0.03]">
           {videoMode ? (
             <>
               <Icon name="film" size={12.5} className="shrink-0 text-accent" />

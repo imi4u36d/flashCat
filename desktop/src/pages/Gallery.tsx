@@ -100,7 +100,7 @@ export function GalleryPage() {
               { value: "video", label: "视频" },
             ]}
           />
-          <span className="tactile-pill-well num rounded-full px-2.5 py-1 font-mono text-[11px] font-medium text-ink2">
+          <span className="num font-mono text-[11.5px] font-medium text-ink3">
             {visible.length} {tab === "image" ? "张图片" : "段视频"}
           </span>
         </div>
@@ -132,17 +132,15 @@ export function GalleryPage() {
                   key={item.id}
                   type="button"
                   onClick={() => setActive(item)}
-                  className="surface-card interactive-card stagger-item group relative aspect-square overflow-hidden rounded-[16px] border border-line p-1.5 tactile"
+                  className="stagger-item group relative aspect-square overflow-hidden rounded-[12px] border border-line/70 bg-well transition-colors duration-200 hover:border-line-strong tactile"
                   style={{ "--stagger": Math.min(index, 12) } as CSSProperties}
                 >
-                  <div className="relative h-full w-full overflow-hidden rounded-[11px] bg-well">
-                    <LocalImage
-                      path={item.path}
-                      className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-[1.03]"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-black/75 via-black/35 to-transparent px-3 pb-2.5 pt-8 text-left text-[11px] font-medium text-white backdrop-blur-[2px] transition-transform duration-200 ease-[var(--ease-spring)] group-hover:translate-y-0">
-                      {item.model}
-                    </div>
+                  <LocalImage
+                    path={item.path}
+                    className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-[1.03]"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-black/75 via-black/35 to-transparent px-3.5 pb-2.5 pt-8 text-left text-[11px] font-medium text-white backdrop-blur-[2px] transition-transform duration-200 ease-[var(--ease-spring)] group-hover:translate-y-0">
+                    {item.model}
                   </div>
                 </button>
               ) : (
@@ -150,31 +148,29 @@ export function GalleryPage() {
                   key={item.id}
                   type="button"
                   onClick={() => setActive(item)}
-                  className="surface-card interactive-card stagger-item group relative aspect-square overflow-hidden rounded-[16px] border border-line p-1.5 text-ink3 tactile"
+                  className="stagger-item group relative aspect-square overflow-hidden rounded-[12px] border border-line/70 bg-black text-ink3 transition-colors duration-200 hover:border-line-strong tactile"
                   style={{ "--stagger": Math.min(index, 12) } as CSSProperties}
                 >
-                  <div className="relative h-full w-full overflow-hidden rounded-[11px] bg-black">
-                    <video
-                      muted
-                      preload="metadata"
-                      src={convertFileSrc(item.path)}
-                      onLoadedMetadata={(event) => {
-                        const video = event.currentTarget;
-                        if (video.duration > 0) {
-                          video.currentTime = Math.min(0.1, video.duration / 2);
-                        }
-                      }}
-                      className="h-full w-full object-cover opacity-90 transition-opacity group-hover:opacity-100"
-                    />
-                    <span className="absolute inset-0 flex items-center justify-center">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform duration-200 ease-[var(--ease-spring-snappy)] group-hover:scale-110">
-                        <Icon name="play" size={13} />
-                      </span>
+                  <video
+                    muted
+                    preload="metadata"
+                    src={convertFileSrc(item.path)}
+                    onLoadedMetadata={(event) => {
+                      const video = event.currentTarget;
+                      if (video.duration > 0) {
+                        video.currentTime = Math.min(0.1, video.duration / 2);
+                      }
+                    }}
+                    className="h-full w-full object-cover opacity-90 transition-opacity group-hover:opacity-100"
+                  />
+                  <span className="absolute inset-0 flex items-center justify-center">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform duration-200 ease-[var(--ease-spring-snappy)] group-hover:scale-110">
+                      <Icon name="play" size={13} />
                     </span>
-                    <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-3 pb-2 pt-6 text-left font-mono text-[9.5px] text-white">
-                      {item.path.split("/").pop()}
-                    </span>
-                  </div>
+                  </span>
+                  <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-3 pb-2 pt-6 text-left font-mono text-[9.5px] text-white">
+                    {item.path.split("/").pop()}
+                  </span>
                 </button>
               ),
             )}

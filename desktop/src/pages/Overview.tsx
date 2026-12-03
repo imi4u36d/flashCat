@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { FamilyMark } from "../components/FamilyMark";
-import { Icon, type IconName } from "../components/Icon";
+import { Icon } from "../components/Icon";
 import {
   Button,
-  Card,
   CopyButton,
   EngineMark,
   IconButton,
@@ -391,30 +390,21 @@ export function OverviewPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1160px] px-5 pb-12 pt-5 sm:px-7 sm:pt-6">
-        {/* 1. 顶部 Masthead Hero 立体卡片 */}
-        <Card
-          className="stagger-rise relative rounded-[18px] p-5 sm:p-6"
-          style={
-            {
-              "--stagger": 0,
-              backgroundImage: `radial-gradient(420px circle at 0% 0%, color-mix(in oklab, ${accent} 12%, transparent), transparent 68%), var(--surface-grad)`,
-            } as CSSProperties
-          }
-        >
-          <header className="flex flex-wrap items-start justify-between gap-4">
+      <div className="mx-auto w-full max-w-[1120px] px-6 pb-12 pt-6">
+        {/* 1. 顶部 Masthead */}
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-6">
           <div className="flex min-w-0 items-center gap-3.5">
             {model ? (
-              <FamilyMark id={model} hint={selectedRow?.family} size={46} />
+              <FamilyMark id={model} hint={selectedRow?.family} size={44} />
             ) : engine ? (
               <EngineMark
                 engine={engine.id}
                 accent={engine.accent}
-                size={46}
-                className="rounded-[12px]"
+                size={44}
+                className="rounded-[11px]"
               />
             ) : (
-              <span className="inline-flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[12px] border border-line bg-well text-ink3 shadow-[var(--shadow-inset)]">
+              <span className="inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[11px] border border-line text-ink3">
                 <Icon name="chip" size={20} />
               </span>
             )}
@@ -422,13 +412,13 @@ export function OverviewPage() {
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1
                   className={cx(
-                    "truncate text-[22px] leading-tight font-semibold tracking-[-0.028em] sm:text-[24px]",
+                    "truncate text-[22px] leading-tight font-semibold tracking-[-0.025em] sm:text-[24px]",
                     model ? "text-ink" : "text-ink3",
                   )}
                 >
                   {model ? displayModel(model) : engine ? "未选择模型" : "未安装引擎"}
                 </h1>
-                <span className="tactile-pill-well inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium text-ink2">
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-ink2">
                   {isReady ? (
                     <>
                       <PulseDot color="var(--good)" size={5} active />
@@ -563,37 +553,29 @@ export function OverviewPage() {
               </Popover>
             </div>
           </div>
-          </header>
-        </Card>
+        </header>
 
-        {/* 2. 四格立体 KPI 卡片 */}
-        <div
-          className="stagger-rise mt-4 grid grid-cols-2 gap-3.5 lg:grid-cols-4"
-          style={{ "--stagger": 1 } as CSSProperties}
-        >
+        {/* 2. 四格横向 KPI 条 */}
+        <div className="grid grid-cols-2 gap-y-5 border-b border-line py-5 lg:grid-cols-4 lg:gap-y-0 lg:divide-x lg:divide-line">
           <KpiCell
-            icon="bolt"
             label="累计用量"
             value={compactTokens(usage.totalTokens)}
             unit="tokens"
             sub={`${rangeLabel} · ${usage.assistantsCount} 次回答`}
           />
           <KpiCell
-            icon="pulse"
             label="平均解码"
             value={decodeVal ? compact(decodeVal) : "—"}
             unit={decodeVal ? "tok/s" : undefined}
             sub={decodeSub}
           />
           <KpiCell
-            icon="chat"
             label="活跃会话"
             value={String(usage.sessions)}
             unit="会话"
             sub={`${usage.messageCount} 条消息 · 活跃 ${usage.activeDays} 天`}
           />
           <KpiCell
-            icon="memory"
             label="上下文占用"
             value={tokens(contextUsed)}
             unit={ceiling ? `/ ${tokensShort(ceiling)}` : "tokens"}
@@ -603,20 +585,17 @@ export function OverviewPage() {
           />
         </div>
 
-        {/* 3. 下半部分双栏立体模块卡片 */}
-        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.52fr)_minmax(0,1fr)]">
-          <div className="min-w-0 space-y-4">
-            <Card
-              className="stagger-rise rounded-[16px] p-5"
-              style={{ "--stagger": 2 } as CSSProperties}
-            >
+        {/* 3. 下半部分双栏无卡片排布 */}
+        <div className="mt-7 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.52fr)_minmax(0,1fr)] lg:gap-12">
+          <div className="min-w-0 space-y-7">
+            <section>
               <SectionTitle
                 title="模型用量"
                 meta={`${usage.models.length} 个模型 · 按 Token 排序`}
               />
 
               {modelRows.length === 0 ? (
-                <div className="mt-3 flex items-center justify-between gap-3 rounded-[12px] border border-dashed border-line bg-well/40 px-4 py-4 text-[12px] text-ink3">
+                <div className="mt-3 flex items-center justify-between gap-3 border-t border-line py-5 text-[12px] text-ink3">
                   <span>还没有本机对话记录</span>
                   <Button
                     size="xs"
@@ -641,7 +620,7 @@ export function OverviewPage() {
                       return (
                         <div
                           key={row.model}
-                          className="-mx-2 rounded-[10px] px-2 py-3 transition-colors hover:bg-well/45"
+                          className="-mx-2 rounded-[10px] px-2 py-3 transition-colors hover:bg-well/60"
                         >
                           <div className="flex items-center gap-2.5">
                             {row.isOther ? (
@@ -675,7 +654,7 @@ export function OverviewPage() {
                             </div>
                           </div>
                           <div className="mt-2 pl-[36px]">
-                            <div className="h-[5px] w-full overflow-hidden rounded-full bg-well shadow-[var(--shadow-inset)]">
+                            <div className="h-[5px] w-full overflow-hidden rounded-full bg-well">
                               <div
                                 className="h-full rounded-full transition-[width] duration-500 ease-[var(--ease-spring)]"
                                 style={{
@@ -700,12 +679,9 @@ export function OverviewPage() {
                   </div>
                 </>
               )}
-            </Card>
+            </section>
 
-            <Card
-              className="stagger-rise rounded-[16px] p-5"
-              style={{ "--stagger": 3 } as CSSProperties}
-            >
+            <section className="border-t border-line pt-7">
               <SectionTitle
                 title="最近请求"
                 meta={active.length > 0 ? `${active.length} 个进行中` : undefined}
@@ -724,7 +700,7 @@ export function OverviewPage() {
               />
 
               {filteredRequests.length === 0 ? (
-                <div className="mt-3 flex items-center justify-between gap-3 rounded-[12px] border border-dashed border-line bg-well/40 px-4 py-4 text-[12px] text-ink3">
+                <div className="mt-3 flex items-center justify-between gap-3 border-t border-line py-5 text-[12px] text-ink3">
                   <span className="flex items-center gap-2">
                     <Icon name="transfer" size={13} className="text-ink3/70" />
                     <span>暂无最近请求</span>
@@ -736,7 +712,7 @@ export function OverviewPage() {
               ) : (
                 <div className="mt-3 flex flex-col">
                   <div
-                    className="tactile-pill-well grid items-center gap-2.5 rounded-[9px] px-2.5 py-1.5 text-[11px] font-medium text-ink3"
+                    className="grid items-center gap-2.5 border-b border-line pb-2 text-[11px] font-medium text-ink3"
                     style={{
                       gridTemplateColumns: "60px 64px minmax(0,1fr) 62px 84px 60px 14px",
                     }}
@@ -756,21 +732,15 @@ export function OverviewPage() {
                   </div>
                 </div>
               )}
-            </Card>
+            </section>
           </div>
 
-          <aside className="min-w-0 space-y-4">
-            <Card
-              className="stagger-rise rounded-[16px] p-5"
-              style={{ "--stagger": 2 } as CSSProperties}
-            >
+          <aside className="min-w-0">
+            <section>
               <Heatmap daily={usage.daily} />
-            </Card>
+            </section>
 
-            <Card
-              className="stagger-rise rounded-[16px] p-5"
-              style={{ "--stagger": 3 } as CSSProperties}
-            >
+            <section className="mt-7 border-t border-line pt-7">
               <SectionTitle
                 title="运行状态"
                 meta={
@@ -789,12 +759,9 @@ export function OverviewPage() {
                 totalMemory={hardware.memoryBytes}
                 accent={accent}
               />
-            </Card>
+            </section>
 
-            <Card
-              className="stagger-rise rounded-[16px] p-5"
-              style={{ "--stagger": 4 } as CSSProperties}
-            >
+            <section className="mt-7 border-t border-line pt-7">
               <EndpointSection
                 base={gatewayBase}
                 claude={gatewayClaude}
@@ -802,7 +769,7 @@ export function OverviewPage() {
                 onTest={gateway.running ? () => void testGateway() : undefined}
                 onSnippets={() => setSnippetsOpen(true)}
               />
-            </Card>
+            </section>
           </aside>
         </div>
       </div>
@@ -848,7 +815,6 @@ function SectionTitle({
 }
 
 function KpiCell({
-  icon,
   label,
   value,
   unit,
@@ -856,7 +822,6 @@ function KpiCell({
   progress,
   barColor,
 }: {
-  icon: IconName;
   label: ReactNode;
   value: ReactNode;
   unit?: ReactNode;
@@ -866,20 +831,9 @@ function KpiCell({
 }) {
   const empty = value === "—" || value === null || value === undefined;
   return (
-    <Card
-      className="flex min-w-0 flex-col rounded-[16px] p-4.5"
-      style={{
-        backgroundImage:
-          "radial-gradient(180px circle at 100% 0%, color-mix(in oklab, var(--accent-fill) 7%, transparent), transparent 72%), var(--surface-grad)",
-      }}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-[11.5px] font-medium text-ink2">{label}</span>
-        <span className="icon-tile flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] text-accent">
-          <Icon name={icon} size={12} />
-        </span>
-      </div>
-      <div className="mt-2.5 flex max-w-full items-baseline gap-1.5">
+    <div className="flex min-w-0 flex-col pr-4 lg:px-6 lg:first:pl-0 lg:last:pr-0">
+      <div className="truncate text-[11.5px] font-medium text-ink3">{label}</div>
+      <div className="mt-2 flex max-w-full items-baseline gap-1.5">
         <span
           className={cx(
             "num truncate text-[28px] leading-none font-semibold tracking-[-0.03em] sm:text-[30px]",
@@ -893,7 +847,7 @@ function KpiCell({
         ) : null}
       </div>
       {progress !== undefined ? (
-        <div className="mt-2.5 h-[4px] w-full overflow-hidden rounded-full bg-well shadow-[var(--shadow-inset)]">
+        <div className="mt-2.5 h-[4px] w-full overflow-hidden rounded-full bg-well">
           <div
             className="h-full rounded-full transition-[width] duration-500 ease-[var(--ease-spring)]"
             style={{
@@ -906,7 +860,7 @@ function KpiCell({
       {sub ? (
         <div className="mt-auto pt-2 truncate text-[11px] text-ink3">{sub}</div>
       ) : null}
-    </Card>
+    </div>
   );
 }
 
@@ -1343,7 +1297,7 @@ function EndpointSection({
           </>
         }
       />
-      <div className="mt-3 flex flex-col gap-2">
+      <div className="mt-3 flex flex-col divide-y divide-line">
         <EndpointRow name="OpenAI" url={base} />
         <EndpointRow name="Claude" url={claude} />
       </div>
@@ -1364,7 +1318,7 @@ function EndpointRow({ name, url }: { name: string; url: string }) {
           if (ok) toast("success", "接口地址已复制");
         });
       }}
-      className="tactile-trough group flex h-10 w-full items-center gap-2 rounded-[11px] px-3 text-left transition-[border-color,background-color,transform] hover:border-accent-line/60 tactile"
+      className="group -mx-2 flex h-10 w-[calc(100%+16px)] items-center gap-2 rounded-[8px] px-2 text-left transition-colors hover:bg-well/60 tactile"
       title="点击复制接口地址"
     >
       <span className="w-14 shrink-0 text-[12px] font-medium text-ink">{name}</span>

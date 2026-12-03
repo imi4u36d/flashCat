@@ -43,7 +43,6 @@ export function Topbar() {
   const fullscreenMode = useApp((state) => state.fullscreenMode);
   const fullscreen = fullscreenMode !== "none";
   const immersive = fullscreenMode === "immersive";
-  const island = !sidebarCollapsed && !immersive;
   const startNewChat = useApp((state) => state.startNewChat);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useClickOutside<HTMLDivElement>(() => setMoreOpen(false));
@@ -183,8 +182,7 @@ export function Topbar() {
     <header
       data-tauri-drag-region={fullscreen ? undefined : true}
       className={cx(
-        "flex shrink-0 items-center gap-3 border-b border-line bg-canvas/90 pr-4 backdrop-blur-md transition-[height,padding-left,background-color,border-color] duration-[260ms] ease-[var(--ease-spring)]",
-        island ? "h-[44px]" : "h-[52px]",
+        "flex h-[52px] shrink-0 items-center gap-3 border-b border-line bg-canvas pr-4 transition-[padding-left,background-color,border-color] duration-[260ms] ease-[var(--ease-spring)]",
         // 收起时窗口级的侧栏开关落在 x=84..112，页名让开它；收起/展开过程中
         // 这段内边距和侧栏宽度用同一条 260ms 弹簧曲线，页名不会先跳一下再滑。
         sidebarCollapsed ? "pl-[124px]" : "pl-6",
@@ -341,13 +339,13 @@ export function Topbar() {
           className={cx(
             "group inline-grid h-[28px] place-items-center rounded-full px-3 text-[11.5px] font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 tactile",
             statusPhase === "running" &&
-              "border border-[color-mix(in_oklab,var(--good)_30%,transparent)] bg-[color-mix(in_oklab,var(--good)_12%,transparent)] text-good shadow-[inset_0_1px_0_rgba(255,255,255,0.45),var(--shadow-control)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
+              "border border-[color-mix(in_oklab,var(--good)_30%,transparent)] bg-[color-mix(in_oklab,var(--good)_12%,transparent)] text-good hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
             statusPhase === "starting" &&
-              "border border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_12%,transparent)] text-warn shadow-[inset_0_1px_0_rgba(255,255,255,0.45),var(--shadow-control)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
+              "border border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_12%,transparent)] text-warn hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
             statusPhase === "failed" &&
-              "border border-[color-mix(in_oklab,var(--bad)_30%,transparent)] bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] text-bad shadow-[inset_0_1px_0_rgba(255,255,255,0.45),var(--shadow-control)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-[color-mix(in_oklab,var(--bad)_40%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_16%,transparent)]",
+              "border border-[color-mix(in_oklab,var(--bad)_30%,transparent)] bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] text-bad hover:border-[color-mix(in_oklab,var(--bad)_40%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_16%,transparent)]",
             (statusPhase === "stopped" || statusPhase === "none") &&
-              "tactile-pill-well text-ink hover:border-accent-line hover:bg-accent-soft hover:text-accent",
+              "border border-line bg-canvas text-ink hover:border-accent-line hover:bg-accent-soft hover:text-accent",
           )}
         >
           <span className="col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap transition-[opacity,transform] duration-150 group-hover:scale-90 group-hover:opacity-0">
@@ -527,11 +525,7 @@ export function BootScreen() {
   return (
     <div className="flex h-screen flex-col items-center justify-center gap-4 bg-canvas text-ink animate-fade-in">
       <div className="relative flex h-14 w-14 items-center justify-center">
-        <span className="breathing-dot absolute inset-[-14px] rounded-full bg-accent-soft blur-xl" />
-        <AppMark
-          size={54}
-          className="animate-float-slow relative drop-shadow-[0_10px_24px_var(--accent-glow)]"
-        />
+        <AppMark size={54} className="animate-float-slow relative" />
       </div>
       {fatal ? (
         <div className="max-w-[460px] text-center animate-fade-up">

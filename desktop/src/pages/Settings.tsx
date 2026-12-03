@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Icon } from "../components/Icon";
 import {
   AppMark,
   Button,
-  Card,
   CopyButton,
   Field,
   IconButton,
@@ -58,22 +57,6 @@ export function SettingsPage() {
   const setPluginsTab = useApp((state) => state.setPluginsTab);
 
   const [section, setSection] = useState<SectionId>("general");
-  const navRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const [navIndicator, setNavIndicator] = useState<{
-    top: number;
-    height: number;
-    ready: boolean;
-  }>({ top: 6, height: 34, ready: false });
-
-  useLayoutEffect(() => {
-    const activeEl = navRefs.current[section];
-    if (!activeEl) return;
-    setNavIndicator((prev) => ({
-      top: activeEl.offsetTop,
-      height: activeEl.offsetHeight,
-      ready: prev.ready || prev.top !== 6 || section !== "general",
-    }));
-  }, [section]);
   const [draft, setDraft] = useState<Settings | null>(settings ?? null);
   const [gatewayPort, setGatewayPort] = useState(String(settings?.gatewayPort ?? 9000));
   const [scale, setScale] = useState<"small" | "normal" | "large">(
@@ -135,48 +118,33 @@ export function SettingsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-[1180px] items-start gap-5 px-6 pb-10 pt-4">
-        <nav className="tactile-trough relative sticky top-4 w-[226px] shrink-0 rounded-[16px] p-1.5">
-          <span
-            aria-hidden="true"
-            className={cx(
-              "tactile-keycap pointer-events-none absolute left-1.5 right-1.5 top-0 rounded-[11px]",
-              navIndicator.ready &&
-                "transition-[transform,height] duration-[250ms] ease-[var(--ease-spring)]",
-            )}
-            style={{
-              height: navIndicator.height,
-              transform: `translateY(${navIndicator.top}px)`,
-            }}
-          />
+      <div className="mx-auto flex w-full max-w-[1120px] items-start gap-8 px-6 pb-12 pt-6">
+        <nav className="sticky top-6 w-[196px] shrink-0 space-y-0.5 border-r border-line pr-4">
           {sections.map((item) => {
             const active = section === item.id;
             return (
               <button
                 key={item.id}
-                ref={(el) => {
-                  navRefs.current[item.id] = el;
-                }}
                 type="button"
                 onClick={() => setSection(item.id)}
                 className={cx(
-                  "relative z-10 flex h-[34px] w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13px] transition-colors duration-150 tactile",
+                  "flex h-[34px] w-full items-center gap-2.5 rounded-[8px] px-2.5 text-left text-[13px] transition-colors duration-150 tactile",
                   active
-                    ? "font-semibold text-ink"
-                    : "text-ink2 hover:text-ink",
+                    ? "bg-well font-medium text-ink"
+                    : "text-ink2 hover:bg-well/55 hover:text-ink",
                 )}
               >
-                <Icon name={item.icon} size={15} className={active ? "text-accent" : "text-ink2"} />
+                <Icon name={item.icon} size={15} className={active ? "text-accent" : "text-ink3"} />
                 {item.label}
               </button>
             );
           })}
         </nav>
 
-        <div key={section} className="min-w-0 flex-1 space-y-2.5 animate-page-enter">
+        <div key={section} className="min-w-0 max-w-[720px] flex-1 animate-page-enter">
           {section === "general" ? (
-            <>
-              <Card className="px-4 py-1">
+            <div className="divide-y divide-line">
+              <div className="pb-4">
                 <SettingRow
                   title="外观"
                   detail="跟随系统自动切换日间与夜间，或固定模式"
@@ -195,94 +163,94 @@ export function SettingsPage() {
                     />
                   }
                 />
-              </Card>
+              </div>
 
-              <Card className="p-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <div className="text-[13px] font-semibold text-ink">主题色</div>
-                      <div className="mt-0.5 text-[11.5px] text-ink3">
-                        默认图标橙；只影响强调色，状态色与引擎色不跟随
-                      </div>
+              <div className="py-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <div className="text-[13px] font-semibold text-ink">主题色</div>
+                    <div className="mt-0.5 text-[11.5px] text-ink3">
+                      默认图标橙；只影响强调色，状态色与引擎色不跟随
                     </div>
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      pill
-                      onClick={() => void save({ accentPreset: "iconOrange", accentSeed: null }, "已恢复图标橙")}
-                    >
-                      恢复默认
-                    </Button>
                   </div>
-                  <div className="mt-3.5 flex items-center gap-2.5">
-                    {accentPresets.map((preset) => {
-                      const selected = draft.accentPreset === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          title={preset.label}
-                          onClick={() => {
-                            setDraft({ ...draft, accentPreset: preset.id });
-                            void save({ accentPreset: preset.id }, `主题色：${preset.label}`);
-                          }}
-                          className={cx(
-                            "relative flex h-[26px] w-[26px] items-center justify-center rounded-full border border-black/15 shadow-[inset_0_1px_1px_rgba(255,255,255,0.45),0_1px_3px_rgba(15,23,42,0.18)] transition-transform duration-200 ease-[var(--ease-spring-snappy)] hover:scale-115 active:scale-95",
-                            selected && "ring-2 ring-accent ring-offset-2 ring-offset-surface",
-                          )}
-                          style={{ background: preset.color }}
-                        >
-                          {selected ? (
-                            <span className="animate-pop-in flex h-[16px] w-[16px] items-center justify-center rounded-full bg-white/95 text-[#1d1d1f] shadow-sm">
-                              <Icon name="check" size={9} strokeWidth={3} />
-                            </span>
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                    <div className="ml-2 flex items-center gap-2">
-                      <span className="text-[11.5px] text-ink3">自定义</span>
-                      <label
-                        className="relative h-[20px] w-[52px] cursor-pointer overflow-hidden rounded-full border border-line shadow-sm"
-                        style={{
-                          background:
-                            "linear-gradient(90deg, #7c3aed 0%, #ec4899 38%, #f59e0b 70%, #10b981 100%)",
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    pill
+                    onClick={() => void save({ accentPreset: "iconOrange", accentSeed: null }, "已恢复图标橙")}
+                  >
+                    恢复默认
+                  </Button>
+                </div>
+                <div className="mt-3.5 flex items-center gap-2.5">
+                  {accentPresets.map((preset) => {
+                    const selected = draft.accentPreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        title={preset.label}
+                        onClick={() => {
+                          setDraft({ ...draft, accentPreset: preset.id });
+                          void save({ accentPreset: preset.id }, `主题色：${preset.label}`);
                         }}
-                        title="选择自定义强调色"
+                        className={cx(
+                          "relative flex h-[25px] w-[25px] items-center justify-center rounded-full border border-black/10 transition-transform duration-200 ease-[var(--ease-spring-snappy)] hover:scale-115 active:scale-95",
+                          selected && "ring-2 ring-accent ring-offset-2 ring-offset-canvas",
+                        )}
+                        style={{ background: preset.color }}
                       >
-                        <input
-                          type="color"
-                          className="absolute inset-0 cursor-pointer opacity-0"
-                          value={draft.accentSeed ? `#${draft.accentSeed.toString(16).padStart(6, "0")}` : "#7c3aed"}
-                          onChange={(event) => {
-                            const seed = Number.parseInt(event.target.value.slice(1), 16);
-                            setDraft({ ...draft, accentPreset: "custom", accentSeed: seed });
-                            void save({ accentPreset: "custom", accentSeed: seed }, "主题色已更新");
-                          }}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                  <div className="tactile-trough mt-3.5 flex items-center gap-2.5 rounded-[12px] px-3 py-2">
-                    <span className="btn-primary-tactile inline-flex h-[22px] items-center rounded-full px-2.5 text-[10.5px] font-medium text-on-accent">
-                      概览
-                    </span>
-                    <svg viewBox="0 0 120 16" className="h-4 w-[120px]" fill="none">
-                      <path
-                        d="M2 11 C12 2, 18 15, 28 8 S44 1, 54 9 S70 15, 80 6 S100 2, 118 10"
-                        stroke="var(--accent)"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
+                        {selected ? (
+                          <span className="animate-pop-in flex h-[16px] w-[16px] items-center justify-center rounded-full bg-white/95 text-[#171717]">
+                            <Icon name="check" size={9} strokeWidth={3} />
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                  <div className="ml-2 flex items-center gap-2">
+                    <span className="text-[11.5px] text-ink3">自定义</span>
+                    <label
+                      className="relative h-[20px] w-[52px] cursor-pointer overflow-hidden rounded-full border border-line"
+                      style={{
+                        background:
+                          "linear-gradient(90deg, #7c3aed 0%, #ec4899 38%, #f59e0b 70%, #10b981 100%)",
+                      }}
+                      title="选择自定义强调色"
+                    >
+                      <input
+                        type="color"
+                        className="absolute inset-0 cursor-pointer opacity-0"
+                        value={draft.accentSeed ? `#${draft.accentSeed.toString(16).padStart(6, "0")}` : "#7c3aed"}
+                        onChange={(event) => {
+                          const seed = Number.parseInt(event.target.value.slice(1), 16);
+                          setDraft({ ...draft, accentPreset: "custom", accentSeed: seed });
+                          void save({ accentPreset: "custom", accentSeed: seed }, "主题色已更新");
+                        }}
                       />
-                    </svg>
-                    <span className="ml-auto h-[14px] w-[26px] rounded-full bg-accent-fill/85 shadow-[var(--shadow-control)]" />
-                    <span className="btn-primary-tactile flex h-[18px] w-[18px] items-center justify-center rounded-full text-on-accent">
-                      <Icon name="check" size={9} strokeWidth={3} />
-                    </span>
+                    </label>
                   </div>
-              </Card>
+                </div>
+                <div className="mt-4 flex items-center gap-3">
+                  <span className="btn-primary-tactile inline-flex h-[22px] items-center rounded-full px-2.5 text-[10.5px] font-medium text-on-accent">
+                    概览
+                  </span>
+                  <svg viewBox="0 0 120 16" className="h-4 w-[120px]" fill="none">
+                    <path
+                      d="M2 11 C12 2, 18 15, 28 8 S44 1, 54 9 S70 15, 80 6 S100 2, 118 10"
+                      stroke="var(--accent)"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span className="ml-auto h-[14px] w-[26px] rounded-full bg-accent-fill/85" />
+                  <span className="btn-primary-tactile flex h-[18px] w-[18px] items-center justify-center rounded-full text-on-accent">
+                    <Icon name="check" size={9} strokeWidth={3} />
+                  </span>
+                </div>
+              </div>
 
-              <Card className="divide-y divide-line px-4">
+              <div className="divide-y divide-line py-2">
                 <SettingRow
                   title="显示边栏"
                   detail="会话导航与工作区；关闭后内容区占满窗口"
@@ -374,9 +342,9 @@ export function SettingsPage() {
                     />
                   }
                 />
-              </Card>
+              </div>
 
-              <Card className="divide-y divide-line px-4">
+              <div className="divide-y divide-line pt-2">
                 <SettingRow
                   title="首次启动引导"
                   detail="重新打开引擎安装页"
@@ -395,12 +363,12 @@ export function SettingsPage() {
                     </Button>
                   }
                 />
-              </Card>
-            </>
+              </div>
+            </div>
           ) : null}
 
           {section === "type" ? (
-            <Card className="p-4">
+            <div>
               <SettingRow
                 title="界面字号"
                 detail="只影响窗口内的字号；原生控件随系统设置"
@@ -416,19 +384,19 @@ export function SettingsPage() {
                   />
                 }
               />
-              <p className="mt-3 border-t border-line pt-3 text-[10.5px] leading-4 text-ink3">
+              <p className="mt-4 border-t border-line pt-4 text-[11px] leading-5 text-ink3">
                 内容区按 14px 基准排版，字段与正文使用同一档字号。系统级辅助功能里的“更大文本”仍然优先生效。
               </p>
-            </Card>
+            </div>
           ) : null}
 
           {section === "source" ? (
-            <Card className="p-4">
+            <div>
               <SectionTitle
                 title="模型来源"
                 detail="模型广场可搜索、查看并下载 Hugging Face / HF-Mirror / ModelScope 仓库"
               />
-              <div className="mt-3 space-y-3">
+              <div className="mt-4 space-y-4">
                 <Field
                   label="默认来源"
                   hint="ModelScope 走官方地址；HF-Mirror 固定走 hf-mirror.com"
@@ -464,7 +432,7 @@ export function SettingsPage() {
                   />
                 </Field>
               </div>
-              <div className="mt-4 flex justify-end border-t border-line pt-3">
+              <div className="mt-5 flex justify-end border-t border-line pt-4">
                 <Button
                   size="sm"
                   variant="primary"
@@ -486,42 +454,44 @@ export function SettingsPage() {
                   保存来源
                 </Button>
               </div>
-            </Card>
+            </div>
           ) : null}
 
           {section === "interface" ? (
-            <Card className="p-4">
+            <div>
               <SectionTitle title="接口" detail="网关随应用启动，始终监听回环；同时说 OpenAI 与 Anthropic 两种方言" />
-              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[10px] border border-line bg-well/50 px-3 py-2.5">
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-y border-line py-3">
                 <span
                   className={cx(
                     "h-2 w-2 rounded-full",
                     gateway.running ? "bg-good breathing-dot" : "bg-bad",
                   )}
                 />
-                <span className="text-[11.5px] font-medium text-ink">
+                <span className="text-[12px] font-medium text-ink">
                   {gateway.running ? "运行中" : "未运行"}
                 </span>
-                <span className="selectable font-mono text-[10.5px] text-ink2">{gatewayBase}</span>
+                <span className="selectable font-mono text-[11px] text-ink2">{gatewayBase}</span>
                 <CopyButton text={gatewayBase} label="复制网关地址" className="ml-auto" />
               </div>
-              <SettingRow
-                title="网关端口"
-                detail="冲突时自动顺延；客户端用上面的 Base URL"
-                control={
-                  <Input
-                    value={gatewayPort}
-                    onChange={(event) => setGatewayPort(event.target.value.replace(/\D/g, ""))}
-                    className="h-8 w-[88px] text-right font-mono text-[11px]"
-                  />
-                }
-              />
-              <SettingRow
-                title="鉴权"
-                detail="本地网关不校验 API Key；填任意字符串即可"
-                control={<Pill tone="neutral">关闭</Pill>}
-              />
-              <div className="mt-3 flex justify-end gap-1.5 border-t border-line pt-3">
+              <div className="divide-y divide-line">
+                <SettingRow
+                  title="网关端口"
+                  detail="冲突时自动顺延；客户端用上面的 Base URL"
+                  control={
+                    <Input
+                      value={gatewayPort}
+                      onChange={(event) => setGatewayPort(event.target.value.replace(/\D/g, ""))}
+                      className="h-8 w-[88px] text-right font-mono text-[11px]"
+                    />
+                  }
+                />
+                <SettingRow
+                  title="鉴权"
+                  detail="本地网关不校验 API Key；填任意字符串即可"
+                  control={<Pill tone="neutral">关闭</Pill>}
+                />
+              </div>
+              <div className="mt-3 flex justify-end gap-1.5 border-t border-line pt-4">
                 <Button size="sm" variant="ghost" icon="copy" onClick={() => void copyText(gatewayBase)}>
                   复制 Base URL
                 </Button>
@@ -529,13 +499,13 @@ export function SettingsPage() {
                   重启网关
                 </Button>
               </div>
-            </Card>
+            </div>
           ) : null}
 
           {section === "chat" ? (
-            <Card className="p-4">
+            <div>
               <SectionTitle title="对话" detail="新建请求使用这些参数；思考等级也可以在对话输入框底部点击切换" />
-              <div className="mt-3.5 grid gap-4 sm:grid-cols-2">
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <Field label="温度" hint={`${draft.temperature.toFixed(2)} · 越高越发散`}>
                   <Slider
                     min={0}
@@ -557,7 +527,7 @@ export function SettingsPage() {
                   />
                 </Field>
               </div>
-              <div className="mt-3 flex flex-wrap items-end gap-3">
+              <div className="mt-4 flex flex-wrap items-end gap-4">
                 <Field label="最大输出" hint="0 = 模型自身上限" className="w-[160px]">
                   <Input
                     type="number"
@@ -595,7 +565,7 @@ export function SettingsPage() {
                   </div>
                 ) : null}
               </div>
-              <div className="mt-3">
+              <div className="mt-4">
                 <Field label="系统提示" hint="每条新请求作为 system 消息发送">
                   <Textarea
                     rows={3}
@@ -605,7 +575,7 @@ export function SettingsPage() {
                   />
                 </Field>
               </div>
-              <div className="mt-4 flex justify-end gap-1.5 border-t border-line pt-3">
+              <div className="mt-5 flex justify-end gap-1.5 border-t border-line pt-4">
                 <Button
                   size="sm"
                   variant="ghost"
@@ -639,13 +609,13 @@ export function SettingsPage() {
                   保存对话参数
                 </Button>
               </div>
-            </Card>
+            </div>
           ) : null}
 
           {section === "plugins" ? (
-            <div className="space-y-2.5">
-              <Card className="p-4">
-                <SectionTitle title="插件" detail="目录里的声明式包；扫描不执行任何插件代码" />
+            <div>
+              <SectionTitle title="插件" detail="目录里的声明式包；扫描不执行任何插件代码" />
+              <div className="mt-3 divide-y divide-line border-t border-line">
                 <SettingRow
                   title="已启用"
                   detail={`${plugins.filter((plugin) => plugin.enabled).length} / ${plugins.length} 个插件`}
@@ -698,9 +668,9 @@ export function SettingsPage() {
                     />
                   }
                 />
-              </Card>
+              </div>
               {plugins.length ? (
-                <Card className="divide-y divide-line px-4 py-1">
+                <div className="mt-6 divide-y divide-line border-t border-line pt-2">
                   {plugins.map((plugin) => (
                     <SettingRow
                       key={plugin.id}
@@ -726,57 +696,59 @@ export function SettingsPage() {
                       }
                     />
                   ))}
-                </Card>
+                </div>
               ) : null}
             </div>
           ) : null}
 
           {section === "about" ? (
-            <Card className="p-4">
-              <div className="mb-3 flex items-center gap-3.5 rounded-[12px] border border-line/70 bg-well/55 px-3.5 py-3">
+            <div>
+              <div className="mb-2 flex items-center gap-3.5 border-b border-line pb-4">
                 <AppMark size={40} />
                 <div>
-                  <div className="text-[13.5px] font-semibold text-ink">flashCat {version}</div>
+                  <div className="text-[14px] font-semibold text-ink">flashCat {version}</div>
                   <div className="text-[11.5px] text-ink3">本地推理引擎、对话与双方言网关</div>
                 </div>
                 <Pill tone="accent" className="ml-auto">
                   桌面重构
                 </Pill>
               </div>
-              <SettingRow
-                title="支持目录"
-                detail={<span className="selectable break-all font-mono text-[9.5px]">{supportDir}</span>}
-                control={
-                  <div className="flex gap-1">
-                    <CopyButton text={supportDir} label="复制支持目录" />
-                    <IconButton icon="folder" label="在 Finder 中显示" onClick={() => void api.revealPath(supportDir)} />
-                  </div>
-                }
-              />
-              <SettingRow
-                title="日志目录"
-                detail={<span className="font-mono text-[9.5px]">~/Library/Logs/flashCat</span>}
-                control={
-                  <IconButton
-                    icon="folder"
-                    label="显示日志目录"
-                    onClick={() =>
-                      void api.revealPath(`${supportDir.replace("/Application Support/flashCat", "/Logs/flashCat")}`).catch(() => undefined)
-                    }
-                  />
-                }
-              />
-              <SettingRow
-                title="运行环境"
-                detail={`${hardware.platform} · ${hardware.chip}`}
-                control={<span className="font-mono text-[10px] text-ink3">{hardware.cpuCores} 核</span>}
-              />
-              <SettingRow
-                title="技术栈"
-                detail="Tauri 2 · Rust · React · Tailwind CSS · Vite"
-                control={<Pill tone="neutral">重构分支</Pill>}
-              />
-            </Card>
+              <div className="divide-y divide-line">
+                <SettingRow
+                  title="支持目录"
+                  detail={<span className="selectable break-all font-mono text-[9.5px]">{supportDir}</span>}
+                  control={
+                    <div className="flex gap-1">
+                      <CopyButton text={supportDir} label="复制支持目录" />
+                      <IconButton icon="folder" label="在 Finder 中显示" onClick={() => void api.revealPath(supportDir)} />
+                    </div>
+                  }
+                />
+                <SettingRow
+                  title="日志目录"
+                  detail={<span className="font-mono text-[9.5px]">~/Library/Logs/flashCat</span>}
+                  control={
+                    <IconButton
+                      icon="folder"
+                      label="显示日志目录"
+                      onClick={() =>
+                        void api.revealPath(`${supportDir.replace("/Application Support/flashCat", "/Logs/flashCat")}`).catch(() => undefined)
+                      }
+                    />
+                  }
+                />
+                <SettingRow
+                  title="运行环境"
+                  detail={`${hardware.platform} · ${hardware.chip}`}
+                  control={<span className="font-mono text-[10px] text-ink3">{hardware.cpuCores} 核</span>}
+                />
+                <SettingRow
+                  title="技术栈"
+                  detail="Tauri 2 · Rust · React · Tailwind CSS · Vite"
+                  control={<Pill tone="neutral">重构分支</Pill>}
+                />
+              </div>
+            </div>
           ) : null}
         </div>
       </div>

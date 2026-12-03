@@ -149,9 +149,8 @@ export function FamilyMark({
         height: size,
         borderRadius: Math.round(size * 0.3),
         color,
-        border: `1px solid color-mix(in oklab, ${color} 18%, transparent)`,
-        background: `linear-gradient(155deg, color-mix(in oklab, ${color} 16%, var(--raised)) 0%, color-mix(in oklab, ${color} 9%, var(--surface)) 100%)`,
-        boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 3px rgba(15, 23, 42, 0.08)",
+        border: `1px solid color-mix(in oklab, ${color} 16%, transparent)`,
+        background: `color-mix(in oklab, ${color} 11%, var(--well))`,
       }}
     >
       {brand ? (

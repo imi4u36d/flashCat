@@ -3,7 +3,6 @@
 
 import {
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -138,54 +137,6 @@ export function Sidebar() {
 
   const searchRef = useRef<HTMLInputElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
-  const primaryRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const [primaryIndicator, setPrimaryIndicator] = useState<{
-    left: number;
-    width: number;
-    visible: boolean;
-    ready: boolean;
-  }>({ left: 0, width: 0, visible: false, ready: false });
-  const dockRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const [dockIndicator, setDockIndicator] = useState<{
-    left: number;
-    width: number;
-    visible: boolean;
-    ready: boolean;
-  }>({ left: 0, width: 0, visible: false, ready: false });
-
-  useLayoutEffect(() => {
-    const isPrimaryPage = primaryNavItems.some((item) => item.id === page);
-    const activeEl = isPrimaryPage ? primaryRefs.current[page] : null;
-    if (!activeEl) {
-      setPrimaryIndicator((prev) =>
-        prev.visible || prev.ready ? { ...prev, visible: false, ready: false } : prev,
-      );
-      return;
-    }
-    setPrimaryIndicator((prev) => ({
-      left: activeEl.offsetLeft,
-      width: activeEl.offsetWidth,
-      visible: true,
-      ready: prev.ready || prev.visible,
-    }));
-  }, [page]);
-
-  useLayoutEffect(() => {
-    const isDockPage = dockNavItems.some((item) => item.id === page);
-    const activeEl = isDockPage ? dockRefs.current[page] : null;
-    if (!activeEl) {
-      setDockIndicator((prev) =>
-        prev.visible || prev.ready ? { ...prev, visible: false, ready: false } : prev,
-      );
-      return;
-    }
-    setDockIndicator((prev) => ({
-      left: activeEl.offsetLeft,
-      width: activeEl.offsetWidth,
-      visible: true,
-      ready: prev.ready || prev.visible,
-    }));
-  }, [page]);
 
   const threads = useMemo(
     () => (chat?.threads ?? []).filter(threadHasContent),
@@ -454,7 +405,7 @@ export function Sidebar() {
     <aside
       className={cx(
         "relative h-full shrink-0 overflow-hidden bg-sidebar transition-[width] duration-[260ms] ease-[var(--ease-spring)]",
-        collapsed ? "w-0" : "w-[240px]",
+        collapsed ? "w-0" : "w-[240px] border-r border-line",
       )}
     >
       <div
@@ -475,13 +426,13 @@ export function Sidebar() {
               type="button"
               onClick={() => void startNewChat()}
               title="新对话  ⌘N"
-              className="group flex h-[34px] flex-1 items-center gap-2 rounded-[10px] border border-line-strong/75 bg-raised px-2 text-[12.5px] font-semibold text-ink shadow-[var(--shadow-control)] transition-[background-color,border-color,color,box-shadow,transform] duration-150 hover:border-accent-line hover:text-accent hover:shadow-[var(--shadow-card)] tactile"
+              className="group flex h-[32px] flex-1 items-center gap-2 rounded-[8px] border border-line bg-canvas px-2 text-[12.5px] font-medium text-ink transition-colors duration-150 hover:border-line-strong hover:bg-black/[0.03] dark:bg-white/[0.04] dark:hover:bg-white/[0.07] tactile"
             >
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] bg-accent-fill text-on-accent shadow-[0_1px_4px_var(--accent-glow)]">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-accent-fill text-on-accent">
                 <Icon name="compose" size={11.5} />
               </span>
               <span className="truncate">新对话</span>
-              <kbd className="ml-auto font-mono text-[10px] font-normal text-ink3 transition-colors group-hover:text-accent">
+              <kbd className="ml-auto font-mono text-[10px] font-normal text-ink3 transition-colors group-hover:text-ink2">
                 ⌘N
               </kbd>
             </button>
@@ -490,43 +441,27 @@ export function Sidebar() {
               onClick={() => setCommandPaletteOpen(true)}
               title="命令面板  ⌘K"
               aria-label="命令面板"
-              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] border border-line-strong/75 bg-[var(--btn-secondary-grad)] text-ink2 shadow-[var(--shadow-control)] transition-[border-color,color,box-shadow,transform] duration-150 hover:border-line-strong hover:text-ink tactile"
+              className="flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-[8px] border border-line bg-canvas text-ink2 transition-colors duration-150 hover:border-line-strong hover:text-ink dark:bg-white/[0.04] dark:hover:bg-white/[0.07] tactile"
             >
               <Icon name="search" size={14} />
             </button>
           </div>
 
-          <nav className="flex shrink-0 flex-col gap-1.5 px-2.5">
-            <div className="tactile-trough relative grid grid-cols-2 gap-0.5 rounded-[11px] p-[3px]">
-              <span
-                aria-hidden="true"
-                className={cx(
-                  "tactile-keycap pointer-events-none absolute bottom-[3px] top-[3px] left-0 rounded-[8px]",
-                  primaryIndicator.ready &&
-                    "transition-[transform,width,opacity] duration-[260ms] ease-[var(--ease-spring)]",
-                  primaryIndicator.visible ? "opacity-100" : "opacity-0",
-                )}
-                style={{
-                  width: primaryIndicator.width,
-                  transform: `translateX(${primaryIndicator.left}px)`,
-                }}
-              />
+          <nav className="flex shrink-0 flex-col gap-1 px-2.5">
+            <div className="grid grid-cols-2 gap-1">
               {primaryNavItems.map((item) => {
                 const active = page === item.id;
                 return (
                   <button
                     key={item.id}
-                    ref={(el) => {
-                      primaryRefs.current[item.id] = el;
-                    }}
                     type="button"
                     title={`${item.label}  ${item.shortcut}`}
                     onClick={() => setPage(item.id)}
                     className={cx(
-                      "relative z-10 flex h-[30px] items-center justify-center gap-1.5 rounded-[8px] px-2 text-[12.5px] transition-colors duration-150 tactile",
+                      "flex h-[30px] items-center justify-center gap-1.5 rounded-[8px] px-2 text-[12.5px] transition-colors duration-150 tactile",
                       active
-                        ? "font-semibold text-ink"
-                        : "font-normal text-ink2 hover:text-ink",
+                        ? "bg-black/[0.065] font-medium text-ink dark:bg-white/[0.09]"
+                        : "font-normal text-ink2 hover:bg-black/[0.04] hover:text-ink dark:hover:bg-white/[0.05]",
                     )}
                   >
                     <Icon
@@ -540,20 +475,7 @@ export function Sidebar() {
               })}
             </div>
 
-            <div className="sidebar-dock-tray relative grid grid-cols-4 gap-0.5 rounded-[11px] p-[3px]">
-              <span
-                aria-hidden="true"
-                className={cx(
-                  "tactile-keycap pointer-events-none absolute bottom-[3px] top-[3px] left-0 rounded-[8px]",
-                  dockIndicator.ready &&
-                    "transition-[transform,width,opacity] duration-[260ms] ease-[var(--ease-spring)]",
-                  dockIndicator.visible ? "opacity-100" : "opacity-0",
-                )}
-                style={{
-                  width: dockIndicator.width,
-                  transform: `translateX(${dockIndicator.left}px)`,
-                }}
-              />
+            <div className="grid grid-cols-4 gap-0.5">
               {dockNavItems.map((item) => {
                 const active = page === item.id;
                 const engineDotClass =
@@ -568,17 +490,14 @@ export function Sidebar() {
                 return (
                   <button
                     key={item.id}
-                    ref={(el) => {
-                      dockRefs.current[item.id] = el;
-                    }}
                     type="button"
                     title={`${item.label}  ${item.shortcut}`}
                     onClick={() => setPage(item.id)}
                     className={cx(
-                      "relative z-10 flex h-[40px] flex-col items-center justify-center gap-[3px] rounded-[8px] transition-colors duration-150 tactile",
+                      "flex h-[40px] flex-col items-center justify-center gap-[3px] rounded-[8px] transition-colors duration-150 tactile",
                       active
-                        ? "font-semibold text-ink"
-                        : "font-normal text-ink2 hover:text-ink",
+                        ? "bg-black/[0.065] font-medium text-ink dark:bg-white/[0.09]"
+                        : "font-normal text-ink2 hover:bg-black/[0.04] hover:text-ink dark:hover:bg-white/[0.05]",
                     )}
                   >
                     <span className="relative inline-flex items-center justify-center">
@@ -608,7 +527,7 @@ export function Sidebar() {
             </div>
           </nav>
 
-          <div className="mx-3 mt-2.5 mb-1 h-px shrink-0 bg-gradient-to-r from-transparent via-line-strong/65 to-transparent" />
+          <div className="mx-3 mt-2.5 mb-1 h-px shrink-0 bg-line" />
 
           <div className="flex min-h-0 flex-1 flex-col">
             {pluginSnapshot ? (
@@ -1038,17 +957,17 @@ export function Sidebar() {
               </span>
             </button>
 
-            <div className="tactile-trough flex shrink-0 items-center gap-0.5 rounded-[10px] p-[2.5px]">
+            <div className="flex shrink-0 items-center gap-0.5">
               <button
                 type="button"
                 title="插件与技能"
                 aria-label="插件与技能"
                 onClick={() => setPage("plugins")}
                 className={cx(
-                  "flex h-[27px] w-[28px] items-center justify-center rounded-[7px] transition-colors duration-150 tactile",
+                  "flex h-[28px] w-[28px] items-center justify-center rounded-[7px] transition-colors duration-150 tactile",
                   page === "plugins"
-                    ? "tactile-keycap text-accent"
-                    : "text-ink2 hover:text-ink",
+                    ? "bg-black/[0.065] text-accent dark:bg-white/[0.09]"
+                    : "text-ink2 hover:bg-black/[0.05] hover:text-ink dark:hover:bg-white/[0.06]",
                 )}
               >
                 <Icon name="plugins" size={14} />
@@ -1059,10 +978,10 @@ export function Sidebar() {
                 aria-label="设置"
                 onClick={() => setPage("settings")}
                 className={cx(
-                  "group flex h-[27px] w-[28px] items-center justify-center rounded-[7px] transition-colors duration-150 tactile",
+                  "group flex h-[28px] w-[28px] items-center justify-center rounded-[7px] transition-colors duration-150 tactile",
                   page === "settings"
-                    ? "tactile-keycap text-accent"
-                    : "text-ink2 hover:text-ink",
+                    ? "bg-black/[0.065] text-accent dark:bg-white/[0.09]"
+                    : "text-ink2 hover:bg-black/[0.05] hover:text-ink dark:hover:bg-white/[0.06]",
                 )}
               >
                 <Icon
@@ -1247,12 +1166,12 @@ function SidebarThreadRow({
           "flex h-[31px] w-full items-center gap-1.5 rounded-[8px] pr-2 text-left text-[12.5px] transition-colors duration-150 tactile",
           indented ? "pl-[28px]" : "pl-2.5",
           active
-            ? "tactile-keycap font-semibold text-ink"
-            : "border border-transparent font-normal text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink",
+            ? "bg-black/[0.06] font-medium text-ink dark:bg-white/[0.08]"
+            : "font-normal text-ink2 hover:bg-black/[0.04] hover:text-ink dark:hover:bg-white/[0.05]",
         )}
       >
         {active ? (
-          <span className="animate-pop-in absolute left-1 top-1/2 h-3.5 w-[3.5px] -translate-y-1/2 rounded-full bg-accent shadow-[0_0_8px_var(--accent-glow)]" />
+          <span className="animate-pop-in absolute left-1 top-1/2 h-3.5 w-[3px] -translate-y-1/2 rounded-full bg-accent" />
         ) : null}
         {(showsPin || !indented) && thread.pinnedAt ? (
           <Icon name="pin" size={10} className="shrink-0 text-ink3" />
@@ -1260,7 +1179,7 @@ function SidebarThreadRow({
         <span className="truncate">{thread.title || "新对话"}</span>
         {streaming ? (
           <span
-            className="breathing-dot h-[6px] w-[6px] shrink-0 rounded-full bg-accent shadow-[0_0_6px_var(--accent-glow)]"
+            className="breathing-dot h-[6px] w-[6px] shrink-0 rounded-full bg-accent"
             title="生成中"
           />
         ) : null}

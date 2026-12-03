@@ -15,7 +15,6 @@ import { CommandPalette } from "./components/CommandPalette";
 import { Sidebar } from "./components/Sidebar";
 import { ToolApprovalModal } from "./components/ToolApproval";
 import { api, errorMessage } from "./lib/api";
-import { cx } from "./lib/format";
 import type { PageId } from "./lib/types";
 import { useApp } from "./store";
 import { ChatPage } from "./pages/Chat";
@@ -35,9 +34,6 @@ export default function App() {
   // 否则下载进度、引擎状态、聊天落盘都会把整棵 UI 重新渲染一遍。
   const reduceMotion = useApp((state) => state.snapshot?.settings.reduceMotion ?? false);
   const page = useApp((state) => state.page);
-  const sidebarCollapsed = useApp((state) => state.sidebarCollapsed);
-  const fullscreenMode = useApp((state) => state.fullscreenMode);
-  const island = !sidebarCollapsed && fullscreenMode !== "immersive";
 
   useEffect(() => {
     void init();
@@ -123,37 +119,23 @@ export default function App() {
   }
 
   return (
-    <div className="relative flex h-screen min-h-0 bg-sidebar text-ink">
+    <div className="relative flex h-screen min-h-0 bg-canvas text-ink">
       <ThemeSync />
       <Sidebar />
-      <div
-        className={cx(
-          "flex min-w-0 flex-1 flex-col transition-[padding] duration-[260ms] ease-[var(--ease-spring)]",
-          island ? "py-2 pr-2 pl-0" : "p-0",
-        )}
-      >
-        <div
-          className={cx(
-            "flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas transition-[border-radius,box-shadow,border-color] duration-[260ms] ease-[var(--ease-spring)]",
-            island
-              ? "rounded-[16px] border border-line shadow-[var(--shadow-stage)]"
-              : "rounded-none border-0 shadow-none",
-          )}
-        >
-          <Topbar />
-          <main className="min-h-0 flex-1 overflow-hidden">
-            <div key={page} className="h-full min-h-0 animate-page-enter">
-              {page === "overview" ? <OverviewPage /> : null}
-              {page === "chat" ? <ChatPage /> : null}
-              {page === "gallery" ? <GalleryPage /> : null}
-              {page === "models" ? <ModelsPage /> : null}
-              {page === "engines" ? <EnginesPage /> : null}
-              {page === "plugins" ? <PluginsPage /> : null}
-              {page === "logs" ? <LogsPage /> : null}
-              {page === "settings" ? <SettingsPage /> : null}
-            </div>
-          </main>
-        </div>
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+        <Topbar />
+        <main className="min-h-0 flex-1 overflow-hidden">
+          <div key={page} className="h-full min-h-0 animate-page-enter">
+            {page === "overview" ? <OverviewPage /> : null}
+            {page === "chat" ? <ChatPage /> : null}
+            {page === "gallery" ? <GalleryPage /> : null}
+            {page === "models" ? <ModelsPage /> : null}
+            {page === "engines" ? <EnginesPage /> : null}
+            {page === "plugins" ? <PluginsPage /> : null}
+            {page === "logs" ? <LogsPage /> : null}
+            {page === "settings" ? <SettingsPage /> : null}
+          </div>
+        </main>
       </div>
       <FullscreenSync />
       <SidebarToggle />

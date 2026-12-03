@@ -8,7 +8,6 @@ import { FamilyMark } from "../components/FamilyMark";
 import { HubSheet } from "../components/HubSheet";
 import {
   Button,
-  Card,
   Drawer,
   Empty,
   EngineMark,
@@ -30,7 +29,6 @@ import {
 } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { bytes, displayModel, relativeTime, shortModel } from "../lib/format";
-import { resolveFamily } from "../lib/modelFamily";
 import type {
   DownloadSource,
   DownloadTask,
@@ -192,9 +190,9 @@ export function ModelsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1180px] px-6 pb-10 pt-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="tactile-trough inline-flex flex-wrap items-center gap-1 rounded-[13px] p-1">
+      <div className="mx-auto w-full max-w-[1180px] px-6 pb-10 pt-5">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line pb-3">
+          <div className="flex flex-wrap items-center gap-1">
             {engines.map((engine) => {
               const count = engine.installed ? engine.models.length : 0;
               const active = tab === engine.id;
@@ -205,10 +203,10 @@ export function ModelsPage() {
                   onClick={() => setTab(engine.id)}
                   disabled={!engine.installed}
                   className={cx(
-                    "inline-flex h-[30px] items-center gap-2 rounded-[9px] px-3 text-[12px] font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 tactile",
+                    "inline-flex h-[30px] items-center gap-2 rounded-[8px] px-3 text-[12px] font-medium transition-colors duration-150 tactile",
                     active
-                      ? "tactile-keycap font-semibold text-ink"
-                      : "border border-transparent text-ink2 hover:text-ink",
+                      ? "bg-well font-semibold text-ink"
+                      : "text-ink2 hover:bg-well/50 hover:text-ink",
                     !engine.installed && "opacity-45",
                   )}
                 >
@@ -217,10 +215,8 @@ export function ModelsPage() {
                   {engine.installed ? (
                     <span
                       className={cx(
-                        "num rounded-full px-1.5 py-px font-mono text-[10.5px]",
-                        active
-                          ? "bg-accent-soft font-semibold text-accent"
-                          : "tactile-pill-well text-ink3",
+                        "num font-mono text-[11px]",
+                        active ? "font-semibold text-accent" : "text-ink3",
                       )}
                     >
                       {count}
@@ -249,24 +245,23 @@ export function ModelsPage() {
         </div>
 
         {installed.length === 0 ? (
-          <Card className="mt-5">
-            <Empty
-              icon="engines"
-              title="还没有安装引擎运行时"
-              detail="模型归属由引擎决定。先安装一个 pack，本机权重与推荐才会出现在这里。"
-              action={
-                <Button variant="primary" size="sm" onClick={() => setPage("engines")}>
-                  去引擎页
-                </Button>
-              }
-            />
-          </Card>
+          <Empty
+            className="mt-6"
+            icon="engines"
+            title="还没有安装引擎运行时"
+            detail="模型归属由引擎决定。先安装一个 pack，本机权重与推荐才会出现在这里。"
+            action={
+              <Button variant="primary" size="sm" onClick={() => setPage("engines")}>
+                去引擎页
+              </Button>
+            }
+          />
         ) : (
           <>
             <SectionTitle title="已安装" count={scopeModels.length} className="mt-6" />
-            <div key={`installed:${tab}`} className="space-y-1.5">
+            <div key={`installed:${tab}`} className="divide-y divide-line border-t border-b border-line">
               {scopeModels.length === 0 ? (
-                <div className="rounded-[12px] border border-dashed border-line px-4 py-8 text-center text-[11px] text-ink3 animate-fade-in">
+                <div className="py-8 text-center text-[11.5px] text-ink3 animate-fade-in">
                   这个引擎还没有权重。从下面的推荐里挑一个，或从模型广场自定义下载。
                 </div>
               ) : (
@@ -325,13 +320,13 @@ export function ModelsPage() {
                   }
                 />
                 {recs.length === 0 ? (
-                  <div className="rounded-[12px] border border-line px-4 py-5 text-[11px] leading-5 text-ink3">
+                  <div className="border-t border-line py-5 text-[11.5px] leading-5 text-ink3">
                     {loadingRecs
                       ? "正在读取 pack 里的推荐目录…"
                       : "按这台 Mac 的内存没有可推荐档位；可以从模型广场自定义下载一个更小的权重。"}
                   </div>
                 ) : (
-                  <div key={`recs:${tab}`} className="space-y-1.5">
+                  <div key={`recs:${tab}`} className="divide-y divide-line border-t border-b border-line">
                     {recs.map((row, index) => {
                       const task = downloads.find(
                         (item) =>
@@ -485,7 +480,7 @@ function SectionTitle({
   return (
     <div className={cx("mb-2.5 flex items-center gap-2", className)}>
       <span className="text-[13px] font-semibold text-ink">{title}</span>
-      <span className="tactile-pill-well num rounded-full px-2 py-0.5 font-mono text-[10.5px] text-ink2">
+      <span className="num font-mono text-[11.5px] text-ink3">
         {count}
       </span>
       {trailing ? <span className="ml-auto">{trailing}</span> : null}
@@ -524,31 +519,17 @@ function ModelRowView({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const ref = useClickOutside<HTMLDivElement>(() => setMenuOpen(false));
-  const family = resolveFamily(model.id, model.family);
-  const tint = `var(${family.colorVar})`;
   return (
     <div
       className={cx(
-        "interactive-card stagger-item group relative flex min-h-[66px] items-center gap-3.5 rounded-[16px] border px-4 py-2.5 surface-card",
-        current || resident
-          ? "border-accent-line/75"
-          : "border-line",
+        "stagger-item group relative -mx-2 flex min-h-[62px] items-center gap-3.5 rounded-[10px] px-3 py-2.5 transition-colors hover:bg-well/55",
         hidden && "opacity-55",
         menuOpen && "z-20",
       )}
-      style={
-        {
-          "--stagger": Math.min(index, 10),
-          backgroundImage: `radial-gradient(280px circle at 0% 50%, ${
-            current || resident
-              ? "var(--accent-soft)"
-              : `color-mix(in oklab, ${tint} 5.5%, transparent)`
-          }, transparent 72%), var(--surface-grad)`,
-        } as CSSProperties
-      }
+      style={{ "--stagger": Math.min(index, 10) } as CSSProperties}
     >
       {resident || current ? (
-        <span className="animate-pop-in absolute left-1 top-1/2 h-6 w-[3px] -translate-y-1/2 rounded-full bg-accent" />
+        <span className="animate-pop-in absolute left-0.5 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-accent" />
       ) : null}
       <FamilyMark id={model.id} hint={model.family} size={34} />
       <div className="min-w-0 flex-1">
@@ -647,17 +628,10 @@ function RecommendationRow({
   const active =
     task && (task.state === "downloading" || task.state === "pending" || task.state === "paused");
   const fraction = task && task.total > 0 ? task.received / task.total : 0;
-  const family = resolveFamily(row.repo || row.id, row.name);
-  const tint = `var(${family.colorVar})`;
   return (
     <div
-      className="interactive-card stagger-item group flex min-h-[66px] items-center gap-3.5 rounded-[16px] border border-line px-4 py-2.5 surface-card"
-      style={
-        {
-          "--stagger": Math.min(index, 10),
-          backgroundImage: `radial-gradient(260px circle at 0% 50%, color-mix(in oklab, ${tint} 5.5%, transparent), transparent 72%), var(--surface-grad)`,
-        } as CSSProperties
-      }
+      className="stagger-item group -mx-2 flex min-h-[62px] items-center gap-3.5 rounded-[10px] px-3 py-2.5 transition-colors hover:bg-well/55"
+      style={{ "--stagger": Math.min(index, 10) } as CSSProperties}
     >
       <FamilyMark id={row.repo || row.id} hint={row.name} size={34} />
       <div className="min-w-0 flex-1">

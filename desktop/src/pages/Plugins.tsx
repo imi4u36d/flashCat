@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import { Icon, type IconName } from "../components/Icon";
 import {
   Button,
-  Card,
   Checkbox,
   Drawer,
   Empty,
@@ -151,8 +150,8 @@ export function PluginsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1180px] px-6 pb-8 pt-4">
-        <div className="mb-4">
+      <div className="mx-auto w-full max-w-[1120px] px-6 pb-10 pt-5">
+        <div className="mb-5">
           <Segmented
             value={tab}
             size="sm"
@@ -168,16 +167,10 @@ export function PluginsPage() {
           <SkillsPanel />
         ) : (
           <>
-        <Card
-          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] p-5"
-          style={{
-            backgroundImage:
-              "radial-gradient(360px circle at 0% 0%, var(--accent-soft), transparent 70%), var(--surface-grad)",
-          }}
-        >
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
           <div>
             <h2 className="text-[16px] font-semibold tracking-[-0.015em] text-ink">插件</h2>
-            <p className="mt-0.5 text-[12px] text-ink2">
+            <p className="mt-0.5 text-[12px] text-ink3">
               {plugins.length} 个声明式包 · {enabled} 个启用 · 扫描不执行任何插件代码
             </p>
           </div>
@@ -197,23 +190,21 @@ export function PluginsPage() {
               重新扫描
             </Button>
           </div>
-        </Card>
+        </div>
 
         {plugins.length === 0 ? (
-          <Card>
-            <Empty
-              icon="plugins"
-              title="没有发现插件"
-              detail="把包含 plugin.json 的目录放进支持目录的 plugins 下，或在设置里启用随应用分发的那一份。"
-              action={
-                <Button variant="secondary" icon="refresh" onClick={() => void rescan()}>
-                  重新扫描
-                </Button>
-              }
-            />
-          </Card>
+          <Empty
+            icon="plugins"
+            title="没有发现插件"
+            detail="把包含 plugin.json 的目录放进支持目录的 plugins 下，或在设置里启用随应用分发的那一份。"
+            action={
+              <Button variant="secondary" icon="refresh" onClick={() => void rescan()}>
+                重新扫描
+              </Button>
+            }
+          />
         ) : (
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="divide-y divide-line border-b border-line">
             {plugins.map((plugin) => (
               <PluginCard
                 key={plugin.id}
@@ -237,27 +228,27 @@ export function PluginsPage() {
         )}
 
         {removed.length ? (
-          <div className="mt-5">
+          <div className="mt-6">
             <SectionHeader
               title="可恢复"
               detail="用户安装的插件被移除后目录仍在 plugin-data/removed-plugins 下"
             />
-            <div className="space-y-1.5">
+            <div className="divide-y divide-line border-t border-b border-line">
               {removed.map((id) => (
-                <Card key={id} className="flex items-center gap-3 px-3.5 py-2">
+                <div key={id} className="flex items-center gap-3 py-2.5">
                   <Icon name="plugins" size={13} className="text-ink3" />
                   <span className="flex-1 truncate font-mono text-[11px] text-ink2">{id}</span>
                   <Button size="sm" variant="secondary" icon="restore" onClick={() => void restore(id)}>
                     恢复
                   </Button>
-                </Card>
+                </div>
               ))}
             </div>
           </div>
         ) : null}
 
-        <div className="tactile-trough mt-5 rounded-[14px] px-4 py-3.5 text-[11.5px] leading-5 text-ink2">
-          <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink">
+        <div className="mt-8 border-t border-line pt-5 text-[11.5px] leading-5 text-ink3">
+          <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink2">
             <Icon name="shield" size={13} className="text-accent" />
             安全边界
           </div>
@@ -344,65 +335,46 @@ function PluginCard({
   workspaceCount?: number;
 }) {
   return (
-    <Card
-      interactive
-      className={cx("flex flex-col rounded-[16px] p-4.5", !plugin.enabled && "opacity-70")}
-      style={
-        plugin.enabled
-          ? {
-              backgroundImage:
-                "radial-gradient(220px circle at 0% 0%, color-mix(in oklab, var(--accent-fill) 8%, transparent), transparent 72%), var(--surface-grad)",
-            }
-          : undefined
-      }
+    <div
+      className={cx(
+        "-mx-2 flex flex-col gap-3 rounded-[10px] px-3 py-4 transition-colors hover:bg-well/45 sm:flex-row sm:items-start sm:gap-4",
+        !plugin.enabled && "opacity-70",
+      )}
     >
-      <div className="flex items-start gap-3">
-        <span
-          className={cx(
-            "icon-tile flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]",
-            plugin.enabled ? "text-accent" : "text-ink3",
-          )}
-        >
-          <Icon name={iconMap[plugin.icon] ?? "plugins"} size={18} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="text-[14px] font-semibold text-ink">{plugin.name}</h3>
-            <span className="font-mono text-[10.5px] text-ink3">{plugin.version}</span>
-            {plugin.bundled ? <Pill tone="neutral">随应用分发</Pill> : <Pill tone="info">用户安装</Pill>}
-          </div>
-          <p className="mt-1 text-[12px] leading-[1.45] text-ink3">{plugin.summary}</p>
+      <span
+        className={cx(
+          "flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-well",
+          plugin.enabled ? "text-accent" : "text-ink3",
+        )}
+      >
+        <Icon name={iconMap[plugin.icon] ?? "plugins"} size={18} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <h3 className="text-[14px] font-semibold text-ink">{plugin.name}</h3>
+          <span className="font-mono text-[10.5px] text-ink3">{plugin.version}</span>
+          {plugin.bundled ? <Pill tone="neutral">随应用分发</Pill> : <Pill tone="info">用户安装</Pill>}
+          <span className="font-mono text-[10.5px] text-ink3">· {plugin.id}</span>
         </div>
-        <Switch
-          checked={plugin.enabled}
-          onChange={onToggle}
-          disabled={busy}
-          label={`${plugin.name} 启用`}
-        />
+        <p className="mt-1 text-[12px] leading-[1.5] text-ink2">{plugin.summary}</p>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          {plugin.capabilities.map((capability) => (
+            <Tag key={capability}>{capabilityLabel(capability)}</Tag>
+          ))}
+          {(toolCount ?? plugin.tools.length) ? (
+            <Tag>{toolCount ?? plugin.tools.length} 个工具</Tag>
+          ) : null}
+          {workspaceCount !== undefined ? <Tag>{workspaceCount} 个工作目录</Tag> : null}
+          {plugin.permissions.slice(0, 4).map((permission) => (
+            <PermissionBadge key={permission.id} permission={permission} />
+          ))}
+        </div>
       </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        {plugin.capabilities.map((capability) => (
-          <Tag key={capability}>{capabilityLabel(capability)}</Tag>
-        ))}
-        {(toolCount ?? plugin.tools.length) ? (
-          <Tag>{toolCount ?? plugin.tools.length} 个工具</Tag>
-        ) : null}
-        {workspaceCount !== undefined ? <Tag>{workspaceCount} 个工作目录</Tag> : null}
-      </div>
-
-      <div className="mt-2.5 flex flex-wrap gap-1.5">
-        {plugin.permissions.slice(0, 4).map((permission) => (
-          <PermissionBadge key={permission.id} permission={permission} />
-        ))}
-      </div>
-
-      <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5">
-        <span className="truncate font-mono text-[10.5px] text-ink3">{plugin.id}</span>
+      <div className="flex shrink-0 items-center gap-3 self-end sm:self-center">
         <button
           type="button"
           onClick={onOpen}
-          className="group inline-flex items-center gap-1 text-[11.5px] font-medium text-accent hover:underline tactile"
+          className="group inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:underline tactile"
         >
           详情
           <Icon
@@ -411,8 +383,14 @@ function PluginCard({
             className="transition-transform duration-150 group-hover:translate-x-0.5"
           />
         </button>
+        <Switch
+          checked={plugin.enabled}
+          onChange={onToggle}
+          disabled={busy}
+          label={`${plugin.name} 启用`}
+        />
       </div>
-    </Card>
+    </div>
   );
 }
 

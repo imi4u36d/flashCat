@@ -22,7 +22,7 @@ import {
 } from "../lib/thinking";
 import type { Settings } from "../lib/types";
 import { Icon } from "./Icon";
-import { Popover, useClickOutside } from "./ui";
+import { MenuDivider, Popover, useClickOutside } from "./ui";
 
 const EDGE_PAD = 8;
 
@@ -171,16 +171,18 @@ export function ThinkingSlider({
         aria-haspopup="dialog"
         title={`思考等级：${committedMeta.label}（${committedMeta.detail}）`}
         className={cx(
-          "inline-flex h-[28px] items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors duration-150 tactile",
-          open ? "bg-well" : "hover:bg-well",
-          visual.isActive ? "text-ink2" : "text-ink3",
+          "inline-flex h-[26px] items-center gap-1 rounded-full px-2 text-[12px] font-medium transition-[background-color,color,box-shadow] duration-150 tactile",
+          open
+            ? "bg-raised shadow-[var(--shadow-control)] dark:bg-white/[0.11] dark:shadow-none"
+            : "composer-tray-btn",
+          visual.isActive ? "text-ink2" : "text-ink3 hover:text-ink2",
         )}
       >
         <Icon
           name="spark"
-          size={11}
+          size={11.5}
           style={visual.isActive ? { color: visual.inkColor } : undefined}
-          className={visual.isActive ? "" : "opacity-45"}
+          className={visual.isActive ? "" : "opacity-55"}
         />
         <span style={visual.isActive ? { color: visual.inkColor } : undefined}>
           {triggerLabel}
@@ -190,11 +192,11 @@ export function ThinkingSlider({
       <Popover
         open={open}
         direction="up"
-        className="absolute bottom-[36px] right-0 z-40 w-[264px] p-3"
+        className="absolute bottom-[calc(100%+12px)] right-0 z-40 w-[276px] rounded-[14px] p-3.5"
       >
         {/* 顶部标题与实时档位提示 */}
         <div className="mb-2.5 flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-medium text-ink2">
+          <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink2">
             <span
               className={cx(
                 "h-2 w-2 shrink-0 rounded-full",
@@ -209,12 +211,12 @@ export function ThinkingSlider({
           </span>
           <span className="flex items-baseline gap-1.5 truncate">
             <span
-              className="text-[11.5px] font-semibold"
+              className="text-[12px] font-semibold"
               style={{ color: visual.inkColor }}
             >
               {displayMeta.label}
             </span>
-            <span className="text-[10px] text-ink3">{displayMeta.detail}</span>
+            <span className="text-[11px] text-ink3">{displayMeta.detail}</span>
           </span>
         </div>
 
@@ -235,7 +237,7 @@ export function ThinkingSlider({
           onLostPointerCapture={clearDrag}
           onKeyDown={onKeyDown}
           className={cx(
-            "relative flex h-[32px] w-full cursor-ew-resize select-none items-center overflow-hidden rounded-[10px] border bg-well/85 outline-none touch-none",
+            "relative flex h-[34px] w-full cursor-ew-resize select-none items-center overflow-hidden rounded-[10px] border bg-well/85 outline-none touch-none",
             dragging
               ? "transition-none"
               : "transition-[border-color,box-shadow] duration-200 ease-[var(--ease-spring)]",
@@ -308,7 +310,7 @@ export function ThinkingSlider({
                 type="button"
                 onClick={() => commitIndex(item.index)}
                 className={cx(
-                  "rounded-[5px] py-0.5 text-[10.5px] transition-colors",
+                  "rounded-[5px] py-0.5 text-[11px] transition-colors",
                   idx === 0
                     ? "text-left"
                     : idx === THINKING_LEVELS.length - 1
@@ -325,20 +327,21 @@ export function ThinkingSlider({
         </div>
 
         {/* 生成参数入口 */}
-        <div className="mt-2.5 border-t border-line pt-2">
+        <div className="mt-2">
+          <MenuDivider />
           <button
             type="button"
             onClick={() => {
               setOpen(false);
               onOpenParams();
             }}
-            className="flex h-[26px] w-full items-center justify-between rounded-[7px] px-2 text-[11px] text-ink2 transition-colors hover:bg-well hover:text-ink"
+            className="mt-1 flex h-[28px] w-full items-center justify-between rounded-[7px] px-2 text-[11.5px] text-ink2 transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink"
           >
             <span className="flex items-center gap-1.5">
-              <Icon name="sliders" size={11} />
+              <Icon name="sliders" size={12} className="text-ink3" />
               生成参数…
             </span>
-            <Icon name="chevronRight" size={10} className="text-ink3" />
+            <Icon name="chevronRight" size={11} className="text-ink3" />
           </button>
         </div>
       </Popover>

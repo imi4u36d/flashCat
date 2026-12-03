@@ -10,10 +10,13 @@ import {
   Button,
   Card,
   Drawer,
+  Empty,
   EngineMark,
   Field,
   IconButton,
   Input,
+  MenuDivider,
+  MenuItem,
   Modal,
   Pill,
   Popover,
@@ -27,6 +30,7 @@ import {
 } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { bytes, displayModel, relativeTime, shortModel } from "../lib/format";
+import { resolveFamily } from "../lib/modelFamily";
 import type {
   DownloadSource,
   DownloadTask,
@@ -189,60 +193,73 @@ export function ModelsPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-[1180px] px-6 pb-10 pt-4">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {engines.map((engine) => {
-            const count = engine.installed ? engine.models.length : 0;
-            const active = tab === engine.id;
-            return (
-              <button
-                key={engine.id}
-                type="button"
-                onClick={() => setTab(engine.id)}
-                disabled={!engine.installed}
-                className={cx(
-                  "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 tactile",
-                  active
-                    ? "border-accent-line bg-accent-soft text-ink shadow-[0_2px_10px_-3px_var(--accent-glow)]"
-                    : "border-line bg-surface text-ink2 hover:border-line-strong hover:text-ink",
-                  !engine.installed && "opacity-45",
-                )}
-              >
-                <EngineMark engine={engine.id} accent={engine.accent} size={16} />
-                <span>{engine.name}</span>
-                {engine.installed ? (
-                  <span className="font-mono text-[9.5px] text-ink3">{count}</span>
-                ) : (
-                  <span className="text-[9.5px] text-ink3">未安装</span>
-                )}
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="tactile-trough inline-flex flex-wrap items-center gap-1 rounded-[13px] p-1">
+            {engines.map((engine) => {
+              const count = engine.installed ? engine.models.length : 0;
+              const active = tab === engine.id;
+              return (
+                <button
+                  key={engine.id}
+                  type="button"
+                  onClick={() => setTab(engine.id)}
+                  disabled={!engine.installed}
+                  className={cx(
+                    "inline-flex h-[30px] items-center gap-2 rounded-[9px] px-3 text-[12px] font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 tactile",
+                    active
+                      ? "tactile-keycap font-semibold text-ink"
+                      : "border border-transparent text-ink2 hover:text-ink",
+                    !engine.installed && "opacity-45",
+                  )}
+                >
+                  <EngineMark engine={engine.id} accent={engine.accent} size={16} />
+                  <span>{engine.name}</span>
+                  {engine.installed ? (
+                    <span
+                      className={cx(
+                        "num rounded-full px-1.5 py-px font-mono text-[10.5px]",
+                        active
+                          ? "bg-accent-soft font-semibold text-accent"
+                          : "tactile-pill-well text-ink3",
+                      )}
+                    >
+                      {count}
+                    </span>
+                  ) : (
+                    <span className="text-[10.5px] text-ink3">未安装</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
           <div className="ml-auto flex items-center gap-1.5">
             {activeTasks.length ? (
-              <button
-                type="button"
+              <Button
+                size="xs"
+                variant="secondary"
+                pill
+                icon={wholeDownloading ? undefined : "pause"}
                 onClick={() => setDownloadsOpen(true)}
-                className="inline-flex h-[28px] items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[10.5px] text-ink2 hover:border-line-strong"
               >
-                {wholeDownloading ? <Spinner size={10} /> : <Icon name="pause" size={10} />}
+                {wholeDownloading ? <Spinner size={11} /> : null}
                 下载中心 {activeTasks.length}
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>
 
         {installed.length === 0 ? (
-          <Card className="mt-4">
-            <div className="flex flex-col items-center px-6 py-14 text-center">
-              <Icon name="engines" size={22} className="text-ink3" />
-              <div className="mt-3 text-[12.5px] font-semibold">还没有安装引擎运行时</div>
-              <p className="mt-1 max-w-[360px] text-[11px] leading-5 text-ink3">
-                模型归属由引擎决定。先安装一个 pack，本机权重与推荐才会出现在这里。
-              </p>
-              <Button variant="primary" className="mt-3" size="sm" onClick={() => setPage("engines")}>
-                去引擎页
-              </Button>
-            </div>
+          <Card className="mt-5">
+            <Empty
+              icon="engines"
+              title="还没有安装引擎运行时"
+              detail="模型归属由引擎决定。先安装一个 pack，本机权重与推荐才会出现在这里。"
+              action={
+                <Button variant="primary" size="sm" onClick={() => setPage("engines")}>
+                  去引擎页
+                </Button>
+              }
+            />
           </Card>
         ) : (
           <>
@@ -466,9 +483,11 @@ function SectionTitle({
   className?: string;
 }) {
   return (
-    <div className={cx("mb-2 flex items-center gap-1.5", className)}>
+    <div className={cx("mb-2.5 flex items-center gap-2", className)}>
       <span className="text-[13px] font-semibold text-ink">{title}</span>
-      <span className="font-mono text-[11px] text-ink3">{count}</span>
+      <span className="tactile-pill-well num rounded-full px-2 py-0.5 font-mono text-[10.5px] text-ink2">
+        {count}
+      </span>
       {trailing ? <span className="ml-auto">{trailing}</span> : null}
     </div>
   );
@@ -505,35 +524,46 @@ function ModelRowView({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const ref = useClickOutside<HTMLDivElement>(() => setMenuOpen(false));
+  const family = resolveFamily(model.id, model.family);
+  const tint = `var(${family.colorVar})`;
   return (
     <div
       className={cx(
-        "interactive-card stagger-item group relative flex h-[58px] items-center gap-3 rounded-[12px] border px-3.5 surface-card",
-        current
-          ? "border-accent-line bg-accent-soft"
-          : "border-line bg-surface",
+        "interactive-card stagger-item group relative flex min-h-[66px] items-center gap-3.5 rounded-[16px] border px-4 py-2.5 surface-card",
+        current || resident
+          ? "border-accent-line/75"
+          : "border-line",
         hidden && "opacity-55",
         menuOpen && "z-20",
       )}
-      style={{ "--stagger": Math.min(index, 10) } as CSSProperties}
+      style={
+        {
+          "--stagger": Math.min(index, 10),
+          backgroundImage: `radial-gradient(280px circle at 0% 50%, ${
+            current || resident
+              ? "var(--accent-soft)"
+              : `color-mix(in oklab, ${tint} 5.5%, transparent)`
+          }, transparent 72%), var(--surface-grad)`,
+        } as CSSProperties
+      }
     >
       {resident || current ? (
         <span className="animate-pop-in absolute left-1 top-1/2 h-6 w-[3px] -translate-y-1/2 rounded-full bg-accent" />
       ) : null}
-      <FamilyMark id={model.id} hint={model.family} size={30} />
+      <FamilyMark id={model.id} hint={model.family} size={34} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="truncate text-[13px] font-semibold text-ink">{displayModel(model.id)}</span>
+          <span className="truncate text-[13.5px] font-semibold text-ink">{displayModel(model.id)}</span>
           <button
             type="button"
             onClick={onToggleHidden}
             title={hidden ? "显示这个模型" : "隐藏这个模型"}
-            className="shrink-0 text-ink3 transition-colors hover:text-ink2 tactile"
+            className="shrink-0 rounded-[5px] p-1 text-ink3 transition-colors hover:bg-well hover:text-ink2 tactile"
           >
-            <Icon name="eye" size={12} />
+            <Icon name="eye" size={12.5} />
           </button>
         </div>
-        <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-ink3">
+        <div className="mt-1 flex items-center gap-2 text-[11.5px] text-ink3">
           {quant ? <Tag>{quant}</Tag> : null}
           <span className="font-mono">{bytes(model.bytes)}</span>
           {memoryGb ? <span>· {memoryGb} GB 内存起</span> : null}
@@ -542,36 +572,38 @@ function ModelRowView({
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {resident ? (
-          <span className="inline-flex h-[26px] items-center rounded-full border border-accent-line bg-accent-soft px-2.5 text-[11px] font-medium text-accent">
+          <Pill tone="accent" dot className="h-[26px] px-2.5 text-[11.5px]">
             使用中
-          </span>
+          </Pill>
         ) : (
-          <button
-            type="button"
+          <Button
+            size="xs"
+            variant="secondary"
+            pill
+            loading={busy}
             onClick={onUse}
-            disabled={busy}
-            className="inline-flex h-[26px] min-w-[52px] items-center justify-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2 transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)] hover:text-ink tactile"
+            className="min-w-[54px]"
           >
-            {busy ? <Spinner size={10} /> : "使用"}
-          </button>
+            使用
+          </Button>
         )}
         <div className="relative" ref={ref}>
-          <button
-            type="button"
+          <IconButton
+            size="iconXs"
+            variant="secondary"
+            pill
+            icon="more"
+            label="模型操作"
             onClick={() => setMenuOpen((value) => !value)}
-            className="flex h-[26px] w-[26px] items-center justify-center rounded-full border border-line text-ink3 transition-colors hover:border-line-strong hover:text-ink tactile"
-            aria-label="模型操作"
-          >
-            <Icon name="more" size={13} />
-          </button>
+          />
           <Popover
             open={menuOpen}
-            className="absolute right-0 top-[30px] z-30 w-[160px] py-1"
+            className="absolute right-0 top-[30px] z-30 w-[168px]"
           >
-            <RowMenu icon="folder" label="显示权重目录" onClick={() => { setMenuOpen(false); onReveal(); }} />
-            <RowMenu icon="copy" label="复制模型 id" onClick={() => { setMenuOpen(false); void navigator.clipboard.writeText(model.id); }} />
+            <MenuItem icon="folder" label="显示权重目录" onClick={() => { setMenuOpen(false); onReveal(); }} />
+            <MenuItem icon="copy" label="复制模型 id" onClick={() => { setMenuOpen(false); void navigator.clipboard.writeText(model.id); }} />
             {onDraft ? (
-              <RowMenu
+              <MenuItem
                 icon="spark"
                 label="DFlash2 草稿头"
                 onClick={() => {
@@ -580,8 +612,8 @@ function ModelRowView({
                 }}
               />
             ) : null}
-            <div className="my-1 h-px bg-line" />
-            <RowMenu
+            <MenuDivider />
+            <MenuItem
               icon="trash"
               label="删除"
               danger
@@ -594,32 +626,6 @@ function ModelRowView({
         </div>
       </div>
     </div>
-  );
-}
-
-function RowMenu({
-  icon,
-  label,
-  onClick,
-  danger,
-}: {
-  icon: "folder" | "copy" | "trash" | "spark";
-  label: string;
-  onClick: () => void;
-  danger?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cx(
-        "flex h-[27px] w-full items-center gap-2 px-2.5 text-left text-[11.5px] hover:bg-well",
-        danger ? "text-bad" : "text-ink2",
-      )}
-    >
-      <Icon name={icon} size={12} />
-      {label}
-    </button>
   );
 }
 
@@ -641,56 +647,57 @@ function RecommendationRow({
   const active =
     task && (task.state === "downloading" || task.state === "pending" || task.state === "paused");
   const fraction = task && task.total > 0 ? task.received / task.total : 0;
+  const family = resolveFamily(row.repo || row.id, row.name);
+  const tint = `var(${family.colorVar})`;
   return (
     <div
-      className="interactive-card stagger-item group flex h-[58px] items-center gap-3 rounded-[12px] border border-line bg-surface px-3.5 surface-card"
-      style={{ "--stagger": Math.min(index, 10) } as CSSProperties}
+      className="interactive-card stagger-item group flex min-h-[66px] items-center gap-3.5 rounded-[16px] border border-line px-4 py-2.5 surface-card"
+      style={
+        {
+          "--stagger": Math.min(index, 10),
+          backgroundImage: `radial-gradient(260px circle at 0% 50%, color-mix(in oklab, ${tint} 5.5%, transparent), transparent 72%), var(--surface-grad)`,
+        } as CSSProperties
+      }
     >
-      <FamilyMark id={row.repo || row.id} hint={row.name} size={30} />
+      <FamilyMark id={row.repo || row.id} hint={row.name} size={34} />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[12.5px] font-semibold text-ink">{row.name}</div>
-        <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-ink3">
+        <div className="truncate text-[13.5px] font-semibold text-ink">{row.name}</div>
+        <div className="mt-1 flex items-center gap-2 text-[11.5px] text-ink3">
           {row.variant ? <Tag>{row.variant}</Tag> : null}
           <span className="font-mono">≈{row.sizeGb} GB</span>
           <span>· {row.memoryGb} GB 内存起</span>
           {task?.state === "downloading" ? (
-            <span className="ml-1 font-mono text-accent">{Math.round(fraction * 100)}%</span>
+            <span className="ml-1 font-mono font-medium text-accent">{Math.round(fraction * 100)}%</span>
           ) : null}
         </div>
-        {active ? <Progress value={fraction} animated={task?.state === "downloading"} className="mt-1.5 h-1" /> : null}
+        {active ? <Progress value={fraction} animated={task?.state === "downloading"} className="mt-2 h-1" /> : null}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {row.installed ? (
-          <span className="inline-flex h-[26px] items-center rounded-full bg-well px-2.5 text-[11px] text-ink3">
+          <Pill tone="neutral" className="h-[26px] px-2.5 text-[11.5px]">
             已安装
-          </span>
+          </Pill>
         ) : active ? (
-          <button
-            type="button"
+          <Button
+            size="xs"
+            variant="soft"
+            pill
+            icon={task?.state === "paused" ? "play" : "pause"}
             onClick={task?.state === "paused" ? onResume : onPause}
-            className="inline-flex h-[26px] items-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2 transition-colors hover:text-ink tactile"
           >
-            <Icon name={task?.state === "paused" ? "play" : "pause"} size={10} />
             {task?.state === "paused" ? "继续" : "暂停"}
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
+          <Button
+            size="xs"
+            variant="secondary"
+            pill
+            icon="download"
             onClick={onDownload}
-            className="inline-flex h-[26px] items-center gap-1 rounded-full bg-well px-2.5 text-[11px] text-ink2 transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)] hover:text-ink tactile"
           >
-            <Icon name="download" size={11} />
             下载
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className="flex h-[26px] w-[26px] items-center justify-center rounded-full border border-line text-ink3 transition-colors hover:border-line-strong hover:text-ink tactile"
-          onClick={onDownload}
-          aria-label="下载"
-        >
-          <Icon name="more" size={13} />
-        </button>
       </div>
     </div>
   );

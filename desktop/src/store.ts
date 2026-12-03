@@ -39,6 +39,9 @@ export interface Toast {
   id: string;
   kind: "info" | "success" | "warning" | "error";
   message: string;
+  duration: number;
+  count: number;
+  createdAt: number;
   leaving?: boolean;
 }
 
@@ -137,6 +140,8 @@ interface AppStore {
   stop: (turnId: string) => Promise<void>;
   toast: (kind: Toast["kind"], message: string) => void;
   dismissToast: (id: string) => void;
+  pauseToasts: () => void;
+  resumeToasts: () => void;
   resolveApproval: (approved: boolean) => Promise<void>;
   setComposerDraft: (draft: string) => void;
   setLogsPaused: (paused: boolean) => void;
@@ -155,6 +160,47 @@ let switchGeneration = 0;
 const LOG_LIMIT = 2500;
 const LOG_FLUSH_MS = 90;
 const DOWNLOAD_FLUSH_MS = 140;
+
+const TOAST_DURATIONS: Record<Toast["kind"], number> = {
+  success: 2800,
+  info: 3600,
+  warning: 4800,
+  error: 6800,
+};
+const MAX_VISIBLE_TOASTS = 3;
+const TOAST_EXIT_MS = 190;
+const TOAST_RESUME_MIN_MS = 900;
+
+interface ToastTimerEntry {
+  timer: number | null;
+  remaining: number;
+  startedAt: number;
+}
+
+const toastTimers = new Map<string, ToastTimerEntry>();
+let toastsPaused = false;
+
+function clearToastTimer(id: string) {
+  const entry = toastTimers.get(id);
+  if (!entry) return;
+  if (entry.timer !== null) {
+    window.clearTimeout(entry.timer);
+  }
+  toastTimers.delete(id);
+}
+
+function scheduleToastTimer(id: string, duration: number) {
+  clearToastTimer(id);
+  const entry: ToastTimerEntry = {
+    timer: null,
+    remaining: duration,
+    startedAt: Date.now(),
+  };
+  toastTimers.set(id, entry);
+  if (!toastsPaused) {
+    entry.timer = window.setTimeout(() => useApp.getState().dismissToast(id), duration);
+  }
+}
 
 let pendingLogs: LogLine[] = [];
 let logFlushTimer: number | null = null;
@@ -1082,12 +1128,50 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   toast: (kind, message) => {
-    const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    set({ toasts: [...get().toasts, { id, kind, message }] });
-    window.setTimeout(() => get().dismissToast(id), 4200);
+    const text = message.trim();
+    if (!text) return;
+    const duration = TOAST_DURATIONS[kind];
+    const now = Date.now();
+    const current = get().toasts;
+    const existing = current.find(
+      (toast) => !toast.leaving && toast.kind === kind && toast.message === text,
+    );
+
+    if (existing) {
+      const updated: Toast = {
+        ...existing,
+        duration,
+        count: existing.count + 1,
+        createdAt: now,
+      };
+      set({
+        toasts: [updated, ...current.filter((toast) => toast.id !== existing.id)],
+      });
+      scheduleToastTimer(existing.id, duration);
+      return;
+    }
+
+    const id = `${now}-${Math.random().toString(16).slice(2)}`;
+    const nextToast: Toast = {
+      id,
+      kind,
+      message: text,
+      duration,
+      count: 1,
+      createdAt: now,
+    };
+    const nextToasts = [nextToast, ...current];
+    set({ toasts: nextToasts });
+    scheduleToastTimer(id, duration);
+
+    const activeToasts = nextToasts.filter((toast) => !toast.leaving);
+    for (const extra of activeToasts.slice(MAX_VISIBLE_TOASTS)) {
+      get().dismissToast(extra.id);
+    }
   },
 
   dismissToast: (id) => {
+    clearToastTimer(id);
     const current = get().toasts;
     const target = current.find((toast) => toast.id === id);
     if (!target) return;
@@ -1096,17 +1180,65 @@ export const useApp = create<AppStore>((set, get) => ({
       (document.documentElement.classList.contains("reduce-motion") ||
         window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     if (target.leaving || reduced) {
-      set({ toasts: current.filter((toast) => toast.id !== id) });
+      const next = current.filter((toast) => toast.id !== id);
+      if (next.every((toast) => toast.leaving)) {
+        toastsPaused = false;
+      }
+      set({ toasts: next });
       return;
     }
-    set({
-      toasts: current.map((toast) =>
-        toast.id === id ? { ...toast, leaving: true } : toast,
-      ),
-    });
+    const leavingList = current.map((toast) =>
+      toast.id === id ? { ...toast, leaving: true } : toast,
+    );
+    if (leavingList.every((toast) => toast.leaving)) {
+      toastsPaused = false;
+    }
+    set({ toasts: leavingList });
     window.setTimeout(() => {
-      set({ toasts: get().toasts.filter((toast) => toast.id !== id) });
-    }, 180);
+      const remaining = get().toasts.filter((toast) => toast.id !== id);
+      if (remaining.every((toast) => toast.leaving)) {
+        toastsPaused = false;
+      }
+      set({ toasts: remaining });
+    }, TOAST_EXIT_MS);
+  },
+
+  pauseToasts: () => {
+    if (toastsPaused) return;
+    toastsPaused = true;
+    const now = Date.now();
+    for (const entry of toastTimers.values()) {
+      if (entry.timer !== null) {
+        window.clearTimeout(entry.timer);
+        entry.remaining = Math.max(
+          TOAST_RESUME_MIN_MS,
+          entry.remaining - (now - entry.startedAt),
+        );
+        entry.timer = null;
+      }
+    }
+  },
+
+  resumeToasts: () => {
+    if (!toastsPaused) return;
+    toastsPaused = false;
+    const activeIds = new Set(
+      get()
+        .toasts.filter((toast) => !toast.leaving)
+        .map((toast) => toast.id),
+    );
+    const now = Date.now();
+    for (const [id, entry] of toastTimers.entries()) {
+      if (!activeIds.has(id)) {
+        toastTimers.delete(id);
+        continue;
+      }
+      entry.startedAt = now;
+      entry.timer = window.setTimeout(
+        () => useApp.getState().dismissToast(id),
+        entry.remaining,
+      );
+    }
   },
 
   resolveApproval: async (approved) => {

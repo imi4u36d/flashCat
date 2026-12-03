@@ -21,20 +21,24 @@ const seeds: Record<string, number> = {
 
 const orange = {
   light: {
-    accent: "#c23608",
-    fill: "#ff862f",
-    soft: "rgba(255, 134, 47, 0.12)",
-    line: "rgba(194, 54, 8, 0.28)",
-    glow: "rgba(255, 134, 47, 0.26)",
-    on: "#2a1a12",
+    accent: "#c2410c",
+    fill: "#d94e0f",
+    fillTop: "#e85d1c",
+    fillBottom: "#c2410c",
+    soft: "rgba(217, 78, 15, 0.13)",
+    line: "rgba(194, 65, 12, 0.34)",
+    glow: "rgba(217, 78, 15, 0.32)",
+    on: "#ffffff",
   },
   dark: {
-    accent: "#ffb067",
-    fill: "#ff8a3d",
-    soft: "rgba(255, 176, 103, 0.20)",
-    line: "rgba(255, 176, 103, 0.34)",
-    glow: "rgba(255, 138, 61, 0.32)",
-    on: "#1b130e",
+    accent: "#fb923c",
+    fill: "#f97316",
+    fillTop: "#fb923c",
+    fillBottom: "#ea580c",
+    soft: "rgba(249, 115, 22, 0.20)",
+    line: "rgba(251, 146, 60, 0.38)",
+    glow: "rgba(249, 115, 22, 0.36)",
+    on: "#18110c",
   },
 };
 
@@ -144,34 +148,56 @@ function rgba(hex: number, alpha: number): string {
   return `rgba(${Math.round(rgb.r * 255)}, ${Math.round(rgb.g * 255)}, ${Math.round(rgb.b * 255)}, ${alpha})`;
 }
 
+function blend(fg: RGB, bg: RGB, alpha: number): RGB {
+  return {
+    r: fg.r * alpha + bg.r * (1 - alpha),
+    g: fg.g * alpha + bg.g * (1 - alpha),
+    b: fg.b * alpha + bg.b * (1 - alpha),
+  };
+}
+
 function derive(seedHex: number, dark: boolean) {
   const seed = hexToRgb(seedHex);
-  const surface = hexToRgb(dark ? 0x272727 : 0xffffff);
+  const surface = hexToRgb(dark ? 0x212124 : 0xffffff);
   const fill = dark
-    ? fit(seed, 2.5, [surface], "lighten")
-    : fit(seed, 1.8, [surface], "darken");
-  const soft = dark
-    ? { ...fill }
-    : { ...fill };
-  const softBackground = hexToRgb(rgbToHex(soft));
+    ? fit(seed, 2.8, [surface], "lighten")
+    : fit(seed, 2.2, [surface], "darken");
+  const softAlpha = dark ? 0.20 : 0.13;
+  const softBackground = blend(fill, surface, softAlpha);
   const accent = dark
     ? fit(seed, 4.5, [surface, softBackground], "lighten")
     : fit(seed, 4.5, [surface, softBackground], "darken");
+  const fillHsb = rgbToHsb(fill);
+  const fillTopRgb = hsbToRgb({
+    h: fillHsb.h,
+    s: Math.max(0, fillHsb.s - 0.06),
+    b: Math.min(1, fillHsb.b + 0.08),
+  });
+  const fillBottomRgb = hsbToRgb({
+    h: fillHsb.h,
+    s: Math.min(1, fillHsb.s + 0.04),
+    b: Math.max(0, fillHsb.b - 0.07),
+  });
   const fillHex = rgbToHex(fill);
+  const fillTopHex = rgbToHex(fillTopRgb);
+  const fillBottomHex = rgbToHex(fillBottomRgb);
   const accentHex = rgbToHex(accent);
-  const cocoa = hexToRgb(dark ? 0x1b130e : 0x2a1a12);
+  const white = { r: 1, g: 1, b: 1 };
+  const cocoa = hexToRgb(dark ? 0x18110c : 0x1c1410);
   const on =
-    contrast(cocoa, fill) >= 4.5
-      ? cocoa
-      : contrast({ r: 0, g: 0, b: 0 }, fill) >= 4.5
-        ? { r: 0, g: 0, b: 0 }
-        : { r: 1, g: 1, b: 1 };
+    contrast(white, fill) >= 4.5
+      ? white
+      : contrast(cocoa, fill) >= contrast(white, fill)
+        ? cocoa
+        : white;
   return {
     accent: `#${accentHex.toString(16).padStart(6, "0")}`,
     fill: `#${fillHex.toString(16).padStart(6, "0")}`,
-    soft: rgba(fillHex, dark ? 0.2 : 0.12),
-    line: rgba(accentHex, dark ? 0.34 : 0.28),
-    glow: rgba(fillHex, dark ? 0.32 : 0.24),
+    fillTop: `#${fillTopHex.toString(16).padStart(6, "0")}`,
+    fillBottom: `#${fillBottomHex.toString(16).padStart(6, "0")}`,
+    soft: rgba(fillHex, softAlpha),
+    line: rgba(accentHex, dark ? 0.38 : 0.32),
+    glow: rgba(fillHex, dark ? 0.36 : 0.30),
     on: `#${rgbToHex(on).toString(16).padStart(6, "0")}`,
   };
 }
@@ -198,6 +224,8 @@ export function applyAccent(
   const style = document.documentElement.style;
   style.setProperty("--accent", palette.accent);
   style.setProperty("--accent-fill", palette.fill);
+  style.setProperty("--accent-top", palette.fillTop);
+  style.setProperty("--accent-bot", palette.fillBottom);
   style.setProperty("--accent-soft", palette.soft);
   style.setProperty("--accent-line", palette.line);
   style.setProperty("--accent-glow", palette.glow);

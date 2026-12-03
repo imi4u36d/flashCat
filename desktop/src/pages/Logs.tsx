@@ -4,7 +4,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "../components/Icon";
-import { Card, Input, Modal, Popover, PulseDot, Segmented, cx, useClickOutside, usePresence } from "../components/ui";
+import { Button, Card, Empty, Modal, PulseDot, SearchInput, Segmented, Select, cx, usePresence } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { clock } from "../lib/format";
 import type { LogLine } from "../lib/types";
@@ -40,10 +40,8 @@ export function LogsPage() {
   const [query, setQuery] = useState("");
   const [frozenSeq, setFrozenSeq] = useState<number | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
-  const [sourceOpen, setSourceOpen] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const sourceRef = useClickOutside<HTMLDivElement>(() => setSourceOpen(false));
 
   useEffect(() => {
     if (paused) {
@@ -113,9 +111,10 @@ export function LogsPage() {
   const jumpBottom = usePresence(!autoScroll && !paused && filtered.length > 0, 150);
 
   return (
-    <div className="flex h-full min-h-0 flex-col px-6 pb-5 pt-3">
+    <div className="flex h-full min-h-0 flex-col px-6 pb-5 pt-4">
       <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
         <Segmented
+          size="sm"
           value={level}
           onChange={setLevel}
           options={[
@@ -125,76 +124,41 @@ export function LogsPage() {
             { value: "error", label: `错误 (${counts.error})` },
           ]}
         />
-        <div className="relative" ref={sourceRef}>
-          <button
-            type="button"
-            onClick={() => setSourceOpen((value) => !value)}
-            className="inline-flex h-[28px] items-center gap-1.5 rounded-[8px] border border-line bg-surface px-2.5 text-[11.5px] text-ink2 transition-colors hover:border-line-strong hover:text-ink tactile"
-          >
-            <Icon name="logs" size={12} />
-            {sourceLabel}
-            <Icon
-              name="chevronDown"
-              size={10}
-              className={cx(
-                "text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
-                sourceOpen && "rotate-180",
-              )}
-            />
-          </button>
-          <Popover
-            open={sourceOpen}
-            className="absolute left-0 top-[32px] z-30 w-[168px] py-1 !origin-top-left"
-          >
-            {sources.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                onClick={() => {
-                  setSource(item.value);
-                  setSourceOpen(false);
-                }}
-                className="flex h-[27px] w-full items-center gap-2 px-2.5 text-left text-[11.5px] text-ink2 hover:bg-well"
-              >
-                <span className="w-3">
-                  {source === item.value ? <Icon name="check" size={10} className="text-accent" /> : null}
-                </span>
-                {item.label}
-              </button>
-            ))}
-          </Popover>
-        </div>
-        <div className="relative w-[240px]">
-          <Icon
-            name="search"
-            size={12}
-            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink3"
-          />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索"
-            className="h-[28px] rounded-[8px] pl-7 text-[11.5px]"
-          />
-        </div>
+        <Select
+          size="sm"
+          icon="logs"
+          value={source}
+          options={sources}
+          onChange={setSource}
+          menuWidth={172}
+        />
+        <SearchInput
+          size="sm"
+          value={query}
+          onChange={setQuery}
+          placeholder="搜索日志…"
+          containerClassName="w-[240px]"
+        />
       </div>
 
-      <Card className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex h-[34px] shrink-0 items-center justify-between border-b border-line px-3">
-          <div className="flex items-center gap-1.5">
+      <Card className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[18px] p-2.5">
+        <div className="flex h-[34px] shrink-0 items-center justify-between px-1.5 pb-2">
+          <div className="tactile-pill-well inline-flex items-center gap-2 rounded-full px-2.5 py-1">
             <PulseDot
               color={paused ? "var(--ink3)" : "var(--good)"}
               size={6}
               active={!paused}
             />
-            <span className="font-mono text-[9.5px] font-semibold tracking-[0.1em] text-ink2">
+            <span className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-ink2">
               {paused ? "PAUSED" : "LIVE"}
             </span>
             {source !== "all" ? (
-              <span className="ml-1 text-[9.5px] text-ink3">{sourceLabel}</span>
+              <span className="text-[11px] text-ink3">· {sourceLabel}</span>
             ) : null}
           </div>
-          <span className="font-mono text-[9.5px] text-ink3">{filtered.length} 行</span>
+          <span className="tactile-pill-well num rounded-full px-2.5 py-1 font-mono text-[11px] text-ink2">
+            {filtered.length} 行
+          </span>
         </div>
         <div
           ref={scrollRef}
@@ -204,19 +168,17 @@ export function LogsPage() {
             if (distance > 80 && autoScroll) setAutoScroll(false);
             if (distance < 40 && !autoScroll) setAutoScroll(true);
           }}
-          className="min-h-0 flex-1 overflow-auto px-2 py-1.5"
+          className="tactile-trough min-h-0 flex-1 overflow-auto rounded-[12px] px-2.5 py-2"
         >
           {filtered.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center text-center">
-              <span className="flex h-9 w-9 items-center justify-center rounded-[9px] border border-line text-ink3">
-                <Icon name="terminal" size={16} />
-              </span>
-              <span className="mt-2 text-[11px] text-ink3">
-                {logs.length ? "没有匹配的日志行" : "启动引擎后，日志会实时出现在这里"}
-              </span>
-            </div>
+            <Empty
+              icon="terminal"
+              title={logs.length ? "没有匹配的日志行" : "等待引擎日志"}
+              detail={logs.length ? "调整筛选条件或清空搜索关键词。" : "启动引擎后，日志会实时出现在这里。"}
+              className="h-full"
+            />
           ) : (
-            <div className="min-w-full font-mono text-[10.5px] leading-[1.7]">
+            <div className="min-w-full font-mono text-[11.5px] leading-[1.72]">
               {rowsReady
                 ? filtered.map((line) => (
                     <LogRow key={line.seq} line={line} query={query} />
@@ -236,7 +198,7 @@ export function LogsPage() {
               }
             }}
             className={cx(
-              "glass-panel absolute bottom-3 left-1/2 z-20 inline-flex h-[28px] -translate-x-1/2 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-ink transition-colors hover:text-accent tactile",
+              "glass-panel absolute bottom-3 left-1/2 z-20 inline-flex h-[30px] -translate-x-1/2 items-center gap-1.5 rounded-full px-3.5 text-[11.5px] font-medium text-ink transition-colors hover:text-accent tactile",
               jumpBottom.state === "closing"
                 ? "animate-popover-out pointer-events-none"
                 : "animate-pop-in",
@@ -255,20 +217,12 @@ export function LogsPage() {
         width={400}
         footer={
           <>
-            <button
-              type="button"
-              onClick={() => setClearOpen(false)}
-              className="h-[30px] rounded-[8px] px-3 text-[12px] text-ink2 hover:bg-well"
-            >
+            <Button variant="ghost" onClick={() => setClearOpen(false)}>
               取消
-            </button>
-            <button
-              type="button"
-              onClick={() => void clear()}
-              className="h-[30px] rounded-[8px] bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] px-3 text-[12px] font-medium text-bad"
-            >
+            </Button>
+            <Button variant="danger" onClick={() => void clear()}>
               清空
-            </button>
+            </Button>
           </>
         }
       >
@@ -283,14 +237,14 @@ export function LogsPage() {
 function LogRowView({ line, query }: { line: LogLine; query: string }) {
   const color = sourceColors[line.source] ?? "var(--ink3)";
   return (
-    <div className="group flex items-start gap-2 rounded-[4px] px-2 hover:bg-well/70">
-      <span className="w-[58px] shrink-0 select-text pt-px text-right text-ink3">{clock(line.at)}</span>
-      <span className="w-[60px] shrink-0 truncate pt-px" style={{ color }} title={line.source}>
+    <div className="group flex items-start gap-2.5 rounded-[5px] px-2 py-px hover:bg-well/70">
+      <span className="w-[62px] shrink-0 select-text pt-px text-right text-[11px] text-ink3">{clock(line.at)}</span>
+      <span className="w-[64px] shrink-0 truncate pt-px font-medium" style={{ color }} title={line.source}>
         {line.source}
       </span>
       <span
         className={cx(
-          "w-[36px] shrink-0 pt-px text-[9px] uppercase",
+          "w-[42px] shrink-0 pt-px text-[10px] font-medium uppercase",
           line.level === "error" ? "text-bad" : line.level === "warning" ? "text-warn" : "text-ink3",
         )}
       >

@@ -7,16 +7,20 @@ import { Icon, type IconName } from "../components/Icon";
 import {
   Button,
   Card,
+  Checkbox,
   Drawer,
   Empty,
   Field,
+  IconButton,
   Input,
   Modal,
   Pill,
   SectionHeader,
   Segmented,
+  Select,
   Switch,
   Tag,
+  Textarea,
   cx,
 } from "../components/ui";
 import { api, errorMessage, on } from "../lib/api";
@@ -147,8 +151,8 @@ export function PluginsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1180px] px-5 pb-8 pt-4">
-        <div className="mb-3">
+      <div className="mx-auto w-full max-w-[1180px] px-6 pb-8 pt-4">
+        <div className="mb-4">
           <Segmented
             value={tab}
             size="sm"
@@ -164,10 +168,16 @@ export function PluginsPage() {
           <SkillsPanel />
         ) : (
           <>
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <Card
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] p-5"
+          style={{
+            backgroundImage:
+              "radial-gradient(360px circle at 0% 0%, var(--accent-soft), transparent 70%), var(--surface-grad)",
+          }}
+        >
           <div>
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">插件</h2>
-            <p className="mt-0.5 text-[11.5px] text-ink3">
+            <h2 className="text-[16px] font-semibold tracking-[-0.015em] text-ink">插件</h2>
+            <p className="mt-0.5 text-[12px] text-ink2">
               {plugins.length} 个声明式包 · {enabled} 个启用 · 扫描不执行任何插件代码
             </p>
           </div>
@@ -183,11 +193,11 @@ export function PluginsPage() {
             >
               打开插件目录
             </Button>
-            <Button size="sm" variant="ghost" icon="refresh" onClick={() => void rescan()}>
+            <Button size="sm" variant="secondary" icon="refresh" onClick={() => void rescan()}>
               重新扫描
             </Button>
           </div>
-        </div>
+        </Card>
 
         {plugins.length === 0 ? (
           <Card>
@@ -246,9 +256,9 @@ export function PluginsPage() {
           </div>
         ) : null}
 
-        <div className="mt-5 rounded-[12px] border border-line bg-well/40 px-3.5 py-3 text-[10.5px] leading-5 text-ink3">
-          <div className="mb-1 flex items-center gap-1.5 font-medium text-ink2">
-            <Icon name="shield" size={12} />
+        <div className="tactile-trough mt-5 rounded-[14px] px-4 py-3.5 text-[11.5px] leading-5 text-ink2">
+          <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink">
+            <Icon name="shield" size={13} className="text-accent" />
             安全边界
           </div>
           插件是目录里的声明式包：manifest 只描述侧栏展示、权限与工具配方，扫描器不执行插件代码。
@@ -334,23 +344,34 @@ function PluginCard({
   workspaceCount?: number;
 }) {
   return (
-    <Card interactive className={cx("flex flex-col p-4", !plugin.enabled && "opacity-65")}>
+    <Card
+      interactive
+      className={cx("flex flex-col rounded-[16px] p-4.5", !plugin.enabled && "opacity-70")}
+      style={
+        plugin.enabled
+          ? {
+              backgroundImage:
+                "radial-gradient(220px circle at 0% 0%, color-mix(in oklab, var(--accent-fill) 8%, transparent), transparent 72%), var(--surface-grad)",
+            }
+          : undefined
+      }
+    >
       <div className="flex items-start gap-3">
         <span
           className={cx(
-            "flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]",
-            plugin.enabled ? "bg-accent-soft text-accent" : "bg-well text-ink3",
+            "icon-tile flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]",
+            plugin.enabled ? "text-accent" : "text-ink3",
           )}
         >
           <Icon name={iconMap[plugin.icon] ?? "plugins"} size={18} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="text-[13.5px] font-semibold text-ink">{plugin.name}</h3>
-            <span className="font-mono text-[9.5px] text-ink3">{plugin.version}</span>
+            <h3 className="text-[14px] font-semibold text-ink">{plugin.name}</h3>
+            <span className="font-mono text-[10.5px] text-ink3">{plugin.version}</span>
             {plugin.bundled ? <Pill tone="neutral">随应用分发</Pill> : <Pill tone="info">用户安装</Pill>}
           </div>
-          <p className="mt-1 text-[11px] leading-4 text-ink3">{plugin.summary}</p>
+          <p className="mt-1 text-[12px] leading-[1.45] text-ink3">{plugin.summary}</p>
         </div>
         <Switch
           checked={plugin.enabled}
@@ -370,23 +391,23 @@ function PluginCard({
         {workspaceCount !== undefined ? <Tag>{workspaceCount} 个工作目录</Tag> : null}
       </div>
 
-      <div className="mt-2 flex flex-wrap gap-1.5">
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
         {plugin.permissions.slice(0, 4).map((permission) => (
           <PermissionBadge key={permission.id} permission={permission} />
         ))}
       </div>
 
-      <div className="mt-auto flex items-center justify-between border-t border-line pt-2.5">
-        <span className="truncate font-mono text-[9.5px] text-ink3">{plugin.id}</span>
+      <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5">
+        <span className="truncate font-mono text-[10.5px] text-ink3">{plugin.id}</span>
         <button
           type="button"
           onClick={onOpen}
-          className="group inline-flex items-center gap-1 text-[10.5px] font-medium text-accent hover:underline tactile"
+          className="group inline-flex items-center gap-1 text-[11.5px] font-medium text-accent hover:underline tactile"
         >
           详情
           <Icon
             name="chevronRight"
-            size={10}
+            size={11}
             className="transition-transform duration-150 group-hover:translate-x-0.5"
           />
         </button>
@@ -1052,21 +1073,22 @@ function ToolEditorModal({
         </div>
 
         <Field label="描述" hint="这是模型看到的工具说明">
-          <textarea
+          <Textarea
             value={draft.summary}
             onChange={(event) =>
               setDraft((current) => ({ ...current, summary: event.target.value }))
             }
             rows={3}
-            className="w-full resize-y rounded-[8px] border border-line bg-surface px-2.5 py-2 text-[11.5px] leading-5 text-ink outline-none focus:border-accent-line"
           />
         </Field>
 
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-ink">参数</span>
-            <button
-              type="button"
+            <span className="text-[12px] font-semibold text-ink">参数</span>
+            <Button
+              size="xs"
+              variant="ghost"
+              icon="plus"
               onClick={() =>
                 setDraft((current) => ({
                   ...current,
@@ -1082,56 +1104,52 @@ function ToolEditorModal({
                   ],
                 }))
               }
-              className="inline-flex items-center gap-1 text-[10px] text-accent hover:underline"
             >
-              <Icon name="plus" size={10} />
               添加参数
-            </button>
+            </Button>
           </div>
           {draft.parameters.length === 0 ? (
-            <div className="rounded-[8px] border border-dashed border-line px-2.5 py-3 text-center text-[10px] text-ink3">
+            <div className="rounded-[9px] border border-dashed border-line px-3 py-3 text-center text-[11.5px] text-ink3">
               没有参数。
             </div>
           ) : (
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {draft.parameters.map((parameter, index) => (
                 <div
                   key={index}
-                  className="rounded-[8px] border border-line bg-well/40 px-2.5 py-2"
+                  className="rounded-[10px] border border-line bg-well/40 px-3 py-2.5"
                 >
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     <Input
                       value={parameter.name}
                       onChange={(event) =>
                         updateParameter(index, { name: event.target.value })
                       }
                       placeholder="参数名"
-                      className="h-[28px] w-[130px] font-mono text-[10.5px]"
+                      className="h-[30px] w-[136px] font-mono text-[11.5px]"
                     />
-                    <select
+                    <Select
+                      size="sm"
                       value={parameter.type}
-                      onChange={(event) =>
-                        updateParameter(index, { type: event.target.value })
-                      }
-                      className="h-[28px] rounded-[7px] border border-line bg-surface px-1.5 text-[10px] text-ink2 outline-none"
-                    >
-                      <option value="string">文本</option>
-                      <option value="boolean">开关</option>
-                      <option value="integer">整数</option>
-                      <option value="object">对象</option>
-                    </select>
-                    <label className="inline-flex items-center gap-1 text-[9.5px] text-ink3">
-                      <input
-                        type="checkbox"
-                        checked={parameter.required}
-                        onChange={(event) =>
-                          updateParameter(index, { required: event.target.checked })
-                        }
-                      />
-                      必填
-                    </label>
-                    <button
-                      type="button"
+                      onChange={(value) => updateParameter(index, { type: value })}
+                      options={[
+                        { value: "string", label: "文本" },
+                        { value: "boolean", label: "开关" },
+                        { value: "integer", label: "整数" },
+                        { value: "object", label: "对象" },
+                      ]}
+                      className="w-[92px]"
+                    />
+                    <Checkbox
+                      checked={parameter.required}
+                      onChange={(required) => updateParameter(index, { required })}
+                      label="必填"
+                    />
+                    <IconButton
+                      size="iconXs"
+                      icon="trash"
+                      label="删除参数"
+                      className="ml-auto hover:text-bad"
                       onClick={() =>
                         setDraft((current) => ({
                           ...current,
@@ -1140,11 +1158,7 @@ function ToolEditorModal({
                           ),
                         }))
                       }
-                      className="ml-auto text-ink3 hover:text-bad"
-                      aria-label="删除参数"
-                    >
-                      <Icon name="trash" size={11} />
-                    </button>
+                    />
                   </div>
                   <div className="mt-1.5 flex gap-1.5">
                     <Input

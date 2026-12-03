@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Icon } from "../components/Icon";
 import {
+  AppMark,
   Button,
   Card,
   CopyButton,
@@ -14,6 +15,8 @@ import {
   Modal,
   Pill,
   Segmented,
+  Select,
+  Slider,
   Switch,
   Textarea,
   cx,
@@ -132,12 +135,12 @@ export function SettingsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-[1180px] items-start gap-4 px-6 pb-10 pt-4">
-        <Card className="relative sticky top-0 w-[226px] shrink-0 bg-well/60 p-1.5">
+      <div className="mx-auto flex w-full max-w-[1180px] items-start gap-5 px-6 pb-10 pt-4">
+        <nav className="tactile-trough relative sticky top-4 w-[226px] shrink-0 rounded-[16px] p-1.5">
           <span
             aria-hidden="true"
             className={cx(
-              "pointer-events-none absolute left-1.5 right-1.5 top-0 rounded-[8px] bg-surface shadow-sm",
+              "tactile-keycap pointer-events-none absolute left-1.5 right-1.5 top-0 rounded-[11px]",
               navIndicator.ready &&
                 "transition-[transform,height] duration-[250ms] ease-[var(--ease-spring)]",
             )}
@@ -157,18 +160,18 @@ export function SettingsPage() {
                 type="button"
                 onClick={() => setSection(item.id)}
                 className={cx(
-                  "relative z-10 flex h-[34px] w-full items-center gap-2.5 rounded-[8px] px-2.5 text-left text-[12px] transition-colors duration-150 tactile",
+                  "relative z-10 flex h-[34px] w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13px] transition-colors duration-150 tactile",
                   active
-                    ? "font-medium text-ink"
+                    ? "font-semibold text-ink"
                     : "text-ink2 hover:text-ink",
                 )}
               >
-                <Icon name={item.icon} size={15} className={active ? "text-accent" : undefined} />
+                <Icon name={item.icon} size={15} className={active ? "text-accent" : "text-ink2"} />
                 {item.label}
               </button>
             );
           })}
-        </Card>
+        </nav>
 
         <div key={section} className="min-w-0 flex-1 space-y-2.5 animate-page-enter">
           {section === "general" ? (
@@ -197,20 +200,21 @@ export function SettingsPage() {
               <Card className="p-4">
                   <div className="flex items-start justify-between gap-4">
                     <div>
-                      <div className="text-[12.5px] font-semibold text-ink">主题色</div>
-                      <div className="mt-0.5 text-[10.5px] text-ink3">
+                      <div className="text-[13px] font-semibold text-ink">主题色</div>
+                      <div className="mt-0.5 text-[11.5px] text-ink3">
                         默认图标橙；只影响强调色，状态色与引擎色不跟随
                       </div>
                     </div>
-                    <button
-                      type="button"
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      pill
                       onClick={() => void save({ accentPreset: "iconOrange", accentSeed: null }, "已恢复图标橙")}
-                      className="h-[24px] rounded-full border border-line px-2.5 text-[10px] text-ink2 hover:border-line-strong"
                     >
                       恢复默认
-                    </button>
+                    </Button>
                   </div>
-                  <div className="mt-3 flex items-center gap-2.5">
+                  <div className="mt-3.5 flex items-center gap-2.5">
                     {accentPresets.map((preset) => {
                       const selected = draft.accentPreset === preset.id;
                       return (
@@ -223,13 +227,13 @@ export function SettingsPage() {
                             void save({ accentPreset: preset.id }, `主题色：${preset.label}`);
                           }}
                           className={cx(
-                            "relative flex h-[22px] w-[22px] items-center justify-center rounded-full transition-transform duration-200 ease-[var(--ease-spring-snappy)] hover:scale-115 active:scale-95",
+                            "relative flex h-[26px] w-[26px] items-center justify-center rounded-full border border-black/15 shadow-[inset_0_1px_1px_rgba(255,255,255,0.45),0_1px_3px_rgba(15,23,42,0.18)] transition-transform duration-200 ease-[var(--ease-spring-snappy)] hover:scale-115 active:scale-95",
                             selected && "ring-2 ring-accent ring-offset-2 ring-offset-surface",
                           )}
                           style={{ background: preset.color }}
                         >
                           {selected ? (
-                            <span className="animate-pop-in flex h-[17px] w-[17px] items-center justify-center rounded-full bg-white/90 text-[#1d1d1f] shadow-sm">
+                            <span className="animate-pop-in flex h-[16px] w-[16px] items-center justify-center rounded-full bg-white/95 text-[#1d1d1f] shadow-sm">
                               <Icon name="check" size={9} strokeWidth={3} />
                             </span>
                           ) : null}
@@ -237,9 +241,9 @@ export function SettingsPage() {
                       );
                     })}
                     <div className="ml-2 flex items-center gap-2">
-                      <span className="text-[10.5px] text-ink3">自定义</span>
+                      <span className="text-[11.5px] text-ink3">自定义</span>
                       <label
-                        className="relative h-[18px] w-[48px] cursor-pointer overflow-hidden rounded-full border border-line"
+                        className="relative h-[20px] w-[52px] cursor-pointer overflow-hidden rounded-full border border-line shadow-sm"
                         style={{
                           background:
                             "linear-gradient(90deg, #7c3aed 0%, #ec4899 38%, #f59e0b 70%, #10b981 100%)",
@@ -259,21 +263,21 @@ export function SettingsPage() {
                       </label>
                     </div>
                   </div>
-                  <div className="mt-3 flex items-center gap-2 rounded-[9px] bg-accent-soft px-3 py-2">
-                    <span className="inline-flex h-[18px] items-center rounded-full bg-accent-fill px-2 text-[9px] font-medium text-on-accent">
+                  <div className="tactile-trough mt-3.5 flex items-center gap-2.5 rounded-[12px] px-3 py-2">
+                    <span className="btn-primary-tactile inline-flex h-[22px] items-center rounded-full px-2.5 text-[10.5px] font-medium text-on-accent">
                       概览
                     </span>
                     <svg viewBox="0 0 120 16" className="h-4 w-[120px]" fill="none">
                       <path
                         d="M2 11 C12 2, 18 15, 28 8 S44 1, 54 9 S70 15, 80 6 S100 2, 118 10"
                         stroke="var(--accent)"
-                        strokeWidth="1.5"
+                        strokeWidth="1.8"
                         strokeLinecap="round"
                       />
                     </svg>
-                    <span className="ml-auto h-[14px] w-[24px] rounded-full bg-accent-fill/70" />
-                    <span className="flex h-[16px] w-[16px] items-center justify-center rounded-full bg-accent-fill text-[8px] text-on-accent">
-                      <Icon name="check" size={8} strokeWidth={3} />
+                    <span className="ml-auto h-[14px] w-[26px] rounded-full bg-accent-fill/85 shadow-[var(--shadow-control)]" />
+                    <span className="btn-primary-tactile flex h-[18px] w-[18px] items-center justify-center rounded-full text-on-accent">
+                      <Icon name="check" size={9} strokeWidth={3} />
                     </span>
                   </div>
               </Card>
@@ -348,10 +352,15 @@ export function SettingsPage() {
                   title="默认引擎"
                   detail="只影响下次启动，不会停掉正在服务的引擎"
                   control={
-                    <select
+                    <Select
+                      size="sm"
                       value={settings.defaultEngine ?? defaultEngine ?? ""}
-                      onChange={async (event) => {
-                        const engine = event.target.value;
+                      placeholder="未选择"
+                      options={[
+                        { value: "", label: "未选择" },
+                        ...engines.map((engine) => ({ value: engine.id, label: engine.name })),
+                      ]}
+                      onChange={async (engine) => {
                         if (!engine) return;
                         try {
                           await api.setDefaultEngine(engine);
@@ -361,15 +370,8 @@ export function SettingsPage() {
                           toast("error", errorMessage(error));
                         }
                       }}
-                      className="h-8 rounded-lg border border-line bg-canvas px-2 text-[11px] text-ink outline-none focus:border-accent-line"
-                    >
-                      <option value="">未选择</option>
-                      {engines.map((engine) => (
-                        <option key={engine.id} value={engine.id}>
-                          {engine.name}
-                        </option>
-                      ))}
-                    </select>
+                      className="w-[144px]"
+                    />
                   }
                 />
               </Card>
@@ -379,26 +381,18 @@ export function SettingsPage() {
                   title="首次启动引导"
                   detail="重新打开引擎安装页"
                   control={
-                    <button
-                      type="button"
-                      onClick={() => setPage("engines")}
-                      className="h-[26px] rounded-full border border-line px-2.5 text-[10.5px] text-ink2 hover:border-line-strong"
-                    >
+                    <Button size="xs" variant="secondary" pill onClick={() => setPage("engines")}>
                       打开
-                    </button>
+                    </Button>
                   }
                 />
                 <SettingRow
                   title="恢复默认"
                   detail="外观、主题、启动与默认对话参数"
                   control={
-                    <button
-                      type="button"
-                      onClick={() => setResetOpen(true)}
-                      className="h-[26px] rounded-full border border-line px-2.5 text-[10.5px] text-ink2 hover:border-line-strong"
-                    >
+                    <Button size="xs" variant="secondary" pill onClick={() => setResetOpen(true)}>
                       恢复
-                    </button>
+                    </Button>
                   }
                 />
               </Card>
@@ -541,27 +535,25 @@ export function SettingsPage() {
           {section === "chat" ? (
             <Card className="p-4">
               <SectionTitle title="对话" detail="新建请求使用这些参数；思考等级也可以在对话输入框底部点击切换" />
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="mt-3.5 grid gap-4 sm:grid-cols-2">
                 <Field label="温度" hint={`${draft.temperature.toFixed(2)} · 越高越发散`}>
-                  <input
-                    type="range"
+                  <Slider
                     min={0}
                     max={2}
                     step={0.05}
                     value={draft.temperature}
-                    onChange={(event) => setDraft({ ...draft, temperature: Number(event.target.value) })}
-                    className="w-full accent-[var(--accent-fill)]"
+                    label="温度"
+                    onChange={(temperature) => setDraft({ ...draft, temperature })}
                   />
                 </Field>
                 <Field label="Top P" hint={`${draft.topP.toFixed(2)}`}>
-                  <input
-                    type="range"
+                  <Slider
                     min={0}
                     max={1}
                     step={0.01}
                     value={draft.topP}
-                    onChange={(event) => setDraft({ ...draft, topP: Number(event.target.value) })}
-                    className="w-full accent-[var(--accent-fill)]"
+                    label="Top P"
+                    onChange={(topP) => setDraft({ ...draft, topP })}
                   />
                 </Field>
               </div>
@@ -741,16 +733,14 @@ export function SettingsPage() {
 
           {section === "about" ? (
             <Card className="p-4">
-              <div className="mb-3 flex items-center gap-3 rounded-[10px] bg-well/50 px-3 py-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-accent-fill text-on-accent">
-                  <Icon name="bolt" size={18} />
-                </span>
+              <div className="mb-3 flex items-center gap-3.5 rounded-[12px] border border-line/70 bg-well/55 px-3.5 py-3">
+                <AppMark size={40} />
                 <div>
-                  <div className="text-[12.5px] font-semibold text-ink">flashCat {version}</div>
-                  <div className="text-[10px] text-ink3">本地推理引擎、对话与双方言网关</div>
+                  <div className="text-[13.5px] font-semibold text-ink">flashCat {version}</div>
+                  <div className="text-[11.5px] text-ink3">本地推理引擎、对话与双方言网关</div>
                 </div>
                 <Pill tone="accent" className="ml-auto">
-                  框架重构
+                  桌面重构
                 </Pill>
               </div>
               <SettingRow
@@ -839,8 +829,8 @@ export function SettingsPage() {
 function SectionTitle({ title, detail }: { title: string; detail: string }) {
   return (
     <div>
-      <div className="text-[12.5px] font-semibold text-ink">{title}</div>
-      <div className="mt-0.5 text-[10.5px] leading-4 text-ink3">{detail}</div>
+      <div className="text-[13.5px] font-semibold text-ink">{title}</div>
+      <div className="mt-0.5 text-[11.5px] leading-4 text-ink3">{detail}</div>
     </div>
   );
 }
@@ -855,10 +845,10 @@ function SettingRow({
   control: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-6 py-3 first:pt-0 last:pb-0">
+    <div className="flex items-center justify-between gap-6 py-3.5 first:pt-0 last:pb-0">
       <div className="min-w-0">
-        <div className="text-[12px] font-medium text-ink">{title}</div>
-        <div className="mt-0.5 text-[10.5px] leading-4 text-ink3">{detail}</div>
+        <div className="text-[13px] font-medium text-ink">{title}</div>
+        <div className="mt-0.5 text-[11.5px] leading-4 text-ink3">{detail}</div>
       </div>
       <div className="shrink-0">{control}</div>
     </div>

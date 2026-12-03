@@ -59,7 +59,8 @@ export type IconName =
   | "pulse"
   | "circleDashed"
   | "dots"
-  | "filter";
+  | "filter"
+  | "slash";
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
   name: IconName;
@@ -304,6 +305,12 @@ const paths: Record<IconName, ReactNode> = {
   pulse: <path d="M2.6 12h4.1l2.1-5.2 3.5 10.4 2.3-5.2h6.8" />,
   circleDashed: <circle cx="12" cy="12" r="8.2" strokeDasharray="3 3.2" />,
   filter: <path d="M4 6.5h16M7 12h10M10 17.5h4" />,
+  slash: (
+    <>
+      <rect x="4" y="4.5" width="16" height="15" rx="3.5" />
+      <path d="M14.2 8.5 9.8 15.5" />
+    </>
+  ),
 };
 
 export function Icon({

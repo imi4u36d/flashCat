@@ -15,7 +15,8 @@ import {
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 
-import { Icon } from "../components/Icon";
+import { FamilyMark } from "../components/FamilyMark";
+import { Icon, type IconName } from "../components/Icon";
 import { MarkdownView } from "../components/Markdown";
 import { ModelPicker } from "../components/ModelPicker";
 import { ThinkingSlider } from "../components/ThinkingSlider";
@@ -31,6 +32,7 @@ import {
   Pill,
   PulseDot,
   Segmented,
+  Slider,
   Spinner,
   Tag,
   Textarea,
@@ -383,7 +385,12 @@ export function ChatPage() {
     : null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-canvas">
+    <div
+      className={cx(
+        "flex h-full min-h-0 flex-col bg-canvas chat-stage-bg",
+        isEmpty && "chat-stage-bg-empty",
+      )}
+    >
       <div
         ref={scrollRef}
         onScroll={onScroll}
@@ -392,20 +399,34 @@ export function ChatPage() {
           // 不会把整列内容往左挤。
           "flex-1 overflow-y-scroll",
           isEmpty
-            ? "flex min-h-[150px] flex-col items-center px-6 pb-6 pt-4"
+            ? "flex min-h-[150px] flex-col items-center px-6 pb-5 pt-4"
             : "min-h-0",
         )}
       >
         {isEmpty ? (
-          <div className="mt-auto">
-            <Welcome />
+          <div className="my-auto w-full max-w-[700px]">
+            <Welcome
+              model={model}
+              engine={engine}
+              onPickModel={() => setPickerOpen(true)}
+              onPickPrompt={(text) => {
+                setDraft(text);
+                window.requestAnimationFrame(() => {
+                  const area = textareaRef.current;
+                  if (!area) return;
+                  area.focus();
+                  const end = area.value.length;
+                  area.setSelectionRange(end, end);
+                });
+              }}
+            />
           </div>
         ) : (
           <div className="chat-column pb-6 pt-3">
             {workspaceName ? (
               <div className="mb-3 flex justify-center">
-                <span className="inline-flex h-[20px] items-center gap-1 rounded-full bg-well px-2 text-[9.5px] text-ink3">
-                  <Icon name="folder" size={10} />
+                <span className="inline-flex h-[22px] items-center gap-1.5 rounded-full border border-line/70 bg-well/80 px-2.5 text-[11px] font-medium text-ink3">
+                  <Icon name="folder" size={11} />
                   {workspaceName}
                 </span>
               </div>
@@ -430,7 +451,13 @@ export function ChatPage() {
         )}
       </div>
 
-      <div className={cx("relative shrink-0 pb-4", isEmpty ? "pt-0" : "pt-1")}>
+      <div className={cx("relative shrink-0", isEmpty ? "pb-4 pt-0" : "pb-5 pt-2")}>
+        {!isEmpty ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-gradient-to-t from-canvas via-canvas/80 to-transparent"
+          />
+        ) : null}
         {!isEmpty ? (
           <JumpToBottom
             visible={jumpVisible}
@@ -442,39 +469,7 @@ export function ChatPage() {
           />
         ) : null}
 
-        <div className={cx("chat-column", isEmpty && "chat-column-compact")}>
-          {!streaming &&
-          (imageMode ||
-            videoMode ||
-            Boolean(switchingModel) ||
-            (runtime &&
-              (runtime.state === "starting" || runtime.state === "loading"))) ? (
-            <div className="mb-1 flex h-[18px] items-center gap-1.5 px-1 text-[10px] text-ink3">
-              {videoMode ? (
-                <>
-                  <Icon name="film" size={11} className="text-accent" />
-                  <span>视频模型 · 768×512 · 49 帧 · 20 步 · 发送后生成一段视频</span>
-                </>
-              ) : imageMode ? (
-                <>
-                  <Icon name="image" size={11} className="text-accent" />
-                  <span>图像模型 · 1024×1024 · 发送后生成一张图</span>
-                </>
-              ) : (
-                <>
-                  <Spinner size={10} />
-                  <span>
-                    {engine?.name}{" "}
-                    {runtime?.phase ??
-                      (switchingModel
-                        ? "切换模型"
-                        : stateLabel(runtime?.state ?? "starting"))}
-                  </span>
-                </>
-              )}
-            </div>
-          ) : null}
-
+        <div className={cx("composer-column", isEmpty && "composer-column-compact")}>
           <div className="relative">
             {slashSkills.length ? (
               <SlashMenu
@@ -492,6 +487,8 @@ export function ChatPage() {
               streaming={streaming}
               engine={engine}
               model={model}
+              runtime={runtime}
+              switchingModel={Boolean(switchingModel)}
               images={images}
               onAddImages={() => void addImages()}
               onRemoveImage={(index) => setImages((current) => current.filter((_, at) => at !== index))}
@@ -505,7 +502,9 @@ export function ChatPage() {
               imageCapable={imageCapable}
               videoMode={videoMode}
               videoCapable={videoCapable}
+              supportsChat={supportsChat}
               skillCount={skills.length}
+              slashActive={slashQuery !== null}
               onToggleImageMode={() => {
                 setImageMode((value) => !value);
                 setVideoMode(false);
@@ -513,6 +512,10 @@ export function ChatPage() {
               onToggleVideoMode={() => {
                 setVideoMode((value) => !value);
                 setImageMode(false);
+              }}
+              onExitMediaMode={() => {
+                setImageMode(false);
+                setVideoMode(false);
               }}
               onThinkingChange={(mode, effort) =>
                 void useApp.getState().updateSettings({
@@ -522,6 +525,11 @@ export function ChatPage() {
               }
             />
           </div>
+          {isEmpty ? (
+            <p className="mt-3 text-center text-[11px] tracking-[0.01em] text-ink3">
+              Enter 发送 · Shift+Enter 换行 · ⌘V 粘贴截图
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -613,7 +621,7 @@ function JumpToBottom({
       type="button"
       onClick={onClick}
       className={cx(
-        "glass-panel group absolute -top-10 left-1/2 z-20 flex h-[32px] w-[32px] -translate-x-1/2 items-center justify-center rounded-full text-ink2 transition-colors hover:text-ink tactile",
+        "glass-panel group absolute -top-11 left-1/2 z-20 flex h-[32px] w-[32px] -translate-x-1/2 items-center justify-center rounded-full text-ink2 transition-colors hover:text-ink tactile",
         closing ? "animate-popover-out pointer-events-none" : "animate-pop-in",
       )}
       aria-label="回到最新"
@@ -627,25 +635,142 @@ function JumpToBottom({
   );
 }
 
-function Welcome() {
+const welcomeStarters: Array<{
+  icon: IconName;
+  title: string;
+  hint: string;
+  prompt: string;
+}> = [
+  {
+    icon: "spark",
+    title: "梳理一个复杂概念",
+    hint: "用生活类比讲透原理",
+    prompt: "帮我用通俗的语言和类比解释一下：",
+  },
+  {
+    icon: "terminal",
+    title: "写段高质量代码",
+    hint: "附带边界条件与注释",
+    prompt: "帮我实现下面这个需求，并考虑好边界情况：\n",
+  },
+  {
+    icon: "book",
+    title: "润色或改写这段话",
+    hint: "更自然、有重点、不生硬",
+    prompt: "请帮我把下面这段文字润色得更自然清晰：\n",
+  },
+  {
+    icon: "overview",
+    title: "拆解今天的工作计划",
+    hint: "排出优先级和可执行步骤",
+    prompt: "我今天要完成这些事，帮我理清优先级和推进步骤：\n",
+  },
+];
+
+function Welcome({
+  model,
+  engine,
+  onPickModel,
+  onPickPrompt,
+}: {
+  model: string | null;
+  engine: EngineView | null;
+  onPickModel: () => void;
+  onPickPrompt: (text: string) => void;
+}) {
+  const ready = engine?.runtime.state === "ready";
   return (
-    <div className="flex flex-col items-center">
+    <div className="flex flex-col items-center py-4">
       <div
-        className="stagger-rise relative mb-4 flex h-14 w-14 items-center justify-center"
+        className="stagger-rise relative mb-5 flex h-[76px] w-[76px] items-center justify-center"
         style={{ "--stagger": 0 } as CSSProperties}
       >
-        <span className="breathing-dot pointer-events-none absolute inset-[-14px] rounded-full bg-accent-soft blur-lg" />
-        <AppMark
-          size={56}
-          className="animate-float-slow relative drop-shadow-[0_10px_24px_var(--accent-glow)]"
-        />
+        <span className="breathing-dot pointer-events-none absolute inset-[-20px] rounded-full bg-accent-soft opacity-90 blur-2xl" />
+        <div
+          className="surface-card relative flex h-[76px] w-[76px] items-center justify-center rounded-[24px] border border-line"
+          style={{
+            backgroundImage:
+              "radial-gradient(120px circle at 0% 0%, var(--accent-soft), transparent 72%), var(--surface-grad)",
+          }}
+        >
+          <AppMark
+            size={50}
+            className="animate-float-slow relative drop-shadow-[0_8px_18px_var(--accent-glow)]"
+          />
+        </div>
       </div>
       <h2
-        className="stagger-rise text-center text-[22px] font-semibold tracking-[-0.02em] text-ink"
+        className="stagger-rise text-center text-[25px] font-semibold tracking-[-0.028em] text-ink"
         style={{ "--stagger": 1 } as CSSProperties}
       >
         {greeting()}，今天想做点什么？
       </h2>
+      <div
+        className="stagger-rise mt-2.5 flex items-center justify-center"
+        style={{ "--stagger": 2 } as CSSProperties}
+      >
+        <button
+          type="button"
+          onClick={onPickModel}
+          className="tactile-trough inline-flex h-[32px] items-center gap-2 rounded-full p-[3px] pr-3 text-[12px] text-ink2 transition-[border-color,color,box-shadow,transform] duration-150 hover:border-accent-line hover:text-ink tactile"
+          title="切换模型"
+        >
+          {model ? (
+            <>
+              <span className="tactile-keycap inline-flex h-[24px] items-center gap-1.5 rounded-full px-2.5">
+                <FamilyMark id={model} size={15} className="!rounded-[4px]" />
+                <span className="max-w-[220px] truncate font-semibold text-ink">
+                  {shortModel(model)}
+                </span>
+              </span>
+              <span
+                className={cx(
+                  "h-1.5 w-1.5 shrink-0 rounded-full",
+                  ready ? "breathing-dot bg-good" : "bg-ink3/55",
+                )}
+              />
+            </>
+          ) : (
+            <span className="tactile-keycap inline-flex h-[24px] items-center gap-1.5 rounded-full px-2.5">
+              {engine ? (
+                <EngineMark engine={engine.id} accent={engine.accent} size={15} />
+              ) : (
+                <Icon name="models" size={12.5} className="text-accent" />
+              )}
+              <span className="font-medium text-ink">选择一个模型开始 · ⌘K</span>
+            </span>
+          )}
+          <Icon name="chevronDown" size={10.5} className="text-ink3" />
+        </button>
+      </div>
+
+      <div
+        className="stagger-rise mt-6 grid w-full grid-cols-2 gap-3 sm:grid-cols-4"
+        style={{ "--stagger": 3 } as CSSProperties}
+      >
+        {welcomeStarters.map((item) => (
+          <button
+            key={item.title}
+            type="button"
+            onClick={() => onPickPrompt(item.prompt)}
+            className="interactive-card surface-card group flex flex-col items-start rounded-[16px] border border-line px-3.5 py-3.5 text-left tactile"
+            style={{
+              backgroundImage:
+                "radial-gradient(150px circle at 0% 0%, color-mix(in oklab, var(--accent-fill) 6%, transparent), transparent 72%), var(--surface-grad)",
+            }}
+          >
+            <span className="icon-tile mb-2.5 flex h-7 w-7 items-center justify-center rounded-[8px] text-accent transition-transform duration-200 ease-[var(--ease-spring-snappy)] group-hover:scale-105">
+              <Icon name={item.icon} size={13.5} />
+            </span>
+            <span className="text-[12.5px] font-semibold leading-snug text-ink">
+              {item.title}
+            </span>
+            <span className="mt-0.5 text-[11px] leading-snug text-ink3">
+              {item.hint}
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -665,20 +790,20 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
         </div>
       ) : null}
       {message.skill ? (
-        <div className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2 py-[2px] text-[10px] font-medium text-accent">
-          <Icon name="spark" size={10} />
+        <div className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2.5 py-[2px] text-[11px] font-medium text-accent">
+          <Icon name="spark" size={10.5} />
           /{message.skill}
         </div>
       ) : null}
       {message.content ? (
-        <div className="max-w-[86%] rounded-[15px] rounded-tr-[5px] border border-line bg-surface px-4 py-[10px] surface-card">
-          <div className="selectable whitespace-pre-wrap text-[15px] leading-[1.6] text-ink">
+        <div className="user-bubble max-w-[84%] rounded-[20px] rounded-tr-[6px] px-4 py-2.5">
+          <div className="selectable whitespace-pre-wrap text-[14.5px] leading-[1.62] text-[var(--user-bubble-ink)]">
             {message.content}
           </div>
         </div>
       ) : null}
       <div className="mt-1 flex h-5 items-center gap-1 pr-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
-        <span className="mr-1 font-mono text-[9.5px] text-ink3">
+        <span className="mr-1 font-mono text-[10.5px] text-ink3">
           {message.createdAt
             ? new Date(message.createdAt * 1000).toLocaleTimeString([], {
                 hour: "2-digit",
@@ -745,8 +870,25 @@ const AssistantMessage = memo(function AssistantMessage({
   const showStage =
     Boolean(stage) && !content && !reasoning && !(stream?.tools.length ?? 0);
 
+  const anchorModel = message.model ?? engine?.runtime.model ?? null;
   return (
     <div className="group py-4 animate-message-in">
+      <div className="mb-2 flex items-center gap-2">
+        {anchorModel ? (
+          <FamilyMark id={anchorModel} size={20} className="!rounded-[6px]" />
+        ) : (
+          <span className="flex h-[20px] w-[20px] items-center justify-center rounded-[6px] border border-line bg-[var(--surface-grad)] shadow-[var(--shadow-control)]">
+            <AppMark size={14} />
+          </span>
+        )}
+        <span className="truncate text-[12px] font-medium text-ink2">
+          {anchorModel ? shortModel(anchorModel) : "FlashCat"}
+        </span>
+        {streaming ? (
+          <PulseDot color="var(--accent)" size={5} active className="ml-0.5" />
+        ) : null}
+      </div>
+
       {reasoning ? (
         <ReasoningRow
           text={reasoning}
@@ -855,29 +997,29 @@ function ReasoningRow({
     return lines[lines.length - 1]?.trim().slice(0, 160) ?? "";
   }, [text, open, live]);
   return (
-    <div className="mb-1">
+    <div className="surface-card mb-2.5 rounded-[14px] border border-line px-3.5 py-2">
       <button
         type="button"
         onClick={onToggle}
-        className="flex h-[22px] w-full items-center gap-1.5 text-left transition-colors hover:text-ink"
+        className="flex h-[24px] w-full items-center gap-1.5 text-left transition-colors hover:text-ink"
       >
-        <Icon name="spark" size={11} className="shrink-0 text-ink3" />
+        <Icon name="spark" size={11.5} className="shrink-0 text-accent" />
         {live && !open ? (
           <span className="shimmer-label shrink-0 text-[12.5px] font-medium">正在思考</span>
         ) : (
-          <span className="shrink-0 text-[12.5px] font-medium text-ink2">思考</span>
+          <span className="shrink-0 text-[12.5px] font-medium text-ink2">思考过程</span>
         )}
         {!live && seconds ? (
-          <span className="shrink-0 font-mono text-[10.5px] text-ink3">{seconds.toFixed(1)}s</span>
+          <span className="shrink-0 font-mono text-[11px] text-ink3">{seconds.toFixed(1)}s</span>
         ) : null}
         {tail ? (
-          <span className="min-w-0 flex-1 truncate text-[13px] text-ink3">{tail}</span>
+          <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3">{tail}</span>
         ) : (
           <span className="flex-1" />
         )}
         <Icon
           name="chevronRight"
-          size={9}
+          size={10}
           className={cx(
             "shrink-0 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
             open && "rotate-90",
@@ -885,8 +1027,8 @@ function ReasoningRow({
         />
       </button>
       <Collapsible open={open}>
-        <div className="mt-1.5 max-h-[240px] overflow-y-auto border-l-2 border-accent-line/60 pl-3">
-          <div className="selectable whitespace-pre-wrap text-[12.5px] leading-[1.7] text-ink3">
+        <div className="mt-1.5 max-h-[240px] overflow-y-auto border-l-2 border-accent-line/60 pl-3 pb-1">
+          <div className="selectable whitespace-pre-wrap text-[12.5px] leading-[1.7] text-ink2">
             {live && text.length > 2400 ? `…${text.slice(-2400)}` : text}
           </div>
         </div>
@@ -982,21 +1124,21 @@ function MessageMedia({ message }: { message: ChatMessage }) {
 function StreamingToolList({ tools }: { tools: StreamState["tools"] }) {
   const [open, setOpen] = useState(true);
   return (
-    <div className="mb-2 overflow-hidden rounded-[10px] border border-line bg-well/40">
+    <div className="surface-card mb-2.5 overflow-hidden rounded-[14px] border border-line">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex h-[28px] w-full items-center gap-2 px-2.5 text-left transition-colors hover:bg-well/60"
+        className="flex h-[32px] w-full items-center gap-2 px-3 text-left transition-colors hover:bg-well/75"
       >
-        <Icon name="tool" size={11} className="text-ink3" />
-        <span className="text-[10.5px] font-medium text-ink2">
+        <Icon name="tool" size={12} className="text-ink3" />
+        <span className="text-[12px] font-medium text-ink2">
           工具调用 {tools.length} 项
         </span>
-        <span className="ml-auto flex items-center gap-1 text-[9.5px] text-ink3">
+        <span className="ml-auto flex items-center gap-1 text-[11px] text-ink3">
           {open ? "收起" : "展开"}
           <Icon
             name="chevronRight"
-            size={9}
+            size={10}
             className={cx(
               "transition-transform duration-200 ease-[var(--ease-spring)]",
               open && "rotate-90",
@@ -1005,24 +1147,24 @@ function StreamingToolList({ tools }: { tools: StreamState["tools"] }) {
         </span>
       </button>
       <Collapsible open={open}>
-        <div className="space-y-1 border-t border-line p-2">
+        <div className="space-y-1.5 border-t border-line p-2.5">
           {tools.map((tool) => (
-            <div key={tool.callId} className="rounded-[8px] bg-surface px-2.5 py-1.5 animate-fade-in">
-              <div className="flex items-center gap-1.5">
+            <div key={tool.callId} className="rounded-[9px] border border-line/60 bg-surface px-3 py-2 animate-fade-in">
+              <div className="flex items-center gap-2">
                 {tool.status === "running" ? (
-                  <Spinner size={10} />
+                  <Spinner size={11} />
                 ) : (
                   <span className="inline-flex animate-pop-in">
-                    <Icon name="check" size={10} className="text-good" />
+                    <Icon name="check" size={11} className="text-good" />
                   </span>
                 )}
                 <Tag>{tool.name}</Tag>
-                <span className="truncate font-mono text-[9.5px] text-ink3">
+                <span className="truncate font-mono text-[11px] text-ink3">
                   {tool.arguments}
                 </span>
               </div>
               {tool.result ? (
-                <pre className="selectable mt-1 max-h-[120px] overflow-auto whitespace-pre-wrap font-mono text-[9.5px] leading-4 text-ink3">
+                <pre className="selectable mt-1.5 max-h-[120px] overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-[1.55] text-ink3">
                   {tool.result.slice(0, 1200)}
                 </pre>
               ) : null}
@@ -1044,19 +1186,19 @@ function ToolCalls({
   const [open, setOpen] = useState(calls.length <= 2);
   if (!calls.length) return null;
   return (
-    <div className="mb-2 overflow-hidden rounded-[10px] border border-line bg-well/40">
+    <div className="surface-card mb-2.5 overflow-hidden rounded-[14px] border border-line">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex h-[28px] w-full items-center gap-2 px-2.5 text-left transition-colors hover:bg-well/60"
+        className="flex h-[32px] w-full items-center gap-2 px-3 text-left transition-colors hover:bg-well/75"
       >
-        <Icon name="tool" size={11} className="text-ink3" />
-        <span className="text-[10.5px] font-medium text-ink2">工具调用 {calls.length} 项</span>
-        <span className="ml-auto flex items-center gap-1 text-[9.5px] text-ink3">
+        <Icon name="tool" size={12} className="text-ink3" />
+        <span className="text-[12px] font-medium text-ink2">工具调用 {calls.length} 项</span>
+        <span className="ml-auto flex items-center gap-1 text-[11px] text-ink3">
           {open ? "收起" : "展开"}
           <Icon
             name="chevronRight"
-            size={9}
+            size={10}
             className={cx(
               "transition-transform duration-200 ease-[var(--ease-spring)]",
               open && "rotate-90",
@@ -1065,18 +1207,18 @@ function ToolCalls({
         </span>
       </button>
       <Collapsible open={open}>
-        <div className="space-y-1.5 border-t border-line p-2">
+        <div className="space-y-1.5 border-t border-line p-2.5">
           {calls.map((call) => (
-            <div key={call.id || call.name} className="rounded-lg bg-surface px-2.5 py-2">
-              <div className="flex items-center gap-1.5">
+            <div key={call.id || call.name} className="rounded-[9px] border border-line/60 bg-surface px-3 py-2">
+              <div className="flex items-center gap-2">
                 <Tag>{call.name || "tool"}</Tag>
-                <span className="truncate font-mono text-[10px] text-ink3">{call.id}</span>
+                <span className="truncate font-mono text-[11px] text-ink3">{call.id}</span>
               </div>
-              <pre className="selectable mt-1 max-h-[120px] overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-4 text-ink2">
+              <pre className="selectable mt-1.5 max-h-[120px] overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-[1.55] text-ink2">
                 {call.arguments || "{}"}
               </pre>
               {results.find((result) => result.callId === call.id) ? (
-                <pre className="selectable mt-1 max-h-[160px] overflow-auto whitespace-pre-wrap rounded-[6px] bg-well px-2 py-1.5 font-mono text-[9.5px] leading-4 text-ink3">
+                <pre className="selectable mt-1.5 max-h-[160px] overflow-auto whitespace-pre-wrap rounded-[7px] bg-well px-2.5 py-2 font-mono text-[11px] leading-[1.55] text-ink3">
                   {results.find((result) => result.callId === call.id)?.content}
                 </pre>
               ) : null}
@@ -1129,44 +1271,50 @@ function SlashMenu({
   return (
     <div
       role="listbox"
-      className="absolute bottom-[calc(100%+7px)] left-0 right-0 z-30 overflow-hidden rounded-[13px] border border-line bg-surface p-1 shadow-[var(--rim-light),var(--shadow-float)] animate-pop-in"
+      className="glass-panel absolute bottom-[calc(100%+10px)] left-0 right-0 z-30 overflow-hidden rounded-[16px] p-1.5 animate-pop-in"
     >
-      <div className="flex items-center gap-1.5 px-2 pb-1 pt-1.5 text-[9.5px] uppercase tracking-[0.08em] text-ink3">
-        <Icon name="spark" size={10} className="text-accent" />
+      <div className="flex items-center gap-1.5 px-2.5 pb-1.5 pt-1 text-[10.5px] font-medium tracking-[0.04em] text-ink3">
+        <Icon name="spark" size={11} className="text-accent" />
         技能 · ↑↓ 选择，Enter 确认
       </div>
-      {skills.map((skill, row) => (
-        <button
-          key={`${skill.scope}:${skill.id}`}
-          type="button"
-          role="option"
-          aria-selected={row === index}
-          onMouseDown={(event) => {
-            event.preventDefault();
-            onPick(skill);
-          }}
-          className={cx(
-            "flex w-full items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-left transition-colors",
-            row === index ? "bg-accent-soft" : "hover:bg-well",
-          )}
-        >
-          <span
+      {skills.map((skill, row) => {
+        const active = row === index;
+        return (
+          <button
+            key={`${skill.scope}:${skill.id}`}
+            type="button"
+            role="option"
+            aria-selected={active}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              onPick(skill);
+            }}
             className={cx(
-              "flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px]",
-              row === index ? "bg-surface/60 text-accent" : "bg-well text-ink3",
+              "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors",
+              active ? "bg-accent-soft" : "hover:bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]",
             )}
           >
-            <Icon name="book" size={12} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[12px] font-medium text-ink">/{skill.id}</span>
-            <span className="block truncate text-[10px] text-ink3">{skill.description}</span>
-          </span>
-          <span className="shrink-0 font-mono text-[9.5px] text-ink3">
-            {skill.workspaceId ? "项目" : "全局"}
-          </span>
-        </button>
-      ))}
+            <span
+              className={cx(
+                "flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px]",
+                active ? "bg-surface/80 text-accent" : "bg-well text-ink3",
+              )}
+            >
+              <Icon name="book" size={13} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[12.5px] font-medium text-ink">/{skill.id}</span>
+              <span className="block truncate text-[11px] text-ink3">{skill.description}</span>
+            </span>
+            <Tag>{skill.workspaceId ? "项目" : "全局"}</Tag>
+            {active ? (
+              <kbd className="rounded-[5px] border border-accent-line/60 bg-surface/80 px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                ↵
+              </kbd>
+            ) : null}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -1180,6 +1328,8 @@ function Composer({
   streaming,
   engine,
   model,
+  runtime,
+  switchingModel,
   images,
   onAddImages,
   onRemoveImage,
@@ -1193,9 +1343,12 @@ function Composer({
   imageCapable,
   videoMode,
   videoCapable,
+  supportsChat,
   skillCount,
+  slashActive,
   onToggleImageMode,
   onToggleVideoMode,
+  onExitMediaMode,
   onThinkingChange,
 }: {
   value: string;
@@ -1206,6 +1359,8 @@ function Composer({
   streaming: boolean;
   engine: EngineView | null;
   model: string | null;
+  runtime: EngineView["runtime"] | undefined;
+  switchingModel: boolean;
   images: string[];
   onAddImages: () => void;
   onRemoveImage: (index: number) => void;
@@ -1219,152 +1374,239 @@ function Composer({
   imageCapable: boolean;
   videoMode: boolean;
   videoCapable: boolean;
+  supportsChat: boolean;
   skillCount: number;
+  slashActive: boolean;
   onToggleImageMode: () => void;
   onToggleVideoMode: () => void;
+  onExitMediaMode: () => void;
   onThinkingChange: (mode: Settings["thinkingMode"], effort?: Settings["reasoningEffort"]) => void;
 }) {
   const canSend = value.trim().length > 0 || images.length > 0;
+  const startingEngine =
+    !streaming &&
+    (switchingModel ||
+      (runtime && (runtime.state === "starting" || runtime.state === "loading")));
+  const showBanner = !streaming && (videoMode || imageMode || startingEngine);
+
   return (
-    <div className="rounded-[18px] border border-line bg-surface/92 px-3 pb-2 pt-2 backdrop-blur-xl surface-card transition-[border-color,box-shadow] duration-200 focus-within:border-accent-line focus-within:shadow-[0_0_0_3px_var(--accent-soft),var(--shadow-float)]">
-      {images.length ? (
-        <div className="flex flex-wrap gap-1.5 px-1 pb-2">
-          {images.map((path, index) => (
-            <div key={path} className="group relative animate-pop-in">
-              <LocalImage
-                path={path}
-                className="h-[52px] w-[52px] rounded-[9px] border border-line object-cover"
-              />
-              <button
-                type="button"
-                onClick={() => onRemoveImage(index)}
-                className="absolute -right-1.5 -top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full border border-line bg-surface text-ink3 shadow-sm transition-colors hover:text-bad tactile"
-                aria-label="移除图片"
-              >
-                <Icon name="close" size={9} />
-              </button>
-            </div>
-          ))}
+    <div
+      onClick={(event) => {
+        const target = event.target as HTMLElement;
+        if (target.closest("button, input, textarea, [role='slider'], [role='dialog']")) return;
+        textareaRef.current?.focus();
+      }}
+      className="composer-shell overflow-visible rounded-[24px]"
+    >
+      <Collapsible open={Boolean(showBanner)}>
+        <div className="flex items-center gap-2 rounded-t-[21px] border-b border-line/60 bg-[color-mix(in_oklab,var(--ink)_2.8%,transparent)] px-4 py-1.5 text-[11.5px] text-ink2 dark:bg-white/[0.03]">
+          {videoMode ? (
+            <>
+              <Icon name="film" size={12.5} className="shrink-0 text-accent" />
+              <span className="min-w-0 flex-1 truncate">
+                视频生成 · 768×512 · 49 帧 · 20 步
+              </span>
+              {supportsChat ? (
+                <button
+                  type="button"
+                  onClick={onExitMediaMode}
+                  className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
+                >
+                  退出
+                </button>
+              ) : null}
+            </>
+          ) : imageMode ? (
+            <>
+              <Icon name="image" size={12.5} className="shrink-0 text-accent" />
+              <span className="min-w-0 flex-1 truncate">
+                图像生成 · 1024×1024 · 发送后生成画面
+              </span>
+              {supportsChat ? (
+                <button
+                  type="button"
+                  onClick={onExitMediaMode}
+                  className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
+                >
+                  退出
+                </button>
+              ) : null}
+            </>
+          ) : startingEngine ? (
+            <>
+              <Spinner size={11.5} />
+              <span className="min-w-0 flex-1 truncate text-ink3">
+                {engine?.name}{" "}
+                {runtime?.phase ??
+                  (switchingModel
+                    ? "正在切换模型…"
+                    : stateLabel(runtime?.state ?? "starting"))}
+              </span>
+            </>
+          ) : null}
         </div>
-      ) : null}
-      <TypedTextarea
-        value={value}
-        onChange={onChange}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-        placeholder={
-          videoMode
-            ? "描述想生成的视频…"
-            : imageMode
-              ? "描述想生成的画面…"
-              : skillCount
-                ? "问问 FlashCat，或输入 / 使用技能"
-                : "问问 FlashCat"
-        }
-        textareaRef={textareaRef}
-      />
-      <div className="mt-1 flex items-center gap-1">
-        <button
-          type="button"
-          onClick={onAddImages}
-          title="添加图片"
-          className="flex h-[28px] w-[28px] items-center justify-center rounded-full text-ink3 transition-colors duration-150 hover:bg-well hover:text-ink tactile"
-        >
-          <Icon name="plus" size={15} />
-        </button>
-        {skillCount ? (
-          <button
-            type="button"
-            onClick={() => {
-              onChange("/");
-              window.requestAnimationFrame(() => textareaRef.current?.focus());
-            }}
-            title="使用技能"
-            className="flex h-[28px] w-[28px] items-center justify-center rounded-full text-ink3 transition-colors duration-150 hover:bg-well hover:text-ink tactile"
-          >
-            <Icon name="spark" size={14} />
-          </button>
+      </Collapsible>
+
+      <div className="px-3.5 pb-1.5 pt-3">
+        {images.length ? (
+          <div className="mb-2 flex flex-wrap items-center gap-2 border-b border-line/50 pb-2">
+            {images.map((path, index) => (
+              <div key={path} className="group relative animate-pop-in">
+                <LocalImage
+                  path={path}
+                  className="h-[52px] w-[52px] rounded-[10px] border border-line/80 object-cover shadow-xs transition-transform duration-150 group-hover:scale-[1.02]"
+                />
+                <button
+                  type="button"
+                  onClick={() => onRemoveImage(index)}
+                  className="absolute -right-1.5 -top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full border border-line bg-surface text-ink3 shadow-sm transition-colors hover:border-line-strong hover:text-bad tactile"
+                  aria-label="移除图片"
+                >
+                  <Icon name="close" size={9.5} />
+                </button>
+              </div>
+            ))}
+            <span className="ml-auto self-end font-mono text-[10.5px] text-ink3">
+              {images.length}/{MAX_ATTACHMENTS}
+            </span>
+          </div>
         ) : null}
-        {imageCapable ? (
-          <button
-            type="button"
-            onClick={onToggleImageMode}
-            title={imageMode ? "切换到对话模式" : "切换到画图模式"}
-            className={cx(
-              "inline-flex h-[28px] items-center gap-1 rounded-full px-2 text-[10.5px] transition-colors duration-150 tactile",
-              imageMode
-                ? "bg-accent-soft text-accent"
-                : "text-ink3 hover:bg-well",
-            )}
-          >
-            <Icon name={imageMode ? "image" : "chat"} size={12} />
-            {imageMode ? "画图" : "对话"}
-          </button>
-        ) : null}
-        {videoCapable ? (
-          <button
-            type="button"
-            onClick={onToggleVideoMode}
-            title={videoMode ? "切换到对话模式" : "切换到视频模式"}
-            className={cx(
-              "inline-flex h-[28px] items-center gap-1 rounded-full px-2 text-[10.5px] transition-colors duration-150 tactile",
-              videoMode
-                ? "bg-accent-soft text-accent"
-                : "text-ink3 hover:bg-well",
-            )}
-          >
-            <Icon name="film" size={12} />
-            视频
-          </button>
-        ) : null}
-        <div className="flex min-w-0 flex-1 justify-center">
-          <button
-            type="button"
-            onClick={onPickModel}
-            className="flex min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] text-ink2 transition-colors duration-150 hover:bg-well hover:text-ink tactile"
-            title={model ?? "选择模型"}
-          >
-            {engine ? (
-              <EngineMark engine={engine.id} accent={engine.accent} size={16} />
-            ) : (
-              <Icon name="models" size={13} />
-            )}
-            <span className="max-w-[340px] truncate font-medium">{shortModel(model)}</span>
-            <Icon name="chevronDown" size={10} className="text-ink3" />
-          </button>
-        </div>
-        <ThinkingSlider
-          mode={thinkingMode}
-          effort={reasoningEffort}
-          onChange={onThinkingChange}
-          onOpenParams={onOpenParams}
+
+        <TypedTextarea
+          value={value}
+          onChange={onChange}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+          placeholder={
+            videoMode
+              ? "描述想生成的视频…"
+              : imageMode
+                ? "描述想生成的画面…"
+                : skillCount
+                  ? "问问 FlashCat，或输入 / 使用技能"
+                  : "问问 FlashCat"
+          }
+          textareaRef={textareaRef}
         />
-        {streaming ? (
+      </div>
+
+      <div className="flex items-center gap-2 px-2 pb-2 pt-0.5">
+        <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            onClick={onStop}
-            className="relative ml-1 flex h-[28px] w-[28px] items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--bad)_14%,transparent)] text-bad transition-colors hover:bg-[color-mix(in_oklab,var(--bad)_22%,transparent)] tactile"
-            aria-label="停止生成"
+            onClick={onAddImages}
+            disabled={images.length >= MAX_ATTACHMENTS}
+            title={images.length >= MAX_ATTACHMENTS ? `最多附 ${MAX_ATTACHMENTS} 张图片` : "添加图片"}
+            className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-ink2 transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink disabled:pointer-events-none disabled:opacity-35 tactile"
           >
-            <PulseDot color="var(--bad)" size={28} className="pointer-events-none absolute inset-0 opacity-20" />
-            <Icon name="stop" size={11} className="relative" />
+            <Icon name="plus" size={15} strokeWidth={1.8} />
           </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onSend}
-            disabled={!canSend}
-            className={cx(
-              "ml-1 flex h-[28px] w-[28px] items-center justify-center rounded-full transition-[background-color,color,transform,box-shadow,filter] duration-200 ease-[var(--ease-spring)]",
-              canSend
-                ? "bg-accent-fill text-on-accent shadow-[0_2px_10px_-2px_var(--accent-glow)] hover:scale-105 hover:brightness-105 active:scale-92"
-                : "bg-well text-ink3",
-            )}
-            aria-label="发送"
-          >
-            <Icon name="arrowUp" size={14} strokeWidth={2} />
-          </button>
-        )}
+          {skillCount ? (
+            <button
+              type="button"
+              onClick={() => {
+                onChange("/");
+                window.requestAnimationFrame(() => textareaRef.current?.focus());
+              }}
+              title="使用技能  /"
+              className={cx(
+                "flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors duration-150 tactile",
+                slashActive
+                  ? "bg-accent-soft text-accent"
+                  : "text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink",
+              )}
+            >
+              <Icon name="slash" size={14.5} strokeWidth={1.65} />
+            </button>
+          ) : null}
+          {imageCapable ? (
+            <button
+              type="button"
+              onClick={onToggleImageMode}
+              title={imageMode ? "切换到对话模式" : "切换到画图模式"}
+              className={cx(
+                "inline-flex h-[28px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 tactile",
+                imageMode
+                  ? "border-accent-line/60 bg-accent-soft text-accent"
+                  : "border-transparent text-ink3 hover:bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)] hover:text-ink2",
+              )}
+            >
+              <Icon name="image" size={12.5} />
+              画图
+            </button>
+          ) : null}
+          {videoCapable ? (
+            <button
+              type="button"
+              onClick={onToggleVideoMode}
+              title={videoMode ? "切换到对话模式" : "切换到视频模式"}
+              className={cx(
+                "inline-flex h-[28px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 tactile",
+                videoMode
+                  ? "border-accent-line/60 bg-accent-soft text-accent"
+                  : "border-transparent text-ink3 hover:bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)] hover:text-ink2",
+              )}
+            >
+              <Icon name="film" size={12.5} />
+              视频
+            </button>
+          ) : null}
+        </div>
+
+        <div className="ml-auto flex min-w-0 items-center gap-1.5">
+          <div className="composer-tray flex h-[30px] min-w-0 items-center rounded-full p-[2px]">
+            <button
+              type="button"
+              onClick={onPickModel}
+              className="composer-tray-btn flex h-[26px] min-w-0 max-w-[210px] items-center gap-1.5 rounded-full px-2 text-[12px] text-ink2 transition-[background-color,color,box-shadow] duration-150 hover:text-ink tactile"
+              title={model ?? "选择模型"}
+            >
+              {engine ? (
+                <EngineMark engine={engine.id} accent={engine.accent} size={15} />
+              ) : (
+                <Icon name="models" size={12.5} />
+              )}
+              <span className="truncate font-medium text-ink">{shortModel(model)}</span>
+              <Icon name="chevronDown" size={10} className="shrink-0 text-ink3" />
+            </button>
+
+            <span aria-hidden="true" className="mx-0.5 h-3 w-px shrink-0 bg-line-strong/55" />
+
+            <ThinkingSlider
+              mode={thinkingMode}
+              effort={reasoningEffort}
+              onChange={onThinkingChange}
+              onOpenParams={onOpenParams}
+            />
+          </div>
+
+          {streaming ? (
+            <button
+              type="button"
+              onClick={onStop}
+              className="relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--bad)_14%,transparent)] text-bad transition-colors hover:bg-[color-mix(in_oklab,var(--bad)_22%,transparent)] tactile"
+              aria-label="停止生成"
+            >
+              <PulseDot color="var(--bad)" size={30} className="pointer-events-none absolute inset-0 opacity-20" />
+              <Icon name="stop" size={11} className="relative" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onSend}
+              disabled={!canSend}
+              className={cx(
+                "flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform,box-shadow,filter] duration-180 ease-[var(--ease-spring)]",
+                canSend
+                  ? "btn-primary-tactile text-on-accent hover:scale-[1.05] hover:brightness-105 active:scale-95"
+                  : "bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] text-ink3/55 dark:bg-white/[0.07] dark:text-ink3/50",
+              )}
+              aria-label="发送"
+            >
+              <Icon name="arrowUp" size={14.5} strokeWidth={2.2} />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1414,41 +1656,39 @@ function ParamsModal({
       }
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-4">
           <label className="block">
-            <span className="mb-1 flex items-baseline justify-between text-[11px] text-ink2">
-              温度 <span className="font-mono text-[10px] text-ink3">{draft.temperature.toFixed(2)}</span>
+            <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-ink2">
+              温度 <span className="font-mono text-[11px] text-ink3">{draft.temperature.toFixed(2)}</span>
             </span>
-            <input
-              type="range"
+            <Slider
               min={0}
               max={2}
               step={0.05}
               value={draft.temperature}
-              onChange={(event) => setDraft({ ...draft, temperature: Number(event.target.value) })}
-              className="w-full accent-[var(--accent-fill)]"
+              label="温度"
+              onChange={(temperature) => setDraft({ ...draft, temperature })}
             />
           </label>
           <label className="block">
-            <span className="mb-1 flex items-baseline justify-between text-[11px] text-ink2">
-              Top P <span className="font-mono text-[10px] text-ink3">{draft.topP.toFixed(2)}</span>
+            <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-ink2">
+              Top P <span className="font-mono text-[11px] text-ink3">{draft.topP.toFixed(2)}</span>
             </span>
-            <input
-              type="range"
+            <Slider
               min={0}
               max={1}
               step={0.01}
               value={draft.topP}
-              onChange={(event) => setDraft({ ...draft, topP: Number(event.target.value) })}
-              className="w-full accent-[var(--accent-fill)]"
+              label="Top P"
+              onChange={(topP) => setDraft({ ...draft, topP })}
             />
           </label>
         </div>
 
         <label className="block">
-          <span className="mb-1.5 flex items-baseline justify-between text-[11px] text-ink2">
+          <span className="mb-1.5 flex items-baseline justify-between text-[12px] font-medium text-ink2">
             最大输出
-            <span className="text-[9.5px] text-ink3">留空 = 模型自身上限</span>
+            <span className="text-[11px] font-normal text-ink3">留空 = 模型自身上限</span>
           </span>
           <Input
             type="number"
@@ -1460,7 +1700,7 @@ function ParamsModal({
         </label>
 
         <div>
-          <span className="mb-1.5 block text-[11px] text-ink2">思考模式</span>
+          <span className="mb-1.5 block text-[12px] font-medium text-ink2">思考模式</span>
           <Segmented
             value={draft.thinkingMode}
             onChange={(value) => setDraft({ ...draft, thinkingMode: value })}
@@ -1470,7 +1710,7 @@ function ParamsModal({
             ]}
           />
           {draft.thinkingMode === "on" ? (
-            <div className="mt-2">
+            <div className="mt-2.5">
               <Segmented
                 size="sm"
                 value={draft.reasoningEffort}
@@ -1487,7 +1727,7 @@ function ParamsModal({
         </div>
 
         <label className="block">
-          <span className="mb-1.5 block text-[11px] text-ink2">系统提示</span>
+          <span className="mb-1.5 block text-[12px] font-medium text-ink2">系统提示</span>
           <Textarea
             rows={3}
             value={draft.systemPrompt}

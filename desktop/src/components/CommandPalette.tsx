@@ -352,33 +352,33 @@ export function CommandPalette() {
         aria-modal="true"
         aria-label="命令面板"
         className={cx(
-          "glass-panel relative flex w-full max-w-[560px] flex-col overflow-hidden rounded-[18px]",
+          "glass-panel relative flex w-full max-w-[580px] flex-col overflow-hidden rounded-[18px]",
           closing ? "animate-modal-out pointer-events-none" : "animate-modal-in",
         )}
       >
-        <div className="flex h-[48px] items-center gap-2.5 border-b border-line px-4">
-          <Icon name="search" size={15} className="shrink-0 text-ink3" />
+        <div className="flex h-[52px] items-center gap-3 border-b border-line px-4">
+          <Icon name="search" size={16} className="shrink-0 text-ink3" />
           <input
             ref={inputRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="跳转页面、执行操作或切换本机模型…"
-            className="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-ink3"
+            className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink3"
           />
-          <kbd className="rounded-[5px] border border-line bg-well px-1.5 py-0.5 font-mono text-[10px] text-ink3">
+          <kbd className="rounded-[6px] border border-line bg-well px-1.5 py-0.5 font-mono text-[10.5px] text-ink3">
             Esc
           </kbd>
         </div>
 
-        <div ref={listRef} className="max-h-[400px] overflow-y-auto p-2">
+        <div ref={listRef} className="max-h-[410px] overflow-y-auto p-2">
           {grouped.length === 0 ? (
-            <div className="py-10 text-center text-[12px] text-ink3">
+            <div className="py-12 text-center text-[12.5px] text-ink3">
               没有匹配的命令或模型
             </div>
           ) : (
             grouped.map((section) => (
-              <div key={section.group} className="mb-2 last:mb-0">
-                <div className="px-2.5 py-1 text-[10.5px] font-medium tracking-[0.2px] text-ink3">
+              <div key={section.group} className="mb-2.5 last:mb-0">
+                <div className="px-2.5 py-1 text-[11px] font-medium tracking-[0.02em] text-ink3">
                   {section.group}
                 </div>
                 {section.rows.map(({ item, index }) => {
@@ -394,22 +394,22 @@ export function CommandPalette() {
                         void item.run();
                       }}
                       className={cx(
-                        "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors duration-100 tactile",
+                        "flex w-full items-center gap-2.5 rounded-[11px] px-2.5 py-2 text-left transition-colors duration-100 tactile",
                         selected
-                          ? "bg-accent-soft text-ink"
-                          : "text-ink2 hover:bg-well/70",
+                          ? "tactile-keycap text-ink"
+                          : "border border-transparent text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)]",
                       )}
                     >
                       {item.engine ? (
                         <EngineMark
                           engine={item.engine.id}
                           accent={item.engine.accent}
-                          size={20}
+                          size={22}
                         />
                       ) : item.icon ? (
                         <span
                           className={cx(
-                            "flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px]",
+                            "icon-tile flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px]",
                             selected ? "text-accent" : "text-ink3",
                           )}
                         >
@@ -419,32 +419,32 @@ export function CommandPalette() {
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className="truncate text-[12.5px] font-medium text-ink">
+                          <span className="truncate text-[13px] font-medium text-ink">
                             {item.label}
                           </span>
                           {item.model?.quantization ? (
-                            <Pill tone="neutral" className="h-[17px] px-1.5 font-mono text-[9.5px]">
+                            <Pill tone="neutral" className="h-[18px] px-1.5 font-mono text-[10px]">
                               {item.model.quantization}
                             </Pill>
                           ) : null}
                           {item.loaded ? (
-                            <Pill tone="good" dot className="h-[17px] px-1.5 text-[9.5px]">
+                            <Pill tone="good" dot className="h-[18px] px-1.5 text-[10px]">
                               常驻
                             </Pill>
                           ) : null}
                         </div>
                         {item.subtitle ? (
-                          <div className="truncate text-[10.5px] text-ink3">
+                          <div className="truncate text-[11px] text-ink3">
                             {item.subtitle}
                           </div>
                         ) : null}
                       </div>
 
                       {item.active ? (
-                        <Icon name="check" size={12} className="shrink-0 text-accent" />
+                        <Icon name="check" size={13} className="shrink-0 text-accent" />
                       ) : null}
                       {item.shortcut ? (
-                        <kbd className="shrink-0 rounded-[5px] border border-line bg-well/80 px-1.5 py-0.5 font-mono text-[10px] text-ink3">
+                        <kbd className="tactile-pill-well shrink-0 rounded-[5px] px-1.5 py-0.5 font-mono text-[10.5px] text-ink2">
                           {item.shortcut}
                         </kbd>
                       ) : null}
@@ -456,7 +456,7 @@ export function CommandPalette() {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-line px-3.5 py-2 text-[10.5px] text-ink3">
+        <div className="flex items-center justify-between border-t border-line bg-well/35 px-4 py-2 text-[11px] text-ink3">
           <span>↑↓ 选择 · ↵ 执行 · Esc 关闭</span>
           <span className="num">{filtered.length} 项</span>
         </div>

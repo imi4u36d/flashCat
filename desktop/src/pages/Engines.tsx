@@ -10,13 +10,17 @@ import {
   Drawer,
   EngineMark,
   Field,
+  IconButton,
   Input,
+  MenuDivider,
+  MenuItem,
   Modal,
   Pill,
   Popover,
   PulseDot,
   SectionHeader,
   Switch,
+  cx,
   engineColor,
   useClickOutside,
 } from "../components/ui";
@@ -198,22 +202,25 @@ export function EnginesPage() {
               <Card
                 key={engine.id}
                 interactive
-                className={`stagger-item relative px-[18px] py-[17px]${installMenu ? " z-20" : ""}`}
+                className={cx(
+                  "stagger-item relative flex flex-col rounded-[18px] p-5",
+                  engine.active && running && "border-accent-line/65",
+                  installMenu && "z-20",
+                )}
                 style={
                   {
                     "--stagger": index,
-                    backgroundImage:
-                      engine.active && running
-                        ? `radial-gradient(240px circle at 0% 0%, color-mix(in oklab, ${accent} 10%, transparent), transparent 70%)`
-                        : undefined,
+                    backgroundImage: `radial-gradient(280px circle at 0% 0%, color-mix(in oklab, ${accent} ${engine.active && running ? 13 : 7}%, transparent), transparent 70%), var(--surface-grad)`,
                   } as CSSProperties
                 }
               >
-                <div className="flex items-start gap-3">
-                  <EngineMark engine={engine.id} accent={engine.accent} size={36} />
+                <div className="flex items-start gap-3.5">
+                  <span className="icon-tile flex shrink-0 items-center justify-center rounded-[13px] p-1.5">
+                    <EngineMark engine={engine.id} accent={engine.accent} size={32} />
+                  </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">
+                      <h3 className="text-[14.5px] font-semibold tracking-[-0.01em] text-ink">
                         {engine.name}
                       </h3>
                       {engine.installed ? (
@@ -226,7 +233,7 @@ export function EnginesPage() {
                         </Pill>
                       )}
                       {engine.active && running ? (
-                        <span className="inline-flex items-center gap-1.5 text-[10px] text-ink2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink2">
                           <PulseDot
                             color={runtime.state === "ready" ? "var(--good)" : "var(--warn)"}
                             size={5}
@@ -243,7 +250,7 @@ export function EnginesPage() {
                               ? `上游 ${upstreamUpdate.version}；pack 归档 v${packUpdate}`
                               : undefined
                           }
-                          className="rounded-full border border-accent-line bg-accent-soft px-1.5 py-px text-[9.5px] font-medium text-accent"
+                          className="rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors hover:brightness-95"
                         >
                           v{packUpdate} 可更新
                         </button>
@@ -252,13 +259,13 @@ export function EnginesPage() {
                           type="button"
                           onClick={() => void api.openPath(upstreamUpdate.pageUrl)}
                           title={`GitHub 上游 ${upstreamUpdate.version}；应用内安装仍使用 pack 索引归档`}
-                          className="rounded-full border border-accent-line bg-accent-soft px-1.5 py-px text-[9.5px] font-medium text-accent"
+                          className="rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors hover:brightness-95"
                         >
                           上游 v{upstreamUpdate.version}
                         </button>
                       ) : null}
                     </div>
-                    <div className="mt-1 flex items-center gap-1 text-[10.5px] text-ink3">
+                    <div className="mt-1 flex items-center gap-1.5 text-[11.5px] text-ink3">
                       <span className="font-mono">
                         {engine.installed ? `v${engine.installed.version}` : "—"}
                       </span>
@@ -280,84 +287,99 @@ export function EnginesPage() {
                   <div className="flex shrink-0 items-center gap-1">
                     {engine.installed ? (
                       <>
-                        <button
-                          type="button"
+                        <IconButton
+                          size="iconSm"
+                          variant="ghost"
+                          icon="sliders"
+                          label="引擎配置"
                           onClick={() => setConfigTarget(engine)}
-                          className="flex h-7 w-7 items-center justify-center rounded-full text-ink3 transition-colors hover:bg-well hover:text-ink tactile"
-                          title="引擎配置"
-                        >
-                          <Icon name="sliders" size={14} />
-                        </button>
-                        <button
-                          type="button"
+                        />
+                        <IconButton
+                          size="iconSm"
+                          variant="secondary"
+                          pill
+                          icon="more"
+                          label="更多"
                           onClick={() => setMenuFor(installMenu ? null : engine.id)}
-                          className="flex h-7 w-7 items-center justify-center rounded-full border border-line text-ink3 transition-colors hover:border-line-strong hover:text-ink tactile"
-                          title="更多"
-                        >
-                          <Icon name="more" size={13} />
-                        </button>
+                        />
                         <Popover
                           ref={installMenu ? menuRef : undefined}
                           open={installMenu}
-                          className="absolute right-3 top-[46px] z-30 w-[168px] py-1"
+                          className="absolute right-4 top-[52px] z-30 w-[180px]"
                         >
-                          <EngineMenuItem icon="play" label="启动" onClick={() => { setMenuFor(null); void start(engine); }} />
-                          <EngineMenuItem icon="stop" label="停止" onClick={() => { setMenuFor(null); setConfirm({ kind: "stop", engine }); }} />
-                          <EngineMenuItem icon="refresh" label="重启" onClick={() => { setMenuFor(null); setConfirm({ kind: "restart", engine }); }} />
-                          <div className="my-1 h-px bg-line" />
-                          <EngineMenuItem icon="pin" label="设为默认" onClick={() => void setDefault(engine)} />
-                          <EngineMenuItem icon="download" label="安装 / 更新运行时…" onClick={() => { setMenuFor(null); setInstallTarget(engine); }} />
+                          <MenuItem icon="play" label="启动" onClick={() => { setMenuFor(null); void start(engine); }} />
+                          <MenuItem icon="stop" label="停止" onClick={() => { setMenuFor(null); setConfirm({ kind: "stop", engine }); }} />
+                          <MenuItem icon="refresh" label="重启" onClick={() => { setMenuFor(null); setConfirm({ kind: "restart", engine }); }} />
+                          <MenuDivider />
+                          <MenuItem icon="pin" label="设为默认" onClick={() => void setDefault(engine)} />
+                          <MenuItem icon="download" label="安装 / 更新运行时…" onClick={() => { setMenuFor(null); setInstallTarget(engine); }} />
                           {engine.installed?.removable ? (
-                            <EngineMenuItem
+                            <MenuItem
                               icon="trash"
                               label="卸载运行时…"
+                              danger
                               onClick={() => {
                                 setMenuFor(null);
                                 if (engine.installed) setRemoveTarget({ engine, version: engine.installed.version });
                               }}
                             />
                           ) : null}
-                          <EngineMenuItem icon="folder" label="显示 pack" onClick={() => { setMenuFor(null); if (engine.installed) void api.revealPath(engine.installed.root); }} />
-                          <EngineMenuItem icon="external" label="上游仓库" onClick={() => { setMenuFor(null); if (engine.upstreamRepository) void api.openPath(`https://github.com/${engine.upstreamRepository}`); }} />
-                          <EngineMenuItem icon="logs" label="查看日志" onClick={() => { setMenuFor(null); setPage("logs"); }} />
+                          <MenuItem icon="folder" label="显示 pack" onClick={() => { setMenuFor(null); if (engine.installed) void api.revealPath(engine.installed.root); }} />
+                          <MenuItem icon="external" label="上游仓库" onClick={() => { setMenuFor(null); if (engine.upstreamRepository) void api.openPath(`https://github.com/${engine.upstreamRepository}`); }} />
+                          <MenuItem icon="logs" label="查看日志" onClick={() => { setMenuFor(null); setPage("logs"); }} />
                         </Popover>
                         {running ? (
-                          <button
-                            type="button"
+                          <Button
+                            size="xs"
+                            variant="danger"
+                            icon="stop"
+                            loading={busy === `stop:${engine.id}`}
                             onClick={() => setConfirm({ kind: "stop", engine })}
-                            disabled={busy === `stop:${engine.id}`}
-                            className="ml-1 inline-flex h-[28px] items-center gap-1 rounded-[8px] bg-[color-mix(in_oklab,var(--bad)_10%,transparent)] px-2.5 text-[11.5px] font-medium text-bad transition-colors hover:bg-[color-mix(in_oklab,var(--bad)_16%,transparent)] tactile"
+                            className="ml-1"
                           >
-                            <Icon name="stop" size={10} />
                             停止
-                          </button>
+                          </Button>
                         ) : (
-                          <button
-                            type="button"
+                          <Button
+                            size="xs"
+                            variant="soft"
+                            icon="play"
+                            loading={busy === `start:${engine.id}`}
                             onClick={() => void start(engine)}
-                            disabled={busy === `start:${engine.id}`}
-                            className="ml-1 inline-flex h-[28px] items-center gap-1 rounded-[8px] border border-accent-line bg-accent-soft px-2.5 text-[11.5px] font-medium text-accent transition-[filter,transform] hover:brightness-[0.98] tactile"
+                            className="ml-1"
                           >
-                            <Icon name="play" size={10} />
                             启动
-                          </button>
+                          </Button>
                         )}
                       </>
                     ) : (
-                      <button
-                        type="button"
+                      <Button
+                        size="xs"
+                        variant="primary"
+                        pill
+                        icon="download"
                         onClick={() => setInstallTarget(engine)}
-                        className="inline-flex h-[28px] items-center gap-1 rounded-full bg-[#1d1d1f] px-3 text-[11.5px] font-medium text-white transition-[filter,transform] hover:brightness-110 dark:bg-white dark:text-[#1d1d1f] tactile"
                       >
-                        <Icon name="download" size={11} />
                         下载
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
-                <p className="mt-2.5 line-clamp-2 text-[11px] leading-[1.55] text-ink2">
+                <p className="mt-3 line-clamp-2 text-[12px] leading-[1.6] text-ink2">
                   {engine.summary}
                 </p>
+                <div className="mt-auto pt-3.5">
+                  <div className="tactile-trough flex items-center justify-between gap-2 rounded-[11px] px-3 py-2 text-[11px] text-ink2">
+                    <span className="num font-medium">
+                      {engine.installed ? `${engine.models.length} 个本地模型` : "未下载运行时"}
+                    </span>
+                    <span className="font-mono text-ink3">
+                      {running && runtime.port
+                        ? `127.0.0.1:${runtime.port}`
+                        : `端口 ${engine.configuredPort ?? engine.defaultPort}`}
+                    </span>
+                  </div>
+                </div>
               </Card>
             );
           })}
@@ -468,27 +490,6 @@ export function EnginesPage() {
         </p>
       </Modal>
     </div>
-  );
-}
-
-function EngineMenuItem({
-  icon,
-  label,
-  onClick,
-}: {
-  icon: "play" | "stop" | "refresh" | "pin" | "folder" | "external" | "logs" | "download" | "trash";
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex h-[27px] w-full items-center gap-2 px-2.5 text-left text-[11.5px] text-ink2 hover:bg-well"
-    >
-      <Icon name={icon} size={12} />
-      {label}
-    </button>
   );
 }
 

@@ -10,7 +10,7 @@ import { useApp } from "../store";
 import type { PageId } from "../lib/types";
 import { applyAccent } from "../lib/accent";
 import { Icon } from "./Icon";
-import { Button, IconButton, Popover, PulseDot, Spinner, useClickOutside } from "./ui";
+import { AppMark, Button, IconButton, MenuDivider, MenuItem, Popover, PulseDot, Spinner, useClickOutside } from "./ui";
 
 const pageMeta: Record<PageId, string> = {
   chat: "对话",
@@ -43,6 +43,7 @@ export function Topbar() {
   const fullscreenMode = useApp((state) => state.fullscreenMode);
   const fullscreen = fullscreenMode !== "none";
   const immersive = fullscreenMode === "immersive";
+  const island = !sidebarCollapsed && !immersive;
   const startNewChat = useApp((state) => state.startNewChat);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useClickOutside<HTMLDivElement>(() => setMoreOpen(false));
@@ -182,7 +183,8 @@ export function Topbar() {
     <header
       data-tauri-drag-region={fullscreen ? undefined : true}
       className={cx(
-        "flex h-[52px] shrink-0 items-center gap-3 bg-canvas pr-3 transition-[padding-left] duration-[260ms] ease-[var(--ease-spring)]",
+        "flex shrink-0 items-center gap-3 border-b border-line bg-canvas/90 pr-4 backdrop-blur-md transition-[height,padding-left,background-color,border-color] duration-[260ms] ease-[var(--ease-spring)]",
+        island ? "h-[44px]" : "h-[52px]",
         // 收起时窗口级的侧栏开关落在 x=84..112，页名让开它；收起/展开过程中
         // 这段内边距和侧栏宽度用同一条 260ms 弹簧曲线，页名不会先跳一下再滑。
         sidebarCollapsed ? "pl-[124px]" : "pl-6",
@@ -191,12 +193,12 @@ export function Topbar() {
       <h1
         key={`${page}:${title}`}
         className={cx(
-          "min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.2px] text-ink animate-fade-in",
+          "min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.015em] text-ink animate-fade-in",
           // 突破刘海全屏时顶栏落在刘海同高行，标题宽止步于屏幕正中刘海区前，避免被遮挡。
           immersive &&
             (sidebarCollapsed
               ? "max-w-[max(120px,calc(50vw-245px))]"
-              : "max-w-[max(120px,calc(50vw-371px))]"),
+              : "max-w-[max(120px,calc(50vw-385px))]"),
         )}
         data-tauri-drag-region={fullscreen ? undefined : true}
       >
@@ -207,7 +209,7 @@ export function Topbar() {
         {page === "chat" && hasChatMessages ? (
           <Button
             type="button"
-            size="sm"
+            size="xs"
             variant="ghost"
             icon="compose"
             title="新对话  ⌘N"
@@ -219,25 +221,27 @@ export function Topbar() {
         ) : null}
 
         {page === "models" ? (
-          <button
+          <Button
             type="button"
+            size="xs"
+            variant="soft"
+            icon="search"
+            pill
             onClick={() => setModelSquareOpen(true)}
-            className="inline-flex h-[28px] items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft px-3 text-[11.5px] font-medium text-accent transition-[filter,transform] duration-150 hover:brightness-[0.98] tactile"
           >
-            <Icon name="search" size={12} />
             模型广场
-          </button>
+          </Button>
         ) : null}
 
         {page === "engines" || page === "settings" ? (
-          <Button size="sm" variant="ghost" icon="refresh" onClick={() => void checkUpdates()}>
+          <Button size="xs" variant="ghost" icon="refresh" onClick={() => void checkUpdates()}>
             检查更新
           </Button>
         ) : null}
 
         {page === "logs" ? (
           <Button
-            size="sm"
+            size="xs"
             variant={logsPaused ? "soft" : "ghost"}
             icon={logsPaused ? "play" : "pause"}
             onClick={() => setLogsPaused(!logsPaused)}
@@ -263,9 +267,9 @@ export function Topbar() {
             <IconButton icon="more" label="更多" onClick={() => setMoreOpen((value) => !value)} />
             <Popover
               open={moreOpen}
-              className="absolute right-0 top-[32px] z-40 w-[176px] py-1"
+              className="absolute right-0 top-[34px] z-40 w-[184px]"
             >
-              <TopbarMenuItem
+              <MenuItem
                 icon="refresh"
                 label="刷新"
                 onClick={() => {
@@ -273,7 +277,7 @@ export function Topbar() {
                   void refresh();
                 }}
               />
-              <TopbarMenuItem
+              <MenuItem
                 icon="folder"
                 label="打开支持目录"
                 onClick={() => {
@@ -283,7 +287,8 @@ export function Topbar() {
               />
               {page === "logs" ? (
                 <>
-                  <TopbarMenuItem
+                  <MenuDivider />
+                  <MenuItem
                     icon="copy"
                     label="复制日志目录路径"
                     onClick={() => {
@@ -293,9 +298,10 @@ export function Topbar() {
                       });
                     }}
                   />
-                  <TopbarMenuItem
+                  <MenuItem
                     icon="trash"
                     label="清空日志…"
+                    danger
                     onClick={() => {
                       setMoreOpen(false);
                       window.dispatchEvent(new Event("flashcat:clear-logs"));
@@ -309,12 +315,12 @@ export function Topbar() {
 
         {liveDecodeTps != null && liveDecodeTps > 0 ? (
           <div
-            className="inline-flex h-[26px] items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2.5 text-[11px] font-medium text-accent animate-fade-in"
+            className="inline-flex h-[28px] items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2.5 text-[11.5px] font-medium text-accent animate-fade-in"
             title="实时解码速度"
           >
-            <Icon name="bolt" size={11} className="shrink-0" />
+            <Icon name="bolt" size={11.5} className="shrink-0" />
             <span className="num font-semibold">{liveDecodeTps.toFixed(1)}</span>
-            <span className="text-[10px] opacity-80">tok/s</span>
+            <span className="text-[10.5px] opacity-80">tok/s</span>
           </div>
         ) : null}
 
@@ -333,15 +339,15 @@ export function Topbar() {
                     : "前往引擎页安装运行时"
           }
           className={cx(
-            "group inline-grid h-[26px] place-items-center rounded-full border px-2.5 text-[11px] font-medium transition-[background-color,border-color,color,transform] duration-150 tactile",
+            "group inline-grid h-[28px] place-items-center rounded-full px-3 text-[11.5px] font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 tactile",
             statusPhase === "running" &&
-              "border-[color-mix(in_oklab,var(--good)_28%,transparent)] bg-[color-mix(in_oklab,var(--good)_10%,transparent)] text-good hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
+              "border border-[color-mix(in_oklab,var(--good)_30%,transparent)] bg-[color-mix(in_oklab,var(--good)_12%,transparent)] text-good shadow-[inset_0_1px_0_rgba(255,255,255,0.45),var(--shadow-control)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
             statusPhase === "starting" &&
-              "border-[color-mix(in_oklab,var(--warn)_28%,transparent)] bg-[color-mix(in_oklab,var(--warn)_10%,transparent)] text-warn hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
+              "border border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_12%,transparent)] text-warn shadow-[inset_0_1px_0_rgba(255,255,255,0.45),var(--shadow-control)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
             statusPhase === "failed" &&
-              "border-[color-mix(in_oklab,var(--bad)_28%,transparent)] bg-[color-mix(in_oklab,var(--bad)_10%,transparent)] text-bad hover:border-[color-mix(in_oklab,var(--bad)_40%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_16%,transparent)]",
+              "border border-[color-mix(in_oklab,var(--bad)_30%,transparent)] bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] text-bad shadow-[inset_0_1px_0_rgba(255,255,255,0.45),var(--shadow-control)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-[color-mix(in_oklab,var(--bad)_40%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_16%,transparent)]",
             (statusPhase === "stopped" || statusPhase === "none") &&
-              "border-line bg-well/70 text-ink3 hover:border-accent-line hover:bg-accent-soft hover:text-accent",
+              "tactile-pill-well text-ink hover:border-accent-line hover:bg-accent-soft hover:text-accent",
           )}
         >
           <span className="col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap transition-[opacity,transform] duration-150 group-hover:scale-90 group-hover:opacity-0">
@@ -403,9 +409,9 @@ export function Topbar() {
   );
 }
 
-/// 窗口级的侧栏开关：展开时贴在侧栏右上（x=190），收起时落到内容左上
+/// 窗口级的侧栏开关：展开时贴在侧栏右上（x=202），收起时落到内容左上
 /// （x=84，红绿灯之后）。始终是同一颗按钮，用 transform 在两处之间平移；
-/// 平移和侧栏宽度、页名内边距共用同一条 200ms 曲线，不会出现接力式的
+/// 平移和侧栏宽度、页名内边距共用同一条 260ms 曲线，不会出现接力式的
 /// 消失/重新出现。
 export function SidebarToggle() {
   const collapsed = useApp((state) => state.sidebarCollapsed);
@@ -413,7 +419,7 @@ export function SidebarToggle() {
   return (
     <div
       className="absolute left-[84px] top-[12px] z-40 transition-transform duration-[260ms] ease-[var(--ease-spring)]"
-      style={{ transform: `translateX(${collapsed ? 0 : 106}px)` }}
+      style={{ transform: `translateX(${collapsed ? 0 : 118}px)` }}
     >
       <IconButton
         icon="sidebar"
@@ -475,27 +481,6 @@ export function FullscreenSync() {
   return null;
 }
 
-function TopbarMenuItem({
-  icon,
-  label,
-  onClick,
-}: {
-  icon: "refresh" | "folder" | "copy" | "trash";
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex h-[28px] w-full items-center gap-2 px-2.5 text-left text-[11.5px] text-ink2 hover:bg-well"
-    >
-      <Icon name={icon} size={12} />
-      {label}
-    </button>
-  );
-}
-
 function compareVersion(left: string, right: string): number {
   const parts = (value: string) =>
     value
@@ -541,25 +526,28 @@ export function BootScreen() {
   const fatal = useApp((state) => state.fatal);
   return (
     <div className="flex h-screen flex-col items-center justify-center gap-4 bg-canvas text-ink animate-fade-in">
-      <div className="relative flex h-12 w-12 items-center justify-center">
-        <span className="breathing-dot absolute inset-[-12px] rounded-full bg-accent-soft blur-lg" />
-        <div className="animate-float-slow relative flex h-12 w-12 items-center justify-center rounded-[14px] bg-accent-fill text-on-accent shadow-[0_8px_24px_-4px_var(--accent-glow)]">
-          <Icon name="bolt" size={24} />
-        </div>
+      <div className="relative flex h-14 w-14 items-center justify-center">
+        <span className="breathing-dot absolute inset-[-14px] rounded-full bg-accent-soft blur-xl" />
+        <AppMark
+          size={54}
+          className="animate-float-slow relative drop-shadow-[0_10px_24px_var(--accent-glow)]"
+        />
       </div>
       {fatal ? (
         <div className="max-w-[460px] text-center animate-fade-up">
-          <div className="text-[13px] font-semibold">界面没有连上 Rust 后端</div>
-          <p className="mt-1 text-[12px] leading-5 text-ink3">{fatal}</p>
-          <button
-            className="mt-4 rounded-lg border border-line px-3 py-1.5 text-[12px] hover:bg-well tactile"
+          <div className="text-[14px] font-semibold">界面没有连上 Rust 后端</div>
+          <p className="mt-1.5 text-[12.5px] leading-5 text-ink3">{fatal}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="mt-4"
             onClick={() => window.location.reload()}
           >
             重试
-          </button>
+          </Button>
         </div>
       ) : (
-        <div className="flex items-center gap-2 text-[12px] text-ink3 animate-fade-up">
+        <div className="flex items-center gap-2 text-[12.5px] text-ink3 animate-fade-up">
           <Spinner size={13} />
           正在读取引擎、模型与会话…
         </div>
@@ -568,75 +556,7 @@ export function BootScreen() {
   );
 }
 
-export function ToastHost() {
-  const toasts = useApp((state) => state.toasts);
-  const dismiss = useApp((state) => state.dismissToast);
-  if (!toasts.length) return null;
-  return (
-    <div className="pointer-events-none fixed bottom-5 right-5 z-[80] flex w-[332px] flex-col gap-2">
-      {toasts.map((toast) => {
-        const toneColor =
-          toast.kind === "error"
-            ? "var(--bad)"
-            : toast.kind === "success"
-              ? "var(--good)"
-              : toast.kind === "warning"
-                ? "var(--warn)"
-                : "var(--info)";
-        return (
-          <div
-            key={toast.id}
-            className={cx(
-              "glass-panel pointer-events-auto relative flex items-center gap-2.5 overflow-hidden rounded-[13px] px-3 py-2.5 text-[12px] leading-4",
-              toast.leaving ? "animate-toast-out pointer-events-none" : "animate-toast-in",
-            )}
-            style={{
-              borderColor:
-                toast.kind === "info"
-                  ? undefined
-                  : `color-mix(in oklab, ${toneColor} 34%, transparent)`,
-            }}
-          >
-            <span
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
-              style={{
-                color: toneColor,
-                background: `color-mix(in oklab, ${toneColor} 14%, transparent)`,
-              }}
-            >
-              <Icon
-                name={
-                  toast.kind === "error"
-                    ? "warning"
-                    : toast.kind === "success"
-                      ? "check"
-                      : toast.kind === "warning"
-                        ? "warning"
-                        : "info"
-                }
-                size={13}
-              />
-            </span>
-            <span className="selectable flex-1 text-ink">{toast.message}</span>
-            <button
-              type="button"
-              onClick={() => dismiss(toast.id)}
-              className="shrink-0 rounded-full p-1 text-ink3 transition-colors hover:bg-well hover:text-ink tactile"
-              aria-label="关闭提示"
-            >
-              <Icon name="close" size={12} />
-            </button>
-            <span
-              aria-hidden="true"
-              className="animate-toast-timer pointer-events-none absolute inset-x-0 bottom-0 h-[2px] opacity-65"
-              style={{ background: toneColor }}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+export { ToastHost } from "./ToastHost";
 
 export function useOpenPath() {
   return async (path: string) => {

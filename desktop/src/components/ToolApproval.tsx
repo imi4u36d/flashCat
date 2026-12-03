@@ -37,37 +37,37 @@ export function ToolApprovalModal() {
         )
       }
     >
-      <div className="space-y-3">
-        <div className="flex items-start gap-2.5">
+      <div className="space-y-3.5">
+        <div className="flex items-start gap-3">
           <span
             className={
               pending.danger
-                ? "mt-0.5 text-bad"
-                : "mt-0.5 text-warn"
+                ? "flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] text-bad"
+                : "flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_oklab,var(--warn)_14%,transparent)] text-warn"
             }
           >
-            <Icon name="warning" size={16} />
+            <Icon name="warning" size={17} />
           </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[13px] font-semibold text-ink">{pending.title}</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[14px] font-semibold text-ink">{pending.title}</span>
               <Pill tone={pending.danger ? "bad" : "warn"}>{pending.tool}</Pill>
             </div>
-            <div className="mt-0.5 selectable break-all text-[11.5px] text-ink2">
+            <div className="mt-1 selectable break-all text-[12px] leading-5 text-ink2">
               {pending.detail}
             </div>
           </div>
         </div>
-        <div className="rounded-[10px] border border-line bg-well px-3 py-2">
-          <div className="mb-1 flex items-center justify-between text-[9.5px] text-ink3">
-            <span>执行影响</span>
+        <div className="overflow-hidden rounded-[12px] border border-line bg-well/65">
+          <div className="flex items-center justify-between border-b border-line px-3.5 py-2 text-[11px] text-ink3">
+            <span className="font-medium text-ink2">执行影响</span>
             <span>关闭弹窗等同拒绝</span>
           </div>
-          <pre className="selectable max-h-[300px] overflow-auto whitespace-pre-wrap font-mono text-[10.5px] leading-[1.65] text-ink2">
+          <pre className="selectable max-h-[300px] overflow-auto whitespace-pre-wrap px-3.5 py-2.5 font-mono text-[11.5px] leading-[1.65] text-ink2">
             {pending.preview}
           </pre>
         </div>
-        <p className="text-[10.5px] leading-4 text-ink3">
+        <p className="text-[11.5px] leading-5 text-ink3">
           只对这一次调用生效。拒绝后操作不会生效，模型会收到拒绝结果并继续回答。
         </p>
       </div>

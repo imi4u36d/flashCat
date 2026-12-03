@@ -21,8 +21,8 @@ import {
 
 const ZWSP = "\u200B";
 const MAX_ANIMATED = 80;
-const MIN_HEIGHT = 40;
-const MAX_HEIGHT = 180;
+const MIN_HEIGHT = 30;
+const MAX_HEIGHT = 220;
 
 const BLOOM_FALLBACK = {
   duration: 440,

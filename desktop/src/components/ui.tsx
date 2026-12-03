@@ -3,6 +3,7 @@
 
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -51,59 +52,73 @@ export function usePresence(open: boolean, exitMs = 180) {
 }
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "soft" | "danger";
-type ButtonSize = "sm" | "md" | "icon" | "iconSm";
+type ButtonSize = "xs" | "sm" | "md" | "icon" | "iconSm" | "iconXs";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   icon?: IconName;
   loading?: boolean;
+  pill?: boolean;
 }
 
 const buttonVariants: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent-fill text-on-accent border border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_1px_2px_rgba(0,0,0,0.1)] hover:brightness-[1.04] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_4px_14px_-4px_var(--accent-glow)] active:brightness-95",
+    "btn-primary-tactile text-on-accent border border-[color-mix(in_oklab,var(--accent-bot)_78%,black)] hover:brightness-[1.05] active:brightness-95 active:translate-y-[0.5px]",
   secondary:
-    "bg-surface text-ink border border-line shadow-[var(--rim-light)] hover:border-line-strong hover:bg-well",
-  ghost: "bg-transparent text-ink2 border border-transparent hover:bg-well hover:text-ink",
-  soft: "bg-accent-soft text-accent border border-transparent hover:brightness-[0.98]",
+    "bg-[var(--btn-secondary-grad)] text-ink border border-line-strong/75 shadow-[var(--shadow-control)] hover:border-line-strong hover:brightness-[1.02] active:translate-y-[0.5px]",
+  ghost:
+    "bg-transparent text-ink2 border border-transparent hover:bg-[color-mix(in_oklab,var(--ink)_8%,transparent)] hover:text-ink",
+  soft:
+    "bg-accent-soft text-accent border border-accent-line/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_1px_2px_rgba(15,23,42,0.05)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:bg-[color-mix(in_oklab,var(--accent-fill)_15%,transparent)] hover:border-accent-line",
   danger:
-    "bg-[color-mix(in_oklab,var(--bad)_10%,transparent)] text-bad border border-[color-mix(in_oklab,var(--bad)_25%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_16%,transparent)]",
+    "bg-[color-mix(in_oklab,var(--bad)_10%,transparent)] text-bad border border-[color-mix(in_oklab,var(--bad)_24%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_16%,transparent)]",
 };
 
 const buttonSizes: Record<ButtonSize, string> = {
-  sm: "h-7 px-2.5 text-[12.5px] rounded-[8px] gap-1.5",
-  md: "h-[34px] px-3.5 text-[13px] rounded-[10px] gap-2",
-  icon: "h-[34px] w-[34px] rounded-[10px] justify-center",
-  iconSm: "h-7 w-7 rounded-[8px] justify-center",
+  xs: "h-[26px] px-2.5 text-[11.5px] rounded-[7px] gap-1",
+  sm: "h-[30px] px-3 text-[12px] rounded-[8px] gap-1.5",
+  md: "h-[34px] px-3.5 text-[13px] rounded-[9px] gap-1.5",
+  icon: "h-[34px] w-[34px] rounded-[9px] justify-center",
+  iconSm: "h-[28px] w-[28px] rounded-[8px] justify-center",
+  iconXs: "h-[24px] w-[24px] rounded-[7px] justify-center",
 };
+
+function buttonIconSize(size: ButtonSize): number {
+  if (size === "xs" || size === "iconXs") return 12;
+  if (size === "sm" || size === "iconSm") return 13.5;
+  return 15;
+}
 
 export function Button({
   variant = "secondary",
   size = "md",
   icon,
   loading,
+  pill,
   className,
   children,
   disabled,
   ...rest
 }: ButtonProps) {
+  const iconPx = buttonIconSize(size);
   return (
     <button
       className={cx(
-        "inline-flex items-center font-medium transition-[background,border-color,color,filter,transform,box-shadow] duration-150 ease-[var(--ease-spring)] outline-none active:scale-[0.97]",
+        "inline-flex shrink-0 items-center justify-center font-medium whitespace-nowrap transition-[background-color,border-color,color,filter,transform,box-shadow] duration-150 ease-[var(--ease-spring)] outline-none active:scale-[0.975]",
         "focus-visible:ring-2 focus-visible:ring-accent/25 disabled:opacity-45 disabled:pointer-events-none",
         buttonVariants[variant],
         buttonSizes[size],
+        pill && "!rounded-full",
         className,
       )}
       disabled={disabled || loading}
       {...rest}
     >
       {loading ? (
-        <Spinner size={13} />
+        <Spinner size={Math.max(11, iconPx - 1)} />
       ) : icon ? (
-        <Icon name={icon} size={size === "sm" || size === "iconSm" ? 13 : 15} />
+        <Icon name={icon} size={iconPx} className="shrink-0" />
       ) : null}
       {children}
     </button>
@@ -113,10 +128,19 @@ export function Button({
 export function IconButton({
   icon,
   label,
+  size = "iconSm",
+  variant = "ghost",
   ...rest
 }: Omit<ButtonProps, "children" | "icon"> & { icon: IconName; label: string }) {
   return (
-    <Button size="iconSm" variant="ghost" icon={icon} title={label} aria-label={label} {...rest} />
+    <Button
+      size={size}
+      variant={variant}
+      icon={icon}
+      title={label}
+      aria-label={label}
+      {...rest}
+    />
   );
 }
 
@@ -154,9 +178,9 @@ export function SectionHeader({
   return (
     <div className={cx("mb-3 flex items-end justify-between gap-4", className)}>
       <div className="min-w-0">
-        <h2 className="text-[13.5px] font-semibold text-ink">{title}</h2>
+        <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
         {detail ? (
-          <p className="mt-0.5 text-[11.5px] leading-4 text-ink3">{detail}</p>
+          <p className="mt-0.5 text-[12px] leading-[1.45] text-ink3">{detail}</p>
         ) : null}
       </div>
       {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
@@ -167,16 +191,16 @@ export function SectionHeader({
 type Tone = "neutral" | "accent" | "good" | "bad" | "warn" | "info";
 
 const toneClasses: Record<Tone, string> = {
-  neutral: "bg-well text-ink2 border-line",
-  accent: "bg-accent-soft text-accent border-accent-line",
+  neutral: "tactile-pill-well text-ink2 border-transparent",
+  accent: "bg-accent-soft text-accent border-accent-line shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
   good:
-    "bg-[color-mix(in_oklab,var(--good)_12%,transparent)] text-good border-[color-mix(in_oklab,var(--good)_24%,transparent)]",
+    "bg-[color-mix(in_oklab,var(--good)_11%,transparent)] text-good border-[color-mix(in_oklab,var(--good)_24%,transparent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
   bad:
-    "bg-[color-mix(in_oklab,var(--bad)_10%,transparent)] text-bad border-[color-mix(in_oklab,var(--bad)_24%,transparent)]",
+    "bg-[color-mix(in_oklab,var(--bad)_10%,transparent)] text-bad border-[color-mix(in_oklab,var(--bad)_24%,transparent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
   warn:
-    "bg-[color-mix(in_oklab,var(--warn)_12%,transparent)] text-warn border-[color-mix(in_oklab,var(--warn)_24%,transparent)]",
+    "bg-[color-mix(in_oklab,var(--warn)_12%,transparent)] text-warn border-[color-mix(in_oklab,var(--warn)_24%,transparent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
   info:
-    "bg-[color-mix(in_oklab,var(--info)_10%,transparent)] text-info border-[color-mix(in_oklab,var(--info)_24%,transparent)]",
+    "bg-[color-mix(in_oklab,var(--info)_10%,transparent)] text-info border-[color-mix(in_oklab,var(--info)_24%,transparent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]",
 };
 
 export function Pill({
@@ -193,12 +217,12 @@ export function Pill({
   return (
     <span
       className={cx(
-        "inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium whitespace-nowrap",
+        "inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap",
         toneClasses[tone],
         className,
       )}
     >
-      {dot ? <span className="h-1.5 w-1.5 rounded-full bg-current" /> : null}
+      {dot ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" /> : null}
       {children}
     </span>
   );
@@ -224,17 +248,17 @@ export function Switch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cx(
-        "group relative h-[21px] w-[36px] shrink-0 rounded-full border transition-[background-color,border-color,box-shadow] duration-200 ease-[var(--ease-spring)] outline-none",
+        "group relative h-[22px] w-[38px] shrink-0 rounded-full border transition-[background-color,border-color,box-shadow] duration-200 ease-[var(--ease-spring)] outline-none",
         "focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-40",
         checked
-          ? "border-transparent bg-accent-fill shadow-[0_0_0_2px_var(--accent-soft)]"
-          : "border-line-strong bg-[color-mix(in_oklab,var(--ink3)_18%,transparent)]",
+          ? "border-transparent bg-accent-fill shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_0_0_2px_var(--accent-soft)]"
+          : "border-line-strong bg-[color-mix(in_oklab,var(--ink3)_36%,transparent)] shadow-[var(--shadow-inset)]",
       )}
     >
       <span
         className={cx(
-          "absolute left-[2px] top-[2px] h-[15px] w-[15px] rounded-full bg-white shadow-sm transition-transform duration-[240ms] ease-[var(--ease-spring-snappy)] group-active:scale-x-110",
-          checked ? "translate-x-[15px] origin-right" : "translate-x-0 origin-left",
+          "absolute left-[2px] top-[2px] h-[16px] w-[16px] rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.22)] transition-transform duration-[240ms] ease-[var(--ease-spring-snappy)] group-active:scale-x-110",
+          checked ? "translate-x-[16px] origin-right" : "translate-x-0 origin-left",
         )}
       />
     </button>
@@ -300,7 +324,7 @@ export function Segmented<T extends string>({
     <div
       ref={containerRef}
       className={cx(
-        "relative inline-flex items-center gap-0.5 rounded-[9px] border border-line bg-well p-0.5",
+        "tactile-trough relative inline-flex items-center gap-0.5 rounded-[11px] p-[3px]",
         className,
       )}
     >
@@ -308,12 +332,12 @@ export function Segmented<T extends string>({
         <span
           aria-hidden="true"
           className={cx(
-            "pointer-events-none absolute top-0.5 bottom-0.5 left-0 rounded-[7px]",
+            "pointer-events-none absolute top-[3px] bottom-[3px] left-0 rounded-[8px]",
             indicator.ready &&
               "transition-[transform,width,opacity] duration-[250ms] ease-[var(--ease-spring)]",
             variant === "accent"
-              ? "bg-accent-fill shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_2px_8px_-2px_var(--accent-glow)]"
-              : "bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.08)]",
+              ? "btn-primary-tactile"
+              : "tactile-keycap",
           )}
           style={{
             width: indicator.width,
@@ -332,16 +356,16 @@ export function Segmented<T extends string>({
             type="button"
             onClick={() => onChange(option.value)}
             className={cx(
-              "relative z-10 inline-flex items-center gap-1.5 rounded-[7px] font-medium transition-colors duration-150 tactile",
-              size === "sm" ? "h-[24px] px-2 text-[11.5px]" : "h-[28px] px-2.5 text-[12px]",
+              "relative z-10 inline-flex items-center gap-1.5 rounded-[7px] font-medium whitespace-nowrap transition-colors duration-150 tactile",
+              size === "sm" ? "h-[24px] px-2.5 text-[11.5px]" : "h-[28px] px-3 text-[12.5px]",
               active
                 ? variant === "accent"
                   ? "text-on-accent"
                   : "text-ink"
-                : "text-ink3 hover:text-ink2",
+                : "text-ink2 hover:text-ink",
             )}
           >
-            {option.icon ? <Icon name={option.icon} size={12} /> : null}
+            {option.icon ? <Icon name={option.icon} size={12.5} /> : null}
             {option.label}
           </button>
         );
@@ -390,7 +414,7 @@ export const Popover = forwardRef<
     <div
       ref={ref}
       className={cx(
-        "glass-panel overflow-hidden rounded-[11px]",
+        "glass-panel overflow-hidden rounded-[12px] p-1",
         state === "closing" ? "animate-popover-out pointer-events-none" : enterAnim,
         className,
       )}
@@ -399,6 +423,75 @@ export const Popover = forwardRef<
     </div>
   );
 });
+
+export function MenuItem({
+  icon,
+  label,
+  onClick,
+  active,
+  danger,
+  disabled,
+  shortcut,
+  className,
+}: {
+  icon?: IconName;
+  label: ReactNode;
+  onClick: () => void;
+  active?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  shortcut?: string;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={cx(
+        "flex h-[30px] w-full items-center gap-2 rounded-[7px] px-2.5 text-left text-[12px] transition-colors duration-100",
+        disabled
+          ? "cursor-not-allowed text-ink3/45"
+          : danger
+            ? "text-bad hover:bg-[color-mix(in_oklab,var(--bad)_10%,transparent)]"
+            : active
+              ? "bg-accent-soft font-medium text-ink"
+              : "text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink",
+        className,
+      )}
+    >
+      {icon ? (
+        <Icon
+          name={icon}
+          size={13}
+          className={cx(
+            "shrink-0",
+            danger ? "text-bad" : active ? "text-accent" : "text-ink3",
+          )}
+        />
+      ) : null}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {active ? <Icon name="check" size={12} className="shrink-0 text-accent" /> : null}
+      {shortcut ? (
+        <kbd className="shrink-0 rounded-[4px] border border-line bg-well px-1 py-px font-mono text-[10px] text-ink3">
+          {shortcut}
+        </kbd>
+      ) : null}
+    </button>
+  );
+}
+
+export function MenuDivider() {
+  return <div className="mx-1.5 my-1 h-px bg-line" />;
+}
+
+export function MenuLabel({ children }: { children: ReactNode }) {
+  return (
+    <div className="px-2.5 py-1 text-[10.5px] font-medium tracking-[0.02em] text-ink3">
+      {children}
+    </div>
+  );
+}
 
 export function PulseDot({
   color = "var(--good)",
@@ -438,14 +531,188 @@ export const Input = forwardRef<
     <input
       ref={ref}
       className={cx(
-        "h-[34px] w-full rounded-[9px] border border-line bg-canvas px-3 text-[13px] text-ink transition-[border-color,box-shadow,background-color] duration-150",
-        "placeholder:text-ink3 focus:border-accent-line focus:outline-none focus:ring-2 focus:ring-accent/15",
+        "h-[34px] w-full rounded-[9px] border border-line-strong/70 bg-raised px-3 text-[13px] text-ink shadow-[var(--shadow-inset)] transition-[border-color,box-shadow,background-color] duration-150",
+        "placeholder:text-ink3 focus:border-accent-fill focus:bg-surface focus:outline-none focus:ring-2 focus:ring-accent/20",
         className,
       )}
       {...rest}
     />
   );
 });
+
+export const SearchInput = forwardRef<
+  HTMLInputElement,
+  Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "size"> & {
+    value: string;
+    onChange: (value: string) => void;
+    size?: "sm" | "md";
+    containerClassName?: string;
+  }
+>(function SearchInput(
+  { value, onChange, size = "md", containerClassName, className, placeholder = "搜索", ...rest },
+  ref,
+) {
+  return (
+    <div className={cx("relative", containerClassName)}>
+      <Icon
+        name="search"
+        size={size === "sm" ? 13 : 14}
+        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink3"
+      />
+      <Input
+        ref={ref}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        className={cx(
+          size === "sm" ? "h-[30px] rounded-[8px] pl-8 text-[12px]" : "h-[34px] pl-8.5",
+          value ? "pr-7" : "pr-3",
+          className,
+        )}
+        {...rest}
+      />
+      {value ? (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          aria-label="清除搜索"
+          className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-ink3 transition-colors hover:bg-well hover:text-ink"
+        >
+          <Icon name="close" size={11} />
+        </button>
+      ) : null}
+    </div>
+  );
+});
+
+export function Select<T extends string>({
+  value,
+  options,
+  onChange,
+  icon,
+  placeholder = "请选择",
+  size = "md",
+  className,
+  menuWidth,
+}: {
+  value: T;
+  options: Array<{ value: T; label: ReactNode; disabled?: boolean }>;
+  onChange: (value: T) => void;
+  icon?: IconName;
+  placeholder?: string;
+  size?: "sm" | "md";
+  className?: string;
+  menuWidth?: number | string;
+}) {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const ref = useClickOutside<HTMLDivElement>(close);
+  useEscape(open, close);
+
+  const selected = options.find((item) => item.value === value);
+
+  return (
+    <div className={cx("relative inline-block", className)} ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        className={cx(
+          "inline-flex w-full items-center justify-between gap-2 border border-line-strong/75 bg-[var(--btn-secondary-grad)] text-left text-ink shadow-[var(--shadow-control)] transition-[border-color,box-shadow,background-color] duration-150 outline-none hover:border-line-strong focus-visible:ring-2 focus-visible:ring-accent/20 tactile",
+          size === "sm"
+            ? "h-[30px] rounded-[8px] px-2.5 text-[12px]"
+            : "h-[34px] rounded-[9px] px-3 text-[13px]",
+          open && "border-accent-line ring-2 ring-accent/15",
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          {icon ? <Icon name={icon} size={size === "sm" ? 12.5 : 13.5} className="shrink-0 text-ink3" /> : null}
+          <span className={cx("truncate", selected ? "text-ink" : "text-ink3")}>
+            {selected ? selected.label : placeholder}
+          </span>
+        </span>
+        <Icon
+          name="chevronDown"
+          size={11}
+          className={cx(
+            "shrink-0 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
+            open && "rotate-180",
+          )}
+        />
+      </button>
+      <Popover
+        open={open}
+        className="absolute left-0 top-[calc(100%+5px)] z-40 min-w-full !origin-top-left"
+      >
+        <div
+          role="listbox"
+          className="max-h-[240px] overflow-y-auto"
+          style={menuWidth ? { width: menuWidth } : undefined}
+        >
+          {options.map((option) => (
+            <MenuItem
+              key={option.value}
+              label={option.label}
+              active={option.value === value}
+              disabled={option.disabled}
+              onClick={() => {
+                onChange(option.value);
+                setOpen(false);
+              }}
+            />
+          ))}
+        </div>
+      </Popover>
+    </div>
+  );
+}
+
+export function Slider({
+  value,
+  min,
+  max,
+  step = 0.01,
+  onChange,
+  label,
+  className,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (value: number) => void;
+  label?: string;
+  className?: string;
+}) {
+  const span = max - min || 1;
+  const pct = Math.min(100, Math.max(0, ((value - min) / span) * 100));
+  return (
+    <div className={cx("group relative flex h-6 w-full items-center", className)}>
+      <div className="relative h-[5px] w-full overflow-hidden rounded-full bg-well shadow-[var(--shadow-inset)]">
+        <div
+          className="h-full rounded-full bg-accent-fill transition-[width] duration-75"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 h-[15px] w-[15px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-line-strong/70 bg-white shadow-[0_1px_4px_rgba(0,0,0,0.22)] transition-transform duration-150 ease-[var(--ease-spring-snappy)] group-hover:scale-110 group-active:scale-115"
+        style={{ left: `clamp(7.5px, ${pct}%, calc(100% - 7.5px))` }}
+      />
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+      />
+    </div>
+  );
+}
 
 export { cx } from "../lib/format";
 
@@ -456,8 +723,8 @@ export function Textarea({
   return (
     <textarea
       className={cx(
-        "w-full resize-none rounded-[10px] border border-line bg-canvas px-3 py-2.5 text-[13px] leading-5 text-ink transition-[border-color,box-shadow,background-color] duration-150",
-        "placeholder:text-ink3 focus:border-accent-line focus:outline-none focus:ring-2 focus:ring-accent/15",
+        "w-full resize-none rounded-[10px] border border-line-strong/70 bg-raised px-3 py-2.5 text-[13px] leading-5 text-ink shadow-[var(--shadow-inset)] transition-[border-color,box-shadow,background-color] duration-150",
+        "placeholder:text-ink3 focus:border-accent-fill focus:bg-surface focus:outline-none focus:ring-2 focus:ring-accent/20",
         className,
       )}
       {...rest}
@@ -479,8 +746,8 @@ export function Field({
   return (
     <label className={cx("block", className)}>
       <span className="mb-1.5 flex items-baseline justify-between gap-3">
-        <span className="text-[12px] font-medium text-ink2">{label}</span>
-        {hint ? <span className="text-[10.5px] text-ink3">{hint}</span> : null}
+        <span className="text-[12.5px] font-medium text-ink2">{label}</span>
+        {hint ? <span className="text-[11px] text-ink3">{hint}</span> : null}
       </span>
       {children}
     </label>
@@ -501,14 +768,14 @@ export function Row({
   return (
     <div
       className={cx(
-        "flex items-center justify-between gap-6 border-b border-line py-3 last:border-b-0",
+        "flex items-center justify-between gap-6 border-b border-line py-3.5 last:border-b-0",
         className,
       )}
     >
       <div className="min-w-0">
-        <div className="text-[12.5px] font-medium text-ink">{title}</div>
+        <div className="text-[13px] font-medium text-ink">{title}</div>
         {detail ? (
-          <div className="mt-0.5 text-[11.5px] leading-4 text-ink3">{detail}</div>
+          <div className="mt-0.5 text-[11.5px] leading-[1.45] text-ink3">{detail}</div>
         ) : null}
       </div>
       <div className="shrink-0">{children}</div>
@@ -539,14 +806,14 @@ export function Modal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
       <div
         className={cx(
-          "absolute inset-0 bg-black/28 backdrop-blur-[6px] dark:bg-black/52",
+          "absolute inset-0 bg-black/30 backdrop-blur-[8px] dark:bg-black/58",
           closing ? "animate-backdrop-out" : "animate-backdrop-in",
         )}
         onClick={closing ? undefined : onClose}
       />
       <div
         className={cx(
-          "relative flex max-h-[82vh] w-full flex-col overflow-hidden rounded-[18px] border border-line bg-surface shadow-[var(--rim-light),var(--shadow-float)]",
+          "relative flex max-h-[82vh] w-full flex-col overflow-hidden rounded-[18px] border border-line bg-[var(--surface-grad)] shadow-[var(--rim-light),var(--shadow-float)]",
           closing ? "animate-modal-out pointer-events-none" : "animate-modal-in",
         )}
         style={{ maxWidth: width }}
@@ -554,14 +821,14 @@ export function Modal({
         aria-modal="true"
       >
         {title ? (
-          <div className="flex h-12 shrink-0 items-center justify-between border-b border-line px-4">
-            <div className="text-[13.5px] font-semibold text-ink">{title}</div>
+          <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-line px-5">
+            <div className="text-[14px] font-semibold tracking-[-0.01em] text-ink">{title}</div>
             <IconButton icon="close" label="关闭" onClick={onClose} />
           </div>
         ) : null}
-        <div className="min-h-0 flex-1 overflow-auto p-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-auto p-5">{children}</div>
         {footer ? (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 py-3">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-well/45 px-5 py-3.5">
             {footer}
           </div>
         ) : null}
@@ -593,27 +860,27 @@ export function Drawer({
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
         className={cx(
-          "absolute inset-0 bg-black/22 backdrop-blur-[4px] dark:bg-black/45",
+          "absolute inset-0 bg-black/30 backdrop-blur-[8px] dark:bg-black/58",
           closing ? "animate-backdrop-out" : "animate-backdrop-in",
         )}
         onClick={closing ? undefined : onClose}
       />
       <div
         className={cx(
-          "relative flex h-full flex-col border-l border-line bg-surface shadow-[var(--rim-light),var(--shadow-float)]",
+          "relative flex h-full flex-col border-l border-line bg-[var(--surface-grad)] shadow-[var(--rim-light),var(--shadow-float)]",
           closing ? "animate-drawer-out pointer-events-none" : "animate-drawer-in",
         )}
         style={{ width }}
         role="dialog"
         aria-modal="true"
       >
-        <div className="flex h-12 shrink-0 items-center justify-between border-b border-line px-4">
-          <div className="text-[13.5px] font-semibold text-ink">{title}</div>
+        <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-line px-5">
+          <div className="text-[14px] font-semibold tracking-[-0.01em] text-ink">{title}</div>
           <IconButton icon="close" label="关闭" onClick={onClose} />
         </div>
-        <div className="min-h-0 flex-1 overflow-auto p-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-auto p-5">{children}</div>
         {footer ? (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 py-3">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-well/45 px-5 py-3.5">
             {footer}
           </div>
         ) : null}
@@ -650,17 +917,19 @@ export function CopyButton({
 }: {
   text: string;
   label?: string;
-  size?: "sm" | "iconSm" | "md" | "icon";
+  size?: ButtonSize;
   className?: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const iconPx = buttonIconSize(size);
+  const hasLabel = size === "xs" || size === "sm" || size === "md";
   return (
     <Button
       variant="ghost"
       size={size}
       title={label}
       aria-label={label}
-      className={classNamesCopied(copied, className)}
+      className={cx(copied && "text-good hover:text-good", className)}
       onClick={async () => {
         if (await copyText(text)) {
           setCopied(true);
@@ -670,18 +939,14 @@ export function CopyButton({
     >
       {copied ? (
         <span key="check" className="inline-flex animate-pop-in">
-          <Icon name="check" size={size === "sm" || size === "iconSm" ? 13 : 15} />
+          <Icon name="check" size={iconPx} />
         </span>
       ) : (
-        <Icon name="copy" size={size === "sm" || size === "iconSm" ? 13 : 15} />
+        <Icon name="copy" size={iconPx} />
       )}
-      {size === "sm" || size === "md" ? (copied ? "已复制" : label) : null}
+      {hasLabel ? (copied ? "已复制" : label) : null}
     </Button>
   );
-}
-
-function classNamesCopied(copied: boolean, className?: string) {
-  return cx(copied && "text-good hover:text-good", className);
 }
 
 export function Metric({
@@ -699,7 +964,7 @@ export function Metric({
   return (
     <div className={cx("flex h-full min-w-0 flex-col items-start", className)}>
       <div className="w-full truncate text-[12px] font-medium text-ink3">{label}</div>
-      <div className="mt-auto flex max-w-full items-baseline gap-1">
+      <div className="mt-auto flex max-w-full items-baseline gap-1.5">
         <span
           className={cx(
             "num truncate text-[28px] leading-none font-bold tracking-[-0.5px]",
@@ -709,7 +974,7 @@ export function Metric({
           {value}
         </span>
         {unit ? (
-          <span className="shrink-0 text-[11.5px] font-medium text-ink3">{unit}</span>
+          <span className="shrink-0 text-[12px] font-medium text-ink3">{unit}</span>
         ) : null}
       </div>
     </div>
@@ -820,7 +1085,7 @@ export function Progress({
   const pct = Math.min(100, Math.max(0, value * 100));
   const sheen = animated ?? (value > 0 && value < 1);
   return (
-    <div className={cx("h-1.5 w-full overflow-hidden rounded-full bg-well", className)}>
+    <div className={cx("h-1.5 w-full overflow-hidden rounded-full bg-well shadow-[var(--shadow-inset)]", className)}>
       <div
         className={cx(
           "relative h-full overflow-hidden rounded-full transition-[width] duration-300 ease-[var(--ease-spring)]",
@@ -854,11 +1119,17 @@ export function Empty({
 }) {
   return (
     <div className={cx("flex flex-col items-center justify-center px-6 py-16 text-center", className)}>
-      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-[13px] border border-line bg-well text-ink3">
-        <Icon name={icon} size={19} />
+      <div className="relative mb-4 flex h-13 w-13 items-center justify-center">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-[-10px] rounded-full bg-accent-soft opacity-70 blur-lg"
+        />
+        <div className="icon-tile relative flex h-13 w-13 items-center justify-center rounded-[16px] text-accent">
+          <Icon name={icon} size={20} />
+        </div>
       </div>
-      <div className="text-[13.5px] font-semibold text-ink">{title}</div>
-      {detail ? <div className="mt-1 max-w-[360px] text-[12px] leading-5 text-ink3">{detail}</div> : null}
+      <div className="text-[14px] font-semibold text-ink">{title}</div>
+      {detail ? <div className="mt-1.5 max-w-[380px] text-[12.5px] leading-5 text-ink3">{detail}</div> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
@@ -868,7 +1139,7 @@ export function Tag({ children, className }: { children: ReactNode; className?: 
   return (
     <span
       className={cx(
-        "inline-flex h-[19px] items-center rounded-[5px] bg-well px-1.5 font-mono text-[10.5px] text-ink2",
+        "tactile-pill-well inline-flex h-[20px] items-center rounded-[6px] px-1.5 font-mono text-[11px] text-ink2",
         className,
       )}
     >
@@ -979,18 +1250,18 @@ export function Checkbox({
 }) {
   const id = useId();
   return (
-    <label htmlFor={id} className="flex cursor-pointer items-center gap-2 text-[12px] text-ink2">
+    <label htmlFor={id} className="flex cursor-pointer items-center gap-2 text-[12.5px] text-ink2">
       <span
         className={cx(
-          "flex h-[16px] w-[16px] items-center justify-center rounded-[4px] border transition-[background-color,border-color,transform] duration-150 tactile",
+          "flex h-[17px] w-[17px] items-center justify-center rounded-[5px] border transition-[background-color,border-color,transform] duration-150 tactile",
           checked
-            ? "border-transparent bg-accent-fill text-on-accent"
-            : "border-line-strong bg-canvas text-transparent",
+            ? "border-transparent bg-accent-fill text-on-accent shadow-[0_1px_2px_rgba(0,0,0,0.12)]"
+            : "border-line-strong bg-surface text-transparent shadow-[var(--shadow-inset)]",
         )}
       >
         {checked ? (
           <span key="check" className="inline-flex animate-pop-in">
-            <Icon name="check" size={11} strokeWidth={2.4} />
+            <Icon name="check" size={11} strokeWidth={2.5} />
           </span>
         ) : null}
       </span>

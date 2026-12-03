@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
 import { Icon } from "../components/Icon";
-import { LocalImage, Modal, Segmented, cx } from "../components/ui";
+import { Button, Empty, LocalImage, Modal, Segmented, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { shortModel } from "../lib/format";
 import { useApp } from "../store";
@@ -90,8 +90,8 @@ export function GalleryPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1180px] px-6 pb-8 pt-2">
-        <div className="mb-3">
+      <div className="mx-auto w-full max-w-[1180px] px-6 pb-8 pt-4">
+        <div className="mb-4 flex items-center justify-between gap-3">
           <Segmented
             value={tab}
             onChange={setTab}
@@ -100,44 +100,49 @@ export function GalleryPage() {
               { value: "video", label: "视频" },
             ]}
           />
+          <span className="tactile-pill-well num rounded-full px-2.5 py-1 font-mono text-[11px] font-medium text-ink2">
+            {visible.length} {tab === "image" ? "张图片" : "段视频"}
+          </span>
         </div>
 
         {visible.length === 0 ? (
-          <div className="flex min-h-[calc(100vh-230px)] flex-col items-center justify-center px-6 text-center animate-fade-up">
-            <Icon name={tab === "image" ? "image" : "film"} size={24} className="text-ink3" />
-            <div className="mt-3 text-[12.5px] font-semibold text-ink">
-              {tab === "image" ? "还没有生成的图片" : "还没有生成的视频"}
-            </div>
-            <p className="mt-1 max-w-[360px] text-[11px] leading-5 text-ink3">
-              在对话里让模型生成{tab === "image" ? "图片" : "视频"}后，作品会自动出现在这里。
-              <br />
-              你发给模型的底图不会被收录。
-            </p>
-            <button
-              type="button"
-              onClick={() => setPage("chat")}
-              className="mt-3 inline-flex h-[28px] items-center rounded-full bg-[#1d1d1f] px-3.5 text-[11.5px] font-medium text-white transition-[filter,transform] hover:brightness-110 dark:bg-white dark:text-[#1d1d1f] tactile"
-            >
-              前往对话
-            </button>
+          <div className="flex min-h-[calc(100vh-230px)] items-center justify-center animate-fade-up">
+            <Empty
+              icon={tab === "image" ? "image" : "film"}
+              title={tab === "image" ? "还没有生成的图片" : "还没有生成的视频"}
+              detail={
+                <>
+                  在对话里让模型生成{tab === "image" ? "图片" : "视频"}后，作品会自动出现在这里。
+                  <br />
+                  你发给模型的底图不会被收录。
+                </>
+              }
+              action={
+                <Button size="sm" variant="primary" pill onClick={() => setPage("chat")}>
+                  前往对话
+                </Button>
+              }
+            />
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
             {visible.map((item, index) =>
               item.kind === "image" ? (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setActive(item)}
-                  className="stagger-item group relative aspect-square overflow-hidden rounded-[12px] border border-line bg-well transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-[var(--shadow-card-hover)] tactile"
+                  className="surface-card interactive-card stagger-item group relative aspect-square overflow-hidden rounded-[16px] border border-line p-1.5 tactile"
                   style={{ "--stagger": Math.min(index, 12) } as CSSProperties}
                 >
-                  <LocalImage
-                    path={item.path}
-                    className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-[1.03]"
-                  />
-                  <div className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-black/70 via-black/35 to-transparent px-3 pb-2.5 pt-8 text-left text-[10.5px] text-white backdrop-blur-[2px] transition-transform duration-200 ease-[var(--ease-spring)] group-hover:translate-y-0">
-                    {item.model}
+                  <div className="relative h-full w-full overflow-hidden rounded-[11px] bg-well">
+                    <LocalImage
+                      path={item.path}
+                      className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-[1.03]"
+                    />
+                    <div className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-black/75 via-black/35 to-transparent px-3 pb-2.5 pt-8 text-left text-[11px] font-medium text-white backdrop-blur-[2px] transition-transform duration-200 ease-[var(--ease-spring)] group-hover:translate-y-0">
+                      {item.model}
+                    </div>
                   </div>
                 </button>
               ) : (
@@ -145,29 +150,31 @@ export function GalleryPage() {
                   key={item.id}
                   type="button"
                   onClick={() => setActive(item)}
-                  className="stagger-item group relative aspect-square overflow-hidden rounded-[12px] border border-line bg-black text-ink3 transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-[var(--shadow-card-hover)] tactile"
+                  className="surface-card interactive-card stagger-item group relative aspect-square overflow-hidden rounded-[16px] border border-line p-1.5 text-ink3 tactile"
                   style={{ "--stagger": Math.min(index, 12) } as CSSProperties}
                 >
-                  <video
-                    muted
-                    preload="metadata"
-                    src={convertFileSrc(item.path)}
-                    onLoadedMetadata={(event) => {
-                      const video = event.currentTarget;
-                      if (video.duration > 0) {
-                        video.currentTime = Math.min(0.1, video.duration / 2);
-                      }
-                    }}
-                    className="h-full w-full object-cover opacity-90 transition-opacity group-hover:opacity-100"
-                  />
-                  <span className="absolute inset-0 flex items-center justify-center">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-transform duration-200 ease-[var(--ease-spring-snappy)] group-hover:scale-110">
-                      <Icon name="play" size={13} />
+                  <div className="relative h-full w-full overflow-hidden rounded-[11px] bg-black">
+                    <video
+                      muted
+                      preload="metadata"
+                      src={convertFileSrc(item.path)}
+                      onLoadedMetadata={(event) => {
+                        const video = event.currentTarget;
+                        if (video.duration > 0) {
+                          video.currentTime = Math.min(0.1, video.duration / 2);
+                        }
+                      }}
+                      className="h-full w-full object-cover opacity-90 transition-opacity group-hover:opacity-100"
+                    />
+                    <span className="absolute inset-0 flex items-center justify-center">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform duration-200 ease-[var(--ease-spring-snappy)] group-hover:scale-110">
+                        <Icon name="play" size={13} />
+                      </span>
                     </span>
-                  </span>
-                  <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-3 pb-2 pt-6 text-left font-mono text-[9.5px] text-white">
-                    {item.path.split("/").pop()}
-                  </span>
+                    <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-3 pb-2 pt-6 text-left font-mono text-[9.5px] text-white">
+                      {item.path.split("/").pop()}
+                    </span>
+                  </div>
                 </button>
               ),
             )}

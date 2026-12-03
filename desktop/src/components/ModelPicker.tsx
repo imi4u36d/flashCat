@@ -5,8 +5,9 @@ import { useMemo, useState } from "react";
 
 import { bytes, cx, shortModel } from "../lib/format";
 import type { EngineView, ModelRow } from "../lib/types";
+import { FamilyMark } from "./FamilyMark";
 import { Icon } from "./Icon";
-import { EngineMark, Empty, Input, Modal, Pill } from "./ui";
+import { Button, EngineMark, Empty, Modal, Pill, SearchInput } from "./ui";
 
 export function ModelPicker({
   open,
@@ -57,13 +58,13 @@ export function ModelPicker({
   return (
     <Modal open={open} onClose={onClose} title={title} width={660}>
       <div className="space-y-3">
-        <Input
+        <SearchInput
           autoFocus
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="搜索本机权重"
+          onChange={setQuery}
+          placeholder="搜索本机权重…"
         />
-        <div className="max-h-[52vh] space-y-1 overflow-y-auto">
+        <div className="max-h-[52vh] space-y-1.5 overflow-y-auto pr-0.5">
           {rows.length === 0 ? (
             <Empty
               icon="models"
@@ -75,17 +76,17 @@ export function ModelPicker({
               }
               action={
                 onGoModels ? (
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    icon="download"
                     onClick={() => {
                       onClose();
                       onGoModels();
                     }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent-fill px-3 text-[12px] font-medium text-on-accent"
                   >
-                    <Icon name="download" size={13} />
                     去下载模型
-                  </button>
+                  </Button>
                 ) : null
               }
             />
@@ -101,31 +102,42 @@ export function ModelPicker({
                     onClose();
                   }}
                   className={cx(
-                    "flex w-full items-center gap-3 rounded-[10px] border px-3 py-2.5 text-left transition-colors",
+                    "flex w-full items-center gap-3 rounded-[12px] px-3.5 py-2.5 text-left transition-[background-color,border-color,box-shadow,transform] duration-150 tactile",
                     selected
-                      ? "border-accent-line bg-accent-soft"
-                      : "border-transparent hover:border-line hover:bg-well",
+                      ? "tactile-keycap border-accent-line/65"
+                      : "border border-transparent hover:border-line hover:bg-well/65",
                   )}
+                  style={
+                    selected
+                      ? {
+                          backgroundImage:
+                            "radial-gradient(220px circle at 0% 50%, var(--accent-soft), transparent 72%), linear-gradient(180deg, var(--raised) 0%, var(--surface) 100%)",
+                        }
+                      : undefined
+                  }
                 >
-                  <EngineMark engine={engine.id} accent={engine.accent} size={30} />
+                  <FamilyMark id={model.id} hint={model.family} size={32} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-[12.5px] font-medium text-ink">
+                      <span className="truncate text-[13px] font-semibold text-ink">
                         {shortModel(model.id)}
                       </span>
                       {model.quantization ? (
-                        <Pill tone="neutral" className="h-[18px] px-1.5 font-mono text-[9.5px]">
+                        <Pill tone="neutral" className="h-[19px] px-1.5 font-mono text-[10.5px]">
                           {model.quantization}
                         </Pill>
                       ) : null}
                       {loaded ? (
-                        <Pill tone="good" dot className="h-[18px] px-1.5 text-[9.5px]">
+                        <Pill tone="good" dot className="h-[19px] px-1.5 text-[10.5px]">
                           常驻
                         </Pill>
                       ) : null}
                     </div>
-                    <div className="mt-0.5 flex items-center gap-2 truncate text-[10.5px] text-ink3">
-                      <span>{engine.name}</span>
+                    <div className="mt-0.5 flex items-center gap-2 truncate text-[11.5px] text-ink3">
+                      <span className="inline-flex items-center gap-1">
+                        <EngineMark engine={engine.id} accent={engine.accent} size={13} />
+                        <span>{engine.name}</span>
+                      </span>
                       <span className="h-0.5 w-0.5 rounded-full bg-ink3" />
                       <span>{model.family ?? "本地权重"}</span>
                       <span className="h-0.5 w-0.5 rounded-full bg-ink3" />
@@ -135,7 +147,7 @@ export function ModelPicker({
                   {selected ? (
                     <Icon name="check" size={14} className="shrink-0 text-accent" />
                   ) : (
-                    <span className="shrink-0 text-[10.5px] text-ink3">选择</span>
+                    <span className="shrink-0 text-[11px] text-ink3">选择</span>
                   )}
                 </button>
               );
@@ -143,7 +155,7 @@ export function ModelPicker({
           )}
         </div>
         {footerHint ? (
-          <p className="text-[10.5px] leading-4 text-ink3">{footerHint}</p>
+          <p className="text-[11px] leading-4 text-ink3">{footerHint}</p>
         ) : null}
       </div>
     </Modal>

@@ -19,12 +19,12 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   const text = String(props.children ?? "").replace(/\n$/, "");
   const language = /language-([\w+#-]+)/.exec(props.className ?? "")?.[1];
   return (
-    <div className="my-2 overflow-hidden rounded-[11px] border border-line bg-well">
-      <div className="flex h-8 items-center justify-between border-b border-line px-2.5">
-        <span className="font-mono text-[10px] text-ink3">{language ?? "text"}</span>
-        <CopyButton text={text} label="复制代码" />
+    <div className="my-2.5 overflow-hidden rounded-[12px] border border-line bg-well/65 shadow-[var(--shadow-inset)]">
+      <div className="flex h-9 items-center justify-between border-b border-line bg-surface/80 px-3">
+        <span className="font-mono text-[11px] font-medium text-ink3">{language ?? "text"}</span>
+        <CopyButton text={text} label="复制代码" size="iconXs" />
       </div>
-      <pre className="max-h-[520px] overflow-auto bg-transparent p-3 text-[12px]">
+      <pre className="max-h-[520px] overflow-auto bg-transparent p-3.5 text-[12.5px]">
         <code>{text}</code>
       </pre>
     </div>

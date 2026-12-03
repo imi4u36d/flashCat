@@ -8,12 +8,12 @@ import { FamilyMark } from "./FamilyMark";
 import {
   Button,
   EngineMark,
-  Switch,
-  Input,
   Modal,
   Pill,
+  SearchInput,
   Segmented,
   Spinner,
+  Switch,
   Tag,
   cx,
 } from "./ui";
@@ -243,11 +243,11 @@ export function HubSheet({
               onClose();
               onManual();
             }}
-            className="text-[10.5px] text-ink3 hover:text-ink"
+            className="text-[11.5px] font-medium text-ink3 transition-colors hover:text-ink"
           >
             手动输入仓库 id →
           </button>
-          <span className="text-[9.5px] text-ink3">
+          <span className="text-[11px] text-ink3">
             {result?.source ? `来源 ${result.source}` : ""}
           </span>
         </div>
@@ -258,24 +258,24 @@ export function HubSheet({
           <button
             type="button"
             onClick={() => setSelectedRepo(null)}
-            className="inline-flex items-center gap-1 text-[11px] text-ink3 hover:text-ink"
+            className="inline-flex items-center gap-1 text-[12px] font-medium text-ink3 transition-colors hover:text-ink"
           >
-            <Icon name="chevronLeft" size={12} />
+            <Icon name="chevronLeft" size={13} />
             返回搜索结果
           </button>
 
-          <div className="rounded-[12px] border border-line bg-well/40 p-4">
+          <div className="rounded-[13px] border border-line bg-well/50 p-4">
             <div className="flex flex-wrap items-start gap-3">
-              <FamilyMark id={selectedRepo.id} tags={selectedRepo.tags} size={36} />
+              <FamilyMark id={selectedRepo.id} tags={selectedRepo.tags} size={38} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="selectable break-all text-[13.5px] font-semibold text-ink">
+                  <span className="selectable break-all text-[14px] font-semibold text-ink">
                     {selectedRepo.id}
                   </span>
                   <Tag>{selectedRepo.format.toUpperCase()}</Tag>
                   {selectedRepo.gated ? <Pill tone="warn">受限仓库</Pill> : null}
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-ink3">
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-ink3">
                   <span className="font-mono">{bytes(selectedRepo.size)}</span>
                   <span>·</span>
                   <span>{selectedRepo.files.length} 个文件</span>
@@ -289,7 +289,7 @@ export function HubSheet({
               </div>
             </div>
             {selectedRepo.error ? (
-              <div className="mt-2 text-[10.5px] text-bad">{selectedRepo.error}</div>
+              <div className="mt-2 text-[11.5px] text-bad">{selectedRepo.error}</div>
             ) : null}
           </div>
 
@@ -452,27 +452,20 @@ export function HubSheet({
       ) : (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[240px] flex-1">
-              <Icon
-                name="search"
-                size={13}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink3"
-              />
-              <Input
-                autoFocus
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") void runSearch(0);
-                }}
-                placeholder={
-                  source === "modelScope"
-                    ? "搜索 ModelScope 模型，例如 Qwen3.8-27B"
-                    : "搜索 Hugging Face 模型，例如 Qwen3.8-27B"
-                }
-                className="h-[36px] pl-8"
-              />
-            </div>
+            <SearchInput
+              autoFocus
+              value={query}
+              onChange={setQuery}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void runSearch(0);
+              }}
+              placeholder={
+                source === "modelScope"
+                  ? "搜索 ModelScope 模型，例如 Qwen3.8-27B"
+                  : "搜索 Hugging Face 模型，例如 Qwen3.8-27B"
+              }
+              containerClassName="min-w-[240px] flex-1"
+            />
             <Segmented
               size="sm"
               value={source}
@@ -517,21 +510,21 @@ export function HubSheet({
               onChange={setSort}
               options={sorts}
             />
-            <span className="ml-auto font-mono text-[9.5px] text-ink3">
+            <span className="ml-auto font-mono text-[11px] text-ink3">
               {result?.items.length ?? 0} 条
             </span>
           </div>
 
-          <div className="min-h-[360px] max-h-[52vh] overflow-y-auto rounded-[12px] border border-line">
+          <div className="min-h-[360px] max-h-[52vh] overflow-y-auto rounded-[13px] border border-line bg-surface">
             {loading ? (
-              <div className="flex h-[360px] items-center justify-center text-[11px] text-ink3">
-                <Spinner size={12} />
+              <div className="flex h-[360px] items-center justify-center text-[12px] text-ink3">
+                <Spinner size={13} />
                 <span className="ml-2">正在搜索…</span>
               </div>
             ) : result?.error ? (
-              <div className="flex h-[360px] flex-col items-center justify-center gap-2 px-6 text-center">
-                <Icon name="warning" size={20} className="text-warn" />
-                <div className="text-[11.5px] leading-5 text-ink3">{result.error}</div>
+              <div className="flex h-[360px] flex-col items-center justify-center gap-2.5 px-6 text-center">
+                <Icon name="warning" size={22} className="text-warn" />
+                <div className="text-[12.5px] leading-5 text-ink3">{result.error}</div>
                 {source === "huggingFace" ? (
                   <Button size="sm" variant="secondary" onClick={() => setSource("hfMirror")}>
                     用 HF-Mirror 重试
@@ -540,14 +533,14 @@ export function HubSheet({
               </div>
             ) : !result || result.items.length === 0 ? (
               <div className="flex h-[360px] flex-col items-center justify-center text-center">
-                <Icon name="search" size={20} className="text-ink3" />
-                <div className="mt-2 text-[11.5px] text-ink3">没有匹配的 GGUF / MLX 仓库</div>
+                <Icon name="search" size={22} className="text-ink3" />
+                <div className="mt-2 text-[12.5px] text-ink3">没有匹配的 GGUF / MLX 仓库</div>
               </div>
             ) : (
               result.items.map((item) => (
                 <div
                   key={item.id}
-                  className="group flex items-center gap-3 border-b border-line px-4 py-2.5 transition-colors duration-150 last:border-b-0 hover:bg-well/55"
+                  className="group flex items-center gap-3 border-b border-line px-4 py-3 transition-colors duration-150 last:border-b-0 hover:bg-well/55"
                 >
                   <FamilyMark id={item.id} tags={item.tags} />
                   <button
@@ -556,22 +549,22 @@ export function HubSheet({
                     className="min-w-0 flex-1 text-left"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="selectable break-all text-[12px] font-medium text-ink">
+                      <span className="selectable break-all text-[13px] font-medium text-ink">
                         {item.id}
                       </span>
                       <Pill
                         tone={item.format === "gguf" ? "accent" : "info"}
-                        className="h-[17px] px-1.5 text-[8.5px]"
+                        className="h-[18px] px-1.5 text-[10px]"
                       >
                         {item.format.toUpperCase()}
                       </Pill>
                       {item.gated ? (
-                        <Pill tone="warn" className="h-[17px] px-1.5 text-[8.5px]">
+                        <Pill tone="warn" className="h-[18px] px-1.5 text-[10px]">
                           受限
                         </Pill>
                       ) : null}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9.5px] text-ink3">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink3">
                       <span>{compactNumber(item.downloads)} 下载</span>
                       <span>· {compactNumber(item.likes)} 喜欢</span>
                       {item.bytes ? <span>· {bytes(item.bytes)}</span> : null}
@@ -591,14 +584,15 @@ export function HubSheet({
                         ))}
                     </div>
                   </button>
-                  <button
-                    type="button"
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    pill
+                    icon="download"
                     onClick={() => void openRepo(item)}
-                    className="inline-flex h-[26px] shrink-0 items-center gap-1 rounded-full bg-well px-2.5 text-[10.5px] text-ink2 transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_9%,transparent)] hover:text-ink tactile"
                   >
-                    <Icon name="download" size={10} />
                     选择
-                  </button>
+                  </Button>
                 </div>
               ))
             )}
@@ -614,7 +608,7 @@ export function HubSheet({
             >
               上一页
             </Button>
-            <span className="font-mono text-[9.5px] text-ink3">第 {pageIndex + 1} 页</span>
+            <span className="font-mono text-[11px] text-ink3">第 {pageIndex + 1} 页</span>
             <Button
               size="sm"
               variant="ghost"

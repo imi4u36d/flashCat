@@ -179,10 +179,16 @@ export function SkillsPanel() {
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <Card
+        className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] p-5"
+        style={{
+          backgroundImage:
+            "radial-gradient(360px circle at 0% 0%, var(--accent-soft), transparent 70%), var(--surface-grad)",
+        }}
+      >
         <div>
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">技能</h2>
-          <p className="mt-0.5 text-[11.5px] text-ink3">
+          <h2 className="text-[16px] font-semibold tracking-[-0.015em] text-ink">技能</h2>
+          <p className="mt-0.5 text-[12px] text-ink2">
             {skills.length} 个技能 · {enabled} 个启用 · 扫描只读 SKILL.md，不执行技能里的代码
           </p>
         </div>
@@ -198,17 +204,17 @@ export function SkillsPanel() {
           >
             打开技能目录
           </Button>
-          <Button size="sm" variant="secondary" icon="plus" onClick={() => setCreateOpen(true)}>
+          <Button size="sm" variant="primary" icon="plus" onClick={() => setCreateOpen(true)}>
             新建技能
           </Button>
-          <Button size="sm" variant="ghost" icon="download" onClick={() => void importSkill()}>
+          <Button size="sm" variant="secondary" icon="download" onClick={() => void importSkill()}>
             从文件夹安装
           </Button>
-          <Button size="sm" variant="ghost" icon="refresh" onClick={() => void rescan()}>
+          <Button size="sm" variant="secondary" icon="refresh" onClick={() => void rescan()}>
             重新扫描
           </Button>
         </div>
-      </div>
+      </Card>
 
       {skills.length === 0 ? (
         <Card>
@@ -283,9 +289,9 @@ export function SkillsPanel() {
         </div>
       ) : null}
 
-      <div className="mt-5 rounded-[12px] border border-line bg-well/40 px-3.5 py-3 text-[10.5px] leading-5 text-ink3">
-        <div className="mb-1 flex items-center gap-1.5 font-medium text-ink2">
-          <Icon name="book" size={12} />
+      <div className="tactile-trough mt-5 rounded-[14px] px-4 py-3.5 text-[11.5px] leading-5 text-ink2">
+        <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink">
+          <Icon name="book" size={13} className="text-accent" />
           技能格式
         </div>
         <p>
@@ -427,23 +433,31 @@ function SkillGrid({
           <Card
             key={key}
             interactive
-            className={cx("flex flex-col p-4", !skill.enabled && "opacity-65")}
+            className={cx("flex flex-col rounded-[16px] p-4.5", !skill.enabled && "opacity-70")}
+            style={
+              skill.enabled
+                ? {
+                    backgroundImage:
+                      "radial-gradient(220px circle at 0% 0%, color-mix(in oklab, var(--accent-fill) 8%, transparent), transparent 72%), var(--surface-grad)",
+                  }
+                : undefined
+            }
           >
             <div className="flex items-start gap-3">
               <span
                 className={cx(
-                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]",
-                  skill.enabled ? "bg-accent-soft text-accent" : "bg-well text-ink3",
+                  "icon-tile flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px]",
+                  skill.enabled ? "text-accent" : "text-ink3",
                 )}
               >
                 <Icon name="book" size={18} />
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <h3 className="truncate text-[13.5px] font-semibold text-ink">{skill.name}</h3>
-                  <span className="font-mono text-[9.5px] text-ink3">/{skill.id}</span>
+                  <h3 className="truncate text-[14px] font-semibold text-ink">{skill.name}</h3>
+                  <span className="font-mono text-[10.5px] text-ink3">/{skill.id}</span>
                 </div>
-                <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-ink3">
+                <p className="mt-1 line-clamp-2 text-[12px] leading-[1.45] text-ink3">
                   {skill.description}
                 </p>
               </div>
@@ -462,17 +476,17 @@ function SkillGrid({
               {!skill.removable ? <Tag>只读</Tag> : null}
             </div>
 
-            <div className="mt-auto flex items-center justify-between border-t border-line pt-2.5">
-              <span className="truncate font-mono text-[9.5px] text-ink3">{skill.path}</span>
+            <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5">
+              <span className="truncate font-mono text-[10.5px] text-ink3">{skill.path}</span>
               <button
                 type="button"
                 onClick={() => onOpen(skill)}
-                className="group inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-accent hover:underline tactile"
+                className="group inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-accent hover:underline tactile"
               >
                 详情
                 <Icon
                   name="chevronRight"
-                  size={10}
+                  size={11}
                   className="transition-transform duration-150 group-hover:translate-x-0.5"
                 />
               </button>

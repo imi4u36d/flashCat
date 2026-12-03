@@ -20,14 +20,15 @@ interface GalleryItem {
 }
 
 export function GalleryPage() {
-  const snapshot = useApp((state) => state.snapshot);
+  // 只订阅 threads：日志 / 引擎状态推送不会让整面画廊重渲染。
+  const threads = useApp((state) => state.snapshot?.chat.threads);
   const setPage = useApp((state) => state.setPage);
   const [tab, setTab] = useState<"image" | "video">("image");
   const [active, setActive] = useState<GalleryItem | null>(null);
 
   const items = useMemo(() => {
     const rows: GalleryItem[] = [];
-    for (const thread of snapshot?.chat.threads ?? []) {
+    for (const thread of threads ?? []) {
       for (const message of thread.messages) {
         if (message.role !== "assistant") continue;
         const model = shortModel(message.model);
@@ -59,7 +60,7 @@ export function GalleryPage() {
       }
     }
     return rows.sort((left, right) => (right.createdAt ?? 0) - (left.createdAt ?? 0));
-  }, [snapshot?.chat.threads]);
+  }, [threads]);
 
   const hasImages = items.some((item) => item.kind === "image");
   const hasVideos = items.some((item) => item.kind === "video");
@@ -67,7 +68,7 @@ export function GalleryPage() {
     // Without any rendered image, opening on an empty tab hides real work.
     if (tab === "image" && !hasImages && hasVideos) setTab("video");
   }, [tab, hasImages, hasVideos]);
-  const visible = items.filter((item) => item.kind === tab);
+  const visible = useMemo(() => items.filter((item) => item.kind === tab), [items, tab]);
   const activeIndex = active ? visible.findIndex((item) => item.id === active.id) : -1;
 
   useEffect(() => {

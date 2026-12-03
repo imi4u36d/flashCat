@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "../components/Icon";
 import { Card, Input, Modal, Popover, PulseDot, Segmented, cx, useClickOutside, usePresence } from "../components/ui";
@@ -32,7 +32,7 @@ const sourceColors: Record<string, string> = {
 };
 
 export function LogsPage() {
-  const snapshot = useApp((state) => state.snapshot);
+  const logs = useApp((state) => state.logs);
   const toast = useApp((state) => state.toast);
   const paused = useApp((state) => state.logsPaused);
   const [source, setSource] = useState("all");
@@ -44,7 +44,6 @@ export function LogsPage() {
   const [autoScroll, setAutoScroll] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sourceRef = useClickOutside<HTMLDivElement>(() => setSourceOpen(false));
-  const logs = snapshot?.logs ?? [];
 
   useEffect(() => {
     if (paused) {
@@ -80,6 +79,13 @@ export function LogsPage() {
       .slice(-1200);
   }, [scoped, level, query]);
 
+  // 先把页面外壳画出来，再提交上千行日志，切页不再被首屏列表阻塞。
+  const [rowsReady, setRowsReady] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setRowsReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
   useEffect(() => {
     const open = () => setClearOpen(true);
     window.addEventListener("flashcat:clear-logs", open);
@@ -91,7 +97,7 @@ export function LogsPage() {
     const element = scrollRef.current;
     if (!element) return;
     element.scrollTop = element.scrollHeight;
-  }, [filtered.length, autoScroll, paused]);
+  }, [filtered.length, rowsReady, autoScroll, paused]);
 
   const clear = async () => {
     try {
@@ -211,9 +217,11 @@ export function LogsPage() {
             </div>
           ) : (
             <div className="min-w-full font-mono text-[10.5px] leading-[1.7]">
-              {filtered.map((line) => (
-                <LogRow key={line.seq} line={line} query={query} />
-              ))}
+              {rowsReady
+                ? filtered.map((line) => (
+                    <LogRow key={line.seq} line={line} query={query} />
+                  ))
+                : null}
             </div>
           )}
         </div>
@@ -272,7 +280,7 @@ export function LogsPage() {
   );
 }
 
-function LogRow({ line, query }: { line: LogLine; query: string }) {
+function LogRowView({ line, query }: { line: LogLine; query: string }) {
   const color = sourceColors[line.source] ?? "var(--ink3)";
   return (
     <div className="group flex items-start gap-2 rounded-[4px] px-2 hover:bg-well/70">
@@ -299,6 +307,9 @@ function LogRow({ line, query }: { line: LogLine; query: string }) {
     </div>
   );
 }
+
+// 日志按批刷新时只有末尾新增，历史行不需要跟着重建。
+const LogRow = memo(LogRowView);
 
 function highlight(text: string, query: string) {
   const needle = query.trim();

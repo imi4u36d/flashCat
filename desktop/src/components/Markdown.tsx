@@ -31,41 +31,60 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   );
 }
 
-export const MarkdownView = memo(function MarkdownView({ text }: { text: string }) {
-  const toast = useApp((state) => state.toast);
+// 会话来回切换时同一段正文会被重新解析。React 元素是不可变描述，
+// 按正文缓存渲染结果可以把切回旧会话的 Markdown 解析成本降到零。
+const markdownCache = new Map<string, ReactNode>();
+const MARKDOWN_CACHE_LIMIT = 80;
+
+function renderMarkdown(text: string): ReactNode {
   return (
-    <div className="md">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-          a: ({ href, children }) => (
-            <a
-              href={href}
-              onClick={(event) => {
-                event.preventDefault();
-                if (!href) return;
-                if (href.startsWith("http://") || href.startsWith("https://")) {
-                  api.openPath(href).catch((error) => toast("error", errorMessage(error)));
-                } else {
-                  void copyText(href).then((ok) => {
-                    if (ok) toast("success", "链接已复制");
-                  });
-                }
-              }}
-            >
-              {children}
-            </a>
-          ),
-          table: ({ children }) => (
-            <div className="my-2 overflow-x-auto rounded-[10px] border border-line">
-              <table className="!my-0">{children}</table>
-            </div>
-          ),
-        }}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+        a: ({ href, children }) => (
+          <a
+            href={href}
+            onClick={(event) => {
+              event.preventDefault();
+              if (!href) return;
+              if (href.startsWith("http://") || href.startsWith("https://")) {
+                api
+                  .openPath(href)
+                  .catch((error) =>
+                    useApp.getState().toast("error", errorMessage(error)),
+                  );
+              } else {
+                void copyText(href).then((ok) => {
+                  if (ok) useApp.getState().toast("success", "链接已复制");
+                });
+              }
+            }}
+          >
+            {children}
+          </a>
+        ),
+        table: ({ children }) => (
+          <div className="my-2 overflow-x-auto rounded-[10px] border border-line">
+            <table className="!my-0">{children}</table>
+          </div>
+        ),
+      }}
+    >
+      {text}
+    </ReactMarkdown>
   );
+}
+
+export const MarkdownView = memo(function MarkdownView({ text }: { text: string }) {
+  let body = markdownCache.get(text);
+  if (body === undefined) {
+    body = renderMarkdown(text);
+    markdownCache.set(text, body);
+    if (markdownCache.size > MARKDOWN_CACHE_LIMIT) {
+      const oldest = markdownCache.keys().next().value;
+      if (oldest !== undefined) markdownCache.delete(oldest);
+    }
+  }
+  return <div className="md">{body}</div>;
 });

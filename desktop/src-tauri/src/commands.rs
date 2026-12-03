@@ -1228,23 +1228,29 @@ pub async fn pick_images() -> Vec<String> {
         .collect()
 }
 
+/// 支持目录之外的附件没有 asset 协议权限，只能回落到 data URL。
+/// 读文件 + base64 必须离开主线程：同步命令会卡住页面切换和输入。
 #[tauri::command]
-pub fn image_data_url(path: String) -> Result<String, String> {
-    let data = std::fs::read(&path).map_err(|error| error.to_string())?;
-    let mime = match path
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        _ => "image/png",
-    };
-    let encoded = base64::engine::general_purpose::STANDARD.encode(data);
-    Ok(format!("data:{mime};base64,{encoded}"))
+pub async fn image_data_url(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let data = std::fs::read(&path).map_err(|error| error.to_string())?;
+        let mime = match path
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            _ => "image/png",
+        };
+        let encoded = base64::engine::general_purpose::STANDARD.encode(data);
+        Ok(format!("data:{mime};base64,{encoded}"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// 粘贴板里的截图：webview 只拿得到 data URL，落盘到支持目录后再走附件路径。

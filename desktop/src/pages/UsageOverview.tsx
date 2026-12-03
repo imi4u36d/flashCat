@@ -20,7 +20,10 @@ interface ModelUsage {
 }
 
 export function UsageOverview() {
-  const snapshot = useApp((state) => state.snapshot);
+  const chat = useApp((state) => state.snapshot?.chat);
+  const engines = useApp((state) => state.snapshot?.engines) ?? [];
+  const gateway = useApp((state) => state.snapshot?.gateway);
+  const settings = useApp((state) => state.snapshot?.settings);
   const selectedModel = useApp((state) => state.selectedModel);
   const toast = useApp((state) => state.toast);
   const [range, setRange] = useState<Range>("all");
@@ -28,7 +31,7 @@ export function UsageOverview() {
   const menuRef = useClickOutside<HTMLDivElement>(() => setMenuOpen(false));
 
   const data = useMemo(() => {
-    const threads = (snapshot?.chat.threads ?? []).filter(threadHasContent);
+    const threads = (chat?.threads ?? []).filter(threadHasContent);
     const all: Array<{
       message: ChatMessage;
       threadId: string;
@@ -99,8 +102,8 @@ export function UsageOverview() {
     }
     const currentName = usageModelName(
       selectedModel ??
-        snapshot?.engines.find((engine) => engine.runtime.model)?.runtime.model ??
-        snapshot?.engines.find((engine) => engine.lastModel)?.lastModel ??
+        engines.find((engine) => engine.runtime.model)?.runtime.model ??
+        engines.find((engine) => engine.lastModel)?.lastModel ??
         null,
     );
     const models: ModelUsage[] = [...byModel.entries()]
@@ -134,9 +137,9 @@ export function UsageOverview() {
       models,
       daily,
     };
-  }, [snapshot, range, selectedModel]);
+  }, [chat?.threads, engines, range, selectedModel]);
 
-  if (!snapshot) return null;
+  if (!gateway || !settings) return null;
 
   const totalShare = data.models.reduce((sum, row) => sum + row.tokens, 0) || 1;
   const rows = summarizeModels(data.models);
@@ -313,24 +316,24 @@ export function UsageOverview() {
                 <div className="text-[12.5px] font-semibold text-ink">本机接口</div>
                 <span
                   className={
-                    snapshot.gateway.running
+                    gateway.running
                       ? "text-[9.5px] text-good"
                       : "text-[9.5px] text-ink3"
                   }
                 >
-                  {snapshot.gateway.running ? "运行中" : "未启动"}
+                  {gateway.running ? "运行中" : "未启动"}
                 </span>
               </div>
               <div className="mt-2 flex items-center gap-2">
                 <span className="selectable truncate font-mono text-[11px] text-ink2">
-                  {snapshot.gateway.baseUrl || `http://127.0.0.1:${snapshot.settings.gatewayPort}/v1`}
+                  {gateway.baseUrl || `http://127.0.0.1:${settings.gatewayPort}/v1`}
                 </span>
                 <button
                   type="button"
                   onClick={async () => {
                     const value =
-                      snapshot.gateway.baseUrl ||
-                      `http://127.0.0.1:${snapshot.settings.gatewayPort}/v1`;
+                      gateway.baseUrl ||
+                      `http://127.0.0.1:${settings.gatewayPort}/v1`;
                     if (await copyText(value)) toast("success", "网关地址已复制");
                   }}
                   className="ml-auto flex h-[22px] shrink-0 items-center gap-1 rounded-full border border-line px-2 text-[9.5px] text-ink3 transition-colors hover:border-line-strong hover:text-ink tactile"
@@ -340,7 +343,7 @@ export function UsageOverview() {
                 </button>
               </div>
               <div className="mt-2 flex items-center gap-2">
-                <PulseDot color="var(--good)" size={6} active={snapshot.gateway.running} />
+                <PulseDot color="var(--good)" size={6} active={gateway.running} />
                 <span className="text-[9.5px] text-ink3">
                   OpenAI / Anthropic 同一端口；客户端钉一次 Base URL
                 </span>

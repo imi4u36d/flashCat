@@ -38,7 +38,9 @@ import type {
 import { useApp } from "../store";
 
 export function ModelsPage() {
-  const snapshot = useApp((state) => state.snapshot);
+  const engines = useApp((state) => state.snapshot?.engines) ?? [];
+  const downloads = useApp((state) => state.snapshot?.downloads) ?? [];
+  const settings = useApp((state) => state.snapshot?.settings);
   const selectedEngineId = useApp((state) => state.selectedEngine);
   const selectEngine = useApp((state) => state.selectEngine);
   const setPage = useApp((state) => state.setPage);
@@ -47,7 +49,6 @@ export function ModelsPage() {
   const modelSquareOpen = useApp((state) => state.modelSquareOpen);
   const setModelSquareOpen = useApp((state) => state.setModelSquareOpen);
 
-  const engines = snapshot?.engines ?? [];
   const installed = engines.filter((engine) => engine.installed);
   const [tab, setTab] = useState<string>(
     selectedEngineId && installed.some((engine) => engine.id === selectedEngineId)
@@ -99,7 +100,7 @@ export function ModelsPage() {
 
   const scope = engines.find((engine) => engine.id === tab) ?? null;
   const scopeModels = scope ? scope.models : installed.flatMap((engine) => engine.models);
-  const activeTasks = (snapshot?.downloads ?? []).filter(
+  const activeTasks = downloads.filter(
     (task) =>
       task.state === "downloading" || task.state === "pending" || task.state === "paused",
   );
@@ -175,7 +176,7 @@ export function ModelsPage() {
   const downloadRecommendation = async (engine: EngineView, row: Recommendation) => {
     try {
       const source =
-        snapshot?.settings.hubSource === "hfMirror" ? "hfMirror" : "huggingFace";
+        settings?.hubSource === "hfMirror" ? "hfMirror" : "huggingFace";
       await api.downloadModel(engine.id, row.repo, row.variant, source);
       toast("info", `开始下载 ${row.name}`);
     } catch (error) {
@@ -183,7 +184,7 @@ export function ModelsPage() {
     }
   };
 
-  if (!snapshot) return null;
+  if (!settings) return null;
 
   return (
     <div className="h-full overflow-y-auto">
@@ -315,7 +316,7 @@ export function ModelsPage() {
                 ) : (
                   <div key={`recs:${tab}`} className="space-y-1.5">
                     {recs.map((row, index) => {
-                      const task = snapshot.downloads.find(
+                      const task = downloads.find(
                         (item) =>
                           item.engine === scope.id &&
                           (item.repo === row.repo || item.model === row.id),
@@ -374,10 +375,10 @@ export function ModelsPage() {
         width={420}
       >
         <div className="space-y-2">
-          {snapshot.downloads.length === 0 ? (
+          {downloads.length === 0 ? (
             <div className="py-8 text-center text-[11px] text-ink3">还没有下载任务。</div>
           ) : (
-            snapshot.downloads.map((task) => (
+            downloads.map((task) => (
               <DownloadTaskCard
                 key={task.id}
                 task={task}
@@ -1017,13 +1018,12 @@ function CustomDownloadModal({
     source: DownloadSource,
   ) => Promise<void>;
 }) {
-  const snapshot = useApp((state) => state.snapshot);
+  const hubSource = useApp((state) => state.snapshot?.settings.hubSource);
   const updateSettings = useApp((state) => state.updateSettings);
   const [engine, setEngine] = useState(initialEngine);
   const [source, setSource] = useState<DownloadSource>(
-    snapshot?.settings.hubSource === "hfMirror" ||
-      snapshot?.settings.hubSource === "modelScope"
-      ? (snapshot.settings.hubSource as DownloadSource)
+    hubSource === "hfMirror" || hubSource === "modelScope"
+      ? hubSource
       : "huggingFace",
   );
   const [shared, setShared] = useState(false);
@@ -1034,7 +1034,7 @@ function CustomDownloadModal({
   useEffect(() => {
     if (open) {
       setEngine(initialEngine);
-      const stored = snapshot?.settings.hubSource;
+      const stored = hubSource;
       setSource(
         stored === "hfMirror" || stored === "modelScope"
           ? stored

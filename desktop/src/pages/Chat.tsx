@@ -63,7 +63,13 @@ function readAsDataUrl(file: File): Promise<string> {
 }
 
 export function ChatPage() {
-  const snapshot = useApp((state) => state.snapshot);
+  // 分开订阅热字段：日志、下载进度和引擎状态不再带动整段对话重渲染。
+  const chat = useApp((state) => state.snapshot?.chat);
+  const engines = useApp((state) => state.snapshot?.engines) ?? [];
+  const skillRows = useApp((state) => state.snapshot?.skills) ?? [];
+  const workspaces = useApp((state) => state.snapshot?.workspaces) ?? [];
+  const activeEngineId = useApp((state) => state.snapshot?.activeEngine);
+  const settings = useApp((state) => state.snapshot?.settings);
   const selectedEngineId = useApp((state) => state.selectedEngine);
   const selectedModel = useApp((state) => state.selectedModel);
   const switchModel = useApp((state) => state.switchModel);
@@ -78,12 +84,12 @@ export function ChatPage() {
   const setDraft = useApp((state) => state.setComposerDraft);
   const phase = useApp((state) => state.chatPhase);
 
-  const conversation = snapshot?.chat.conversation ?? [];
-  const activeThreadId = snapshot?.chat.activeThreadId ?? null;
-  const activeThread = snapshot?.chat.threads.find((thread) => thread.id === activeThreadId) ?? null;
+  const conversation = chat?.conversation ?? [];
+  const activeThreadId = chat?.activeThreadId ?? null;
+  const activeThread = chat?.threads.find((thread) => thread.id === activeThreadId) ?? null;
   const engine =
-    snapshot?.engines.find((row) => row.id === selectedEngineId) ??
-    snapshot?.engines.find((row) => row.active) ??
+    engines.find((row) => row.id === selectedEngineId) ??
+    engines.find((row) => row.active) ??
     null;
   const runtime = engine?.runtime;
   const model = selectedModel ?? runtime?.model ?? engine?.lastModel ?? null;
@@ -145,14 +151,14 @@ export function ChatPage() {
   const skills = useMemo(() => {
     const workspaceId = activeThread?.workspaceId ?? null;
     const merged = new Map<string, SkillView>();
-    for (const skill of snapshot?.skills ?? []) {
+    for (const skill of skillRows) {
       if (!skill.enabled) continue;
       if (skill.workspaceId && skill.workspaceId !== workspaceId) continue;
       const existing = merged.get(skill.id);
       if (!existing || skill.workspaceId) merged.set(skill.id, skill);
     }
     return [...merged.values()].sort((left, right) => left.id.localeCompare(right.id));
-  }, [snapshot?.skills, activeThread?.workspaceId]);
+  }, [skillRows, activeThread?.workspaceId]);
   const slashQuery = /^\/([^\s]*)$/.exec(draft)?.[1] ?? null;
   const slashSkills =
     slashQuery === null
@@ -234,10 +240,10 @@ export function ChatPage() {
       }
       return;
     }
-    const activeRuntime = snapshot?.engines.find((row) => row.active)?.runtime;
+    const activeRuntime = engines.find((row) => row.active)?.runtime;
     const crossEngine =
-      snapshot?.activeEngine != null &&
-      snapshot.activeEngine !== engine.id &&
+      activeEngineId != null &&
+      activeEngineId !== engine.id &&
       activeRuntime != null &&
       activeRuntime.state !== "stopped" &&
       activeRuntime.state !== "failed";
@@ -250,7 +256,7 @@ export function ChatPage() {
         text,
         images,
         reason: crossEngine
-          ? `会先停止 ${snapshot?.engines.find((row) => row.id === snapshot.activeEngine)?.name ?? "当前引擎"}，再启动 ${engine.name}。`
+          ? `会先停止 ${engines.find((row) => row.id === activeEngineId)?.name ?? "当前引擎"}，再启动 ${engine.name}。`
           : `会卸下当前常驻权重，短暂中断 ${engine.name} 的服务。`,
       });
       return;
@@ -371,9 +377,9 @@ export function ChatPage() {
     if (isEmpty) setJumpVisible(false);
   }, [isEmpty, activeThreadId]);
 
-  if (!snapshot) return null;
+  if (!settings) return null;
   const workspaceName = activeThread?.workspaceId
-    ? snapshot.workspaces.find((workspace) => workspace.path === activeThread.workspaceId)?.name ?? null
+    ? workspaces.find((workspace) => workspace.path === activeThread.workspaceId)?.name ?? null
     : null;
 
   return (
@@ -493,8 +499,8 @@ export function ChatPage() {
               onOpenParams={() => setParamsOpen(true)}
               textareaRef={textareaRef}
               onKeyDown={onKeyDown}
-              thinkingMode={snapshot.settings.thinkingMode}
-              reasoningEffort={snapshot.settings.reasoningEffort}
+              thinkingMode={settings.thinkingMode}
+              reasoningEffort={settings.reasoningEffort}
               imageMode={imageMode}
               imageCapable={imageCapable}
               videoMode={videoMode}
@@ -527,7 +533,7 @@ export function ChatPage() {
       <ModelPicker
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
-        engines={snapshot.engines}
+        engines={engines}
         value={model}
         onPick={(pickedEngine, row) => void switchModel(pickedEngine.id, row.id)}
         footerHint="选择模型后会自动启动并加载权重；若当前有其它引擎或模型在运行，会先停止再切换。"
@@ -570,7 +576,7 @@ export function ChatPage() {
       <ParamsModal
         open={paramsOpen}
         onClose={() => setParamsOpen(false)}
-        settings={snapshot.settings}
+        settings={settings}
         onSave={(patch) => void useApp.getState().updateSettings(patch)}
       />
     </div>
@@ -625,7 +631,7 @@ function Welcome() {
   return (
     <div className="flex flex-col items-center">
       <div
-        className="stagger-item relative mb-4 flex h-14 w-14 items-center justify-center"
+        className="stagger-rise relative mb-4 flex h-14 w-14 items-center justify-center"
         style={{ "--stagger": 0 } as CSSProperties}
       >
         <span className="breathing-dot pointer-events-none absolute inset-[-14px] rounded-full bg-accent-soft blur-lg" />
@@ -635,7 +641,7 @@ function Welcome() {
         />
       </div>
       <h2
-        className="stagger-item text-center text-[22px] font-semibold tracking-[-0.02em] text-ink"
+        className="stagger-rise text-center text-[22px] font-semibold tracking-[-0.02em] text-ink"
         style={{ "--stagger": 1 } as CSSProperties}
       >
         {greeting()}，今天想做点什么？
@@ -646,7 +652,7 @@ function Welcome() {
 
 const UserMessage = memo(function UserMessage({ message }: { message: ChatMessage }) {
   return (
-    <div className="group flex flex-col items-end py-3 animate-fade-up">
+    <div className="group flex flex-col items-end py-3 animate-message-in">
       {message.userImagePaths.length ? (
         <div className="mb-2 flex max-w-[80%] flex-wrap justify-end gap-1.5">
           {message.userImagePaths.map((path) => (
@@ -740,7 +746,7 @@ const AssistantMessage = memo(function AssistantMessage({
     Boolean(stage) && !content && !reasoning && !(stream?.tools.length ?? 0);
 
   return (
-    <div className="group py-4 animate-fade-up">
+    <div className="group py-4 animate-message-in">
       {reasoning ? (
         <ReasoningRow
           text={reasoning}

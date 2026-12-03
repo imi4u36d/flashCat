@@ -24,7 +24,10 @@ const pageMeta: Record<PageId, string> = {
 };
 
 export function Topbar() {
-  const snapshot = useApp((state) => state.snapshot);
+  // 只订阅真正参与顶栏状态的对象；日志和下载进度不再带动顶栏重渲染。
+  const chat = useApp((state) => state.snapshot?.chat);
+  const engines = useApp((state) => state.snapshot?.engines) ?? [];
+  const supportDir = useApp((state) => state.snapshot?.supportDir);
   const page = useApp((state) => state.page);
   const setPage = useApp((state) => state.setPage);
   const refresh = useApp((state) => state.refresh);
@@ -44,20 +47,19 @@ export function Topbar() {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useClickOutside<HTMLDivElement>(() => setMoreOpen(false));
 
-  const activeThread = snapshot?.chat.threads.find(
-    (thread) => thread.id === snapshot.chat.activeThreadId,
+  const activeThread = chat?.threads.find(
+    (thread) => thread.id === chat.activeThreadId,
   );
-  const firstUser = snapshot?.chat.conversation.find((message) => message.role === "user");
+  const firstUser = chat?.conversation.find((message) => message.role === "user");
   const chatTitle =
     activeThread?.title ??
     firstUser?.content.trim().slice(0, 32) ??
     "新对话";
   const title = page === "chat" ? chatTitle : pageMeta[page];
-  const hasChatMessages = (snapshot?.chat.conversation ?? []).some(
+  const hasChatMessages = (chat?.conversation ?? []).some(
     (message) => message.role !== "tool",
   );
 
-  const engines = snapshot?.engines ?? [];
   const running = engines.find((engine) => engine.runtime.state === "ready");
   const starting = engines.find(
     (engine) =>
@@ -249,8 +251,8 @@ export function Topbar() {
             icon="folder"
             label="打开生成目录"
             onClick={() => {
-              if (snapshot?.supportDir) {
-                void api.revealPath(snapshot.supportDir).catch(() => undefined);
+              if (supportDir) {
+                void api.revealPath(supportDir).catch(() => undefined);
               }
             }}
           />
@@ -276,7 +278,7 @@ export function Topbar() {
                 label="打开支持目录"
                 onClick={() => {
                   setMoreOpen(false);
-                  if (snapshot?.supportDir) void api.revealPath(snapshot.supportDir);
+                  if (supportDir) void api.revealPath(supportDir);
                 }}
               />
               {page === "logs" ? (

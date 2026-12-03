@@ -37,7 +37,15 @@ const sections = [
 type SectionId = (typeof sections)[number]["id"];
 
 export function SettingsPage() {
-  const snapshot = useApp((state) => state.snapshot);
+  const settings = useApp((state) => state.snapshot?.settings);
+  const enginesAll = useApp((state) => state.snapshot?.engines) ?? [];
+  const gateway = useApp((state) => state.snapshot?.gateway);
+  const plugins = useApp((state) => state.snapshot?.plugins) ?? [];
+  const skills = useApp((state) => state.snapshot?.skills) ?? [];
+  const supportDir = useApp((state) => state.snapshot?.supportDir) ?? "";
+  const version = useApp((state) => state.snapshot?.version) ?? "";
+  const defaultEngine = useApp((state) => state.snapshot?.defaultEngine ?? null);
+  const hardware = useApp((state) => state.snapshot?.hardware);
   const updateSettings = useApp((state) => state.updateSettings);
   const setPage = useApp((state) => state.setPage);
   const setSidebarCollapsed = useApp((state) => state.setSidebarCollapsed);
@@ -63,7 +71,6 @@ export function SettingsPage() {
       ready: prev.ready || prev.top !== 6 || section !== "general",
     }));
   }, [section]);
-  const settings = snapshot?.settings;
   const [draft, setDraft] = useState<Settings | null>(settings ?? null);
   const [gatewayPort, setGatewayPort] = useState(String(settings?.gatewayPort ?? 9000));
   const [scale, setScale] = useState<"small" | "normal" | "large">(
@@ -84,10 +91,10 @@ export function SettingsPage() {
       scale === "small" ? "13px" : scale === "large" ? "15.5px" : "14px";
   }, [scale]);
 
-  if (!snapshot || !settings || !draft) return null;
-  const engines = snapshot.engines.filter((engine) => engine.installed);
+  if (!settings || !draft || !gateway || !hardware) return null;
+  const engines = enginesAll.filter((engine) => engine.installed);
   const gatewayBase =
-    snapshot.gateway.baseUrl || `http://127.0.0.1:${snapshot.settings.gatewayPort}/v1`;
+    gateway.baseUrl || `http://127.0.0.1:${settings.gatewayPort}/v1`;
 
   const save = async (patch: Partial<Settings>, label = "设置已保存") => {
     try {
@@ -342,7 +349,7 @@ export function SettingsPage() {
                   detail="只影响下次启动，不会停掉正在服务的引擎"
                   control={
                     <select
-                      value={settings.defaultEngine ?? snapshot.defaultEngine ?? ""}
+                      value={settings.defaultEngine ?? defaultEngine ?? ""}
                       onChange={async (event) => {
                         const engine = event.target.value;
                         if (!engine) return;
@@ -495,11 +502,11 @@ export function SettingsPage() {
                 <span
                   className={cx(
                     "h-2 w-2 rounded-full",
-                    snapshot.gateway.running ? "bg-good breathing-dot" : "bg-bad",
+                    gateway.running ? "bg-good breathing-dot" : "bg-bad",
                   )}
                 />
                 <span className="text-[11.5px] font-medium text-ink">
-                  {snapshot.gateway.running ? "运行中" : "未运行"}
+                  {gateway.running ? "运行中" : "未运行"}
                 </span>
                 <span className="selectable font-mono text-[10.5px] text-ink2">{gatewayBase}</span>
                 <CopyButton text={gatewayBase} label="复制网关地址" className="ml-auto" />
@@ -649,7 +656,7 @@ export function SettingsPage() {
                 <SectionTitle title="插件" detail="目录里的声明式包；扫描不执行任何插件代码" />
                 <SettingRow
                   title="已启用"
-                  detail={`${snapshot.plugins.filter((plugin) => plugin.enabled).length} / ${snapshot.plugins.length} 个插件`}
+                  detail={`${plugins.filter((plugin) => plugin.enabled).length} / ${plugins.length} 个插件`}
                   control={
                     <Button size="sm" variant="secondary" icon="plugins" onClick={() => setPage("plugins")}>
                       管理插件
@@ -658,20 +665,20 @@ export function SettingsPage() {
                 />
                 <SettingRow
                   title="插件目录"
-                  detail={<span className="selectable font-mono text-[9.5px]">{snapshot.supportDir}/plugins</span>}
+                  detail={<span className="selectable font-mono text-[9.5px]">{supportDir}/plugins</span>}
                   control={
                     <IconButton
                       icon="folder"
                       label="显示插件目录"
                       onClick={() =>
-                        void api.revealPath(`${snapshot.supportDir}/plugins`).catch(() => undefined)
+                        void api.revealPath(`${supportDir}/plugins`).catch(() => undefined)
                       }
                     />
                   }
                 />
                 <SettingRow
                   title="技能"
-                  detail={`${snapshot.skills.filter((skill) => skill.enabled).length} / ${snapshot.skills.length} 个技能`}
+                  detail={`${skills.filter((skill) => skill.enabled).length} / ${skills.length} 个技能`}
                   control={
                     <Button
                       size="sm"
@@ -688,21 +695,21 @@ export function SettingsPage() {
                 />
                 <SettingRow
                   title="技能目录"
-                  detail={<span className="selectable font-mono text-[9.5px]">{snapshot.supportDir}/skills</span>}
+                  detail={<span className="selectable font-mono text-[9.5px]">{supportDir}/skills</span>}
                   control={
                     <IconButton
                       icon="folder"
                       label="显示技能目录"
                       onClick={() =>
-                        void api.revealPath(`${snapshot.supportDir}/skills`).catch(() => undefined)
+                        void api.revealPath(`${supportDir}/skills`).catch(() => undefined)
                       }
                     />
                   }
                 />
               </Card>
-              {snapshot.plugins.length ? (
+              {plugins.length ? (
                 <Card className="divide-y divide-line px-4 py-1">
-                  {snapshot.plugins.map((plugin) => (
+                  {plugins.map((plugin) => (
                     <SettingRow
                       key={plugin.id}
                       title={plugin.name}
@@ -739,7 +746,7 @@ export function SettingsPage() {
                   <Icon name="bolt" size={18} />
                 </span>
                 <div>
-                  <div className="text-[12.5px] font-semibold text-ink">flashCat {snapshot.version}</div>
+                  <div className="text-[12.5px] font-semibold text-ink">flashCat {version}</div>
                   <div className="text-[10px] text-ink3">本地推理引擎、对话与双方言网关</div>
                 </div>
                 <Pill tone="accent" className="ml-auto">
@@ -748,11 +755,11 @@ export function SettingsPage() {
               </div>
               <SettingRow
                 title="支持目录"
-                detail={<span className="selectable break-all font-mono text-[9.5px]">{snapshot.supportDir}</span>}
+                detail={<span className="selectable break-all font-mono text-[9.5px]">{supportDir}</span>}
                 control={
                   <div className="flex gap-1">
-                    <CopyButton text={snapshot.supportDir} label="复制支持目录" />
-                    <IconButton icon="folder" label="在 Finder 中显示" onClick={() => void api.revealPath(snapshot.supportDir)} />
+                    <CopyButton text={supportDir} label="复制支持目录" />
+                    <IconButton icon="folder" label="在 Finder 中显示" onClick={() => void api.revealPath(supportDir)} />
                   </div>
                 }
               />
@@ -764,15 +771,15 @@ export function SettingsPage() {
                     icon="folder"
                     label="显示日志目录"
                     onClick={() =>
-                      void api.revealPath(`${snapshot.supportDir.replace("/Application Support/flashCat", "/Logs/flashCat")}`).catch(() => undefined)
+                      void api.revealPath(`${supportDir.replace("/Application Support/flashCat", "/Logs/flashCat")}`).catch(() => undefined)
                     }
                   />
                 }
               />
               <SettingRow
                 title="运行环境"
-                detail={`${snapshot.hardware.platform} · ${snapshot.hardware.chip}`}
-                control={<span className="font-mono text-[10px] text-ink3">{snapshot.hardware.cpuCores} 核</span>}
+                detail={`${hardware.platform} · ${hardware.chip}`}
+                control={<span className="font-mono text-[10px] text-ink3">{hardware.cpuCores} 核</span>}
               />
               <SettingRow
                 title="技术栈"

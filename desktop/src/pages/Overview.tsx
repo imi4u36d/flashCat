@@ -30,7 +30,7 @@ import {
 } from "../lib/format";
 import type {
   ActiveProgress,
-  AppSnapshot,
+  ChatMessage,
   EngineView,
   MetricsSnapshot,
   ModelRow,
@@ -80,7 +80,12 @@ function canvasMetrics(width: number, height: number) {
 }
 
 export function OverviewPage() {
-  const snapshot = useApp((state) => state.snapshot);
+  const engines = useApp((state) => state.snapshot?.engines) ?? [];
+  const settings = useApp((state) => state.snapshot?.settings);
+  const gateway = useApp((state) => state.snapshot?.gateway);
+  const hardware = useApp((state) => state.snapshot?.hardware);
+  const chat = useApp((state) => state.snapshot?.chat);
+  const snapshotMetrics = useApp((state) => state.snapshot?.metrics);
   const selectedEngineId = useApp((state) => state.selectedEngine);
   const selectedModel = useApp((state) => state.selectedModel);
 
@@ -88,9 +93,9 @@ export function OverviewPage() {
   const [snippetsOpen, setSnippetsOpen] = useState(false);
 
   const engine =
-    snapshot?.engines.find((row) => row.id === selectedEngineId) ??
-    snapshot?.engines.find((row) => row.active) ??
-    snapshot?.engines.find((row) => row.installed) ??
+    engines.find((row) => row.id === selectedEngineId) ??
+    engines.find((row) => row.active) ??
+    engines.find((row) => row.installed) ??
     null;
   const runtime = engine?.runtime;
   const running = runtime
@@ -115,20 +120,18 @@ export function OverviewPage() {
     };
   }, []);
 
-  if (!snapshot) return null;
   if (!engine || !running) return <UsageOverview />;
+  if (!settings || !gateway || !hardware || !chat || !snapshotMetrics) return null;
 
-  const live = metrics ?? snapshot.metrics;
+  const live = metrics ?? snapshotMetrics;
   const model = selectedModel ?? runtime?.model ?? engine.lastModel ?? null;
   const selectedRow = engine.models.find((row) => row.id === model);
   const gatewayBase =
-    snapshot.gateway.baseUrl ||
-    `http://127.0.0.1:${snapshot.settings.gatewayPort ?? 9000}/v1`;
+    gateway.baseUrl || `http://127.0.0.1:${settings.gatewayPort ?? 9000}/v1`;
   const gatewayClaude = gatewayBase.replace(/\/v1\/?$/, "");
 
   return (
     <LiveOverview
-      snapshot={snapshot}
       engine={engine}
       runtime={runtime}
       live={live}
@@ -136,6 +139,10 @@ export function OverviewPage() {
       selectedRow={selectedRow ?? null}
       gatewayBase={gatewayBase}
       gatewayClaude={gatewayClaude}
+      conversation={chat.conversation}
+      gatewayPort={settings.gatewayPort ?? 9000}
+      gatewayRunning={gateway.running}
+      totalMemory={hardware.memoryBytes}
       snippetsOpen={snippetsOpen}
       onSnippets={(open) => setSnippetsOpen(open)}
     />
@@ -143,7 +150,6 @@ export function OverviewPage() {
 }
 
 function LiveOverview({
-  snapshot,
   engine,
   runtime,
   live,
@@ -151,10 +157,13 @@ function LiveOverview({
   selectedRow,
   gatewayBase,
   gatewayClaude,
+  conversation,
+  gatewayPort,
+  gatewayRunning,
+  totalMemory,
   snippetsOpen,
   onSnippets,
 }: {
-  snapshot: AppSnapshot;
   engine: EngineView;
   runtime: RuntimeView | undefined;
   live: MetricsSnapshot;
@@ -162,6 +171,10 @@ function LiveOverview({
   selectedRow: ModelRow | null;
   gatewayBase: string;
   gatewayClaude: string;
+  conversation: ChatMessage[];
+  gatewayPort: number;
+  gatewayRunning: boolean;
+  totalMemory: number;
   snippetsOpen: boolean;
   onSnippets: (open: boolean) => void;
 }) {
@@ -218,11 +231,11 @@ function LiveOverview({
   const contextUsed = useMemo(() => {
     const gateway = recent.find((row) => row.promptTokens > 0 && !row.error);
     if (gateway) return gateway.promptTokens + gateway.completionTokens;
-    const last = [...snapshot.chat.conversation]
+    const last = [...conversation]
       .reverse()
       .find((message) => message.role === "assistant" && (message.promptTokens ?? 0) > 0);
     return last ? (last.promptTokens ?? 0) + (last.completionTokens ?? 0) : 0;
-  }, [recent, snapshot.chat.conversation]);
+  }, [recent, conversation]);
 
   const chartRate = useMemo(() => {
     const rows = [...live.samples].sort((left, right) => left.at - right.at);
@@ -312,7 +325,7 @@ function LiveOverview({
       padding={canvas.cardPadding}
       filterIndex={filterIndex}
       onCycleFilter={() => setFilterIndex((index) => (index + 1) % 3)}
-      gatewayPort={snapshot.settings.gatewayPort ?? 9000}
+      gatewayPort={gatewayPort}
       alwaysVisible={canvas.fits}
     />
   );
@@ -320,7 +333,7 @@ function LiveOverview({
     <GatewayCard
       base={gatewayBase}
       claude={gatewayClaude}
-      running={snapshot.gateway.running}
+      running={gatewayRunning}
       padding={canvas.cardPadding}
       onTest={() => void testGateway()}
       onSnippets={() => onSnippets(true)}
@@ -330,7 +343,7 @@ function LiveOverview({
     <RuntimeCard
       runtime={runtime}
       cacheHit={cacheHit}
-      totalMemory={snapshot.hardware.memoryBytes}
+      totalMemory={totalMemory}
       padding={canvas.cardPadding}
     />
   );

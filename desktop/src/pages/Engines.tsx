@@ -32,13 +32,13 @@ import type {
 import { useApp } from "../store";
 
 export function EnginesPage() {
-  const snapshot = useApp((state) => state.snapshot);
+  const engines = useApp((state) => state.snapshot?.engines) ?? [];
+  const issues = useApp((state) => state.snapshot?.issues) ?? [];
   const selectEngine = useApp((state) => state.selectEngine);
   const setPage = useApp((state) => state.setPage);
   const toast = useApp((state) => state.toast);
   const refresh = useApp((state) => state.refresh);
 
-  const engines = snapshot?.engines ?? [];
   const [configTarget, setConfigTarget] = useState<EngineView | null>(null);
   const [installTarget, setInstallTarget] = useState<EngineView | null>(null);
   const [packIndex, setPackIndex] = useState<PackIndexView | null>(null);
@@ -177,8 +177,6 @@ export function EnginesPage() {
       toast("error", errorMessage(error));
     }
   };
-
-  if (!snapshot) return null;
 
   return (
     <div className="h-full overflow-y-auto">
@@ -365,9 +363,9 @@ export function EnginesPage() {
           })}
         </div>
 
-        {snapshot.issues.length ? (
+        {issues.length ? (
           <div className="mt-3 rounded-[10px] border border-[color-mix(in_oklab,var(--warn)_26%,transparent)] bg-[color-mix(in_oklab,var(--warn)_7%,transparent)] px-3 py-2 text-[11px] leading-5 text-warn">
-            {snapshot.issues.join(" · ")}
+            {issues.join(" · ")}
           </div>
         ) : null}
       </div>

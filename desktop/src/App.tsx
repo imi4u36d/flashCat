@@ -29,7 +29,10 @@ import { SettingsPage } from "./pages/Settings";
 export default function App() {
   const init = useApp((state) => state.init);
   const loading = useApp((state) => state.loading);
-  const snapshot = useApp((state) => state.snapshot);
+  const hasSnapshot = useApp((state) => state.snapshot !== null);
+  // App 是 Sidebar / Topbar / 当前页的父节点：这里不能再订阅整个 snapshot，
+  // 否则下载进度、引擎状态、聊天落盘都会把整棵 UI 重新渲染一遍。
+  const reduceMotion = useApp((state) => state.snapshot?.settings.reduceMotion ?? false);
   const page = useApp((state) => state.page);
 
   useEffect(() => {
@@ -37,11 +40,8 @@ export default function App() {
   }, [init]);
 
   useEffect(() => {
-    document.documentElement.classList.toggle(
-      "reduce-motion",
-      snapshot?.settings.reduceMotion ?? false,
-    );
-  }, [snapshot?.settings.reduceMotion]);
+    document.documentElement.classList.toggle("reduce-motion", reduceMotion);
+  }, [reduceMotion]);
 
   // 全局快捷键：⌘K 命令面板、⌃⌘S 边栏、⌃⌥⌘F 突破刘海全屏、⌘N 新对话、⌘, 设置、⌘1..6 切页。
   useEffect(() => {
@@ -109,7 +109,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  if (loading || !snapshot) {
+  if (loading || !hasSnapshot) {
     return (
       <>
         <ThemeSync />

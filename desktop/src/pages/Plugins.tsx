@@ -42,7 +42,9 @@ const iconMap: Record<string, IconName> = {
 };
 
 export function PluginsPage() {
-  const snapshot = useApp((state) => state.snapshot);
+  const plugins = useApp((state) => state.snapshot?.plugins) ?? [];
+  const workspaces = useApp((state) => state.snapshot?.workspaces) ?? [];
+  const supportDir = useApp((state) => state.snapshot?.supportDir);
   const refresh = useApp((state) => state.refresh);
   const toast = useApp((state) => state.toast);
   const tab = useApp((state) => state.pluginsTab);
@@ -53,8 +55,6 @@ export function PluginsPage() {
   const [toolbox, setToolbox] = useState<ToolboxView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const plugins = snapshot?.plugins ?? [];
-  const workspaces = snapshot?.workspaces ?? [];
   const target = plugins.find((plugin) => plugin.id === targetId) ?? null;
 
   useEffect(() => {
@@ -177,10 +177,8 @@ export function PluginsPage() {
               variant="secondary"
               icon="folder"
               onClick={() => {
-                const path = snapshot?.supportDir
-                  ? `${snapshot.supportDir}/plugins`
-                  : snapshot?.supportDir ?? "";
-                if (path) void api.revealPath(path).catch(() => api.openPath(snapshot?.supportDir ?? ""));
+                const path = supportDir ? `${supportDir}/plugins` : "";
+                if (path) void api.revealPath(path).catch(() => api.openPath(supportDir ?? ""));
               }}
             >
               打开插件目录

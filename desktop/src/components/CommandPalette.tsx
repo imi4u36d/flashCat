@@ -45,7 +45,10 @@ const pageShortcuts: Array<{
 export function CommandPalette() {
   const open = useApp((state) => state.commandPaletteOpen);
   const setOpen = useApp((state) => state.setCommandPaletteOpen);
-  const snapshot = useApp((state) => state.snapshot);
+  const engines = useApp((state) => state.snapshot?.engines) ?? [];
+  const gateway = useApp((state) => state.snapshot?.gateway);
+  const gatewayPort = useApp((state) => state.snapshot?.settings.gatewayPort ?? 9000);
+  const appearance = useApp((state) => state.snapshot?.settings.appearance ?? "system");
   const page = useApp((state) => state.page);
   const setPage = useApp((state) => state.setPage);
   const switchModel = useApp((state) => state.switchModel);
@@ -73,7 +76,6 @@ export function CommandPalette() {
   }, [open]);
 
   const items = useMemo<PaletteItem[]>(() => {
-    const engines = snapshot?.engines ?? [];
     const running = engines.find((engine) => engine.runtime.state === "ready");
     const starting = engines.find(
       (engine) =>
@@ -87,8 +89,7 @@ export function CommandPalette() {
       null;
 
     const gatewayBase =
-      snapshot?.gateway.baseUrl ||
-      `http://127.0.0.1:${snapshot?.settings.gatewayPort ?? 9000}/v1`;
+      gateway?.baseUrl || `http://127.0.0.1:${gatewayPort}/v1`;
 
     const navItems: PaletteItem[] = pageShortcuts.map((item) => ({
       id: `nav:${item.id}`,
@@ -207,7 +208,7 @@ export function CommandPalette() {
       { id: "dark", label: "外观：夜间模式" },
     ];
     for (const mode of appearances) {
-      const active = snapshot?.settings.appearance === mode.id;
+      const active = appearance === mode.id;
       actions.push({
         id: `appearance:${mode.id}`,
         group: "快捷操作",
@@ -249,7 +250,10 @@ export function CommandPalette() {
 
     return [...navItems, ...actions, ...modelItems];
   }, [
-    snapshot,
+    engines,
+    gateway,
+    gatewayPort,
+    appearance,
     page,
     selectedModel,
     sidebarCollapsed,

@@ -99,6 +99,8 @@ interface Payloads {
 
 interface AppStore {
   snapshot: AppSnapshot | null;
+  /// 实时日志单独存放：逐行替换 snapshot 会让所有订阅者跟着重渲染。
+  logs: LogLine[];
   page: PageId;
   loading: boolean;
   fatal: string | null;
@@ -147,6 +149,83 @@ interface AppStore {
 
 let initialized = false;
 let switchGeneration = 0;
+
+/// 日志和下载进度都是高频事件。逐条 set 会让侧栏、顶栏和当前页面按事件频率
+/// 重渲染，所以先攒起来，再以 ~10fps 合并写入；日志只碰独立的 logs 字段。
+const LOG_LIMIT = 2500;
+const LOG_FLUSH_MS = 90;
+const DOWNLOAD_FLUSH_MS = 140;
+
+let pendingLogs: LogLine[] = [];
+let logFlushTimer: number | null = null;
+let pendingDownloads = new Map<string, DownloadTask>();
+let downloadFlushTimer: number | null = null;
+let refreshTimer: number | null = null;
+let lastPageTimer: number | null = null;
+
+function flushLogs() {
+  logFlushTimer = null;
+  if (!pendingLogs.length) return;
+  const appended = pendingLogs;
+  pendingLogs = [];
+  const current = useApp.getState().logs;
+  // bootstrap 已经在 snapshot 里带了启动前的日志；按 seq 去掉重叠的一小段。
+  const lastSeq = current.length ? current[current.length - 1].seq : -1;
+  const fresh = appended.filter((line) => line.seq > lastSeq);
+  if (!fresh.length) return;
+  const logs = current.concat(fresh);
+  if (logs.length > LOG_LIMIT) logs.splice(0, logs.length - LOG_LIMIT);
+  useApp.setState({ logs });
+}
+
+function flushDownloads() {
+  downloadFlushTimer = null;
+  if (!pendingDownloads.size) return;
+  const tasks = [...pendingDownloads.values()];
+  pendingDownloads.clear();
+  const state = useApp.getState();
+  const snapshot = state.snapshot;
+  if (!snapshot) return;
+  let downloads = snapshot.downloads;
+  for (const task of tasks) {
+    downloads = downloads.some((row) => row.id === task.id)
+      ? downloads.map((row) => (row.id === task.id ? task : row))
+      : [task, ...downloads];
+  }
+  useApp.setState({ snapshot: { ...snapshot, downloads } });
+  for (const task of tasks) {
+    if (task.state === "done") {
+      state.toast("success", `${task.repo} 下载完成`);
+      scheduleRefresh(500);
+    } else if (task.state === "failed") {
+      state.toast("error", task.error ?? `${task.repo} 下载失败`);
+    }
+  }
+}
+
+function queueDownload(task: DownloadTask) {
+  pendingDownloads.set(task.id, task);
+  if (task.state === "downloading") {
+    if (downloadFlushTimer === null) {
+      downloadFlushTimer = window.setTimeout(flushDownloads, DOWNLOAD_FLUSH_MS);
+    }
+    return;
+  }
+  // 暂停、完成、失败这类状态变化立即生效，进度分块才合并。
+  if (downloadFlushTimer !== null) {
+    window.clearTimeout(downloadFlushTimer);
+    downloadFlushTimer = null;
+  }
+  flushDownloads();
+}
+
+function scheduleRefresh(delay: number) {
+  if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+  refreshTimer = window.setTimeout(() => {
+    refreshTimer = null;
+    void useApp.getState().refresh();
+  }, delay);
+}
 
 function replaceMessage(
   conversation: ChatMessage[],
@@ -225,6 +304,7 @@ function resolveWorkspaceForChat(
 
 export const useApp = create<AppStore>((set, get) => ({
   snapshot: null,
+  logs: [],
   page: "overview",
   loading: true,
   fatal: null,
@@ -276,20 +356,20 @@ export const useApp = create<AppStore>((set, get) => ({
         });
       }),
       on<Payloads["log://line"]>("log://line", (line) => {
-        const { snapshot } = get();
-        if (!snapshot) return;
-        const logs = [...snapshot.logs, line];
-        if (logs.length > 2500) logs.splice(0, logs.length - 2500);
-        set({ snapshot: { ...snapshot, logs } });
+        pendingLogs.push(line);
+        if (logFlushTimer === null) {
+          logFlushTimer = window.setTimeout(flushLogs, LOG_FLUSH_MS);
+        }
       }),
       on<Payloads["logs://cleared"]>("logs://cleared", ({ source }) => {
-        const { snapshot } = get();
-        if (!snapshot) return;
+        if (logFlushTimer !== null) {
+          window.clearTimeout(logFlushTimer);
+          logFlushTimer = null;
+        }
+        pendingLogs = [];
+        const { logs } = get();
         set({
-          snapshot: {
-            ...snapshot,
-            logs: source ? snapshot.logs.filter((line) => line.source !== source) : [],
-          },
+          logs: source ? logs.filter((line) => line.source !== source) : [],
         });
       }),
       on<Payloads["chat://start"]>("chat://start", (payload) => {
@@ -443,7 +523,7 @@ export const useApp = create<AppStore>((set, get) => ({
         if (payload.interrupted) {
           get().toast("info", "已停止生成");
         }
-        window.setTimeout(() => void get().refresh(), 600);
+        scheduleRefresh(600);
       }),
       on<Payloads["chat://error"]>("chat://error", (payload) => {
         const { snapshot, streaming } = get();
@@ -505,19 +585,7 @@ export const useApp = create<AppStore>((set, get) => ({
         }
       }),
       on<Payloads["download://progress"]>("download://progress", (task) => {
-        const { snapshot } = get();
-        if (!snapshot) return;
-        const exists = snapshot.downloads.some((row) => row.id === task.id);
-        const downloads = exists
-          ? snapshot.downloads.map((row) => (row.id === task.id ? task : row))
-          : [task, ...snapshot.downloads];
-        set({ snapshot: { ...snapshot, downloads } });
-        if (task.state === "done") {
-          get().toast("success", `${task.repo} 下载完成`);
-          window.setTimeout(() => void get().refresh(), 500);
-        } else if (task.state === "failed") {
-          get().toast("error", task.error ?? `${task.repo} 下载失败`);
-        }
+        queueDownload(task);
       }),
       on<Payloads["settings://changed"]>("settings://changed", (settings) => {
         const { snapshot } = get();
@@ -525,7 +593,7 @@ export const useApp = create<AppStore>((set, get) => ({
         set({ snapshot: { ...snapshot, settings } });
       }),
       on<Payloads["models://changed"]>("models://changed", () => {
-        window.setTimeout(() => void get().refresh(), 250);
+        scheduleRefresh(250);
       }),
       on<Payloads["plugins://changed"]>("plugins://changed", async () => {
         const plugins = await api.plugins();
@@ -589,6 +657,7 @@ export const useApp = create<AppStore>((set, get) => ({
         (snapshot.settings.lastPage as PageId | undefined) ?? "overview";
       set({
         snapshot,
+        logs: snapshot.logs,
         loading: false,
         selectedEngine: active,
         selectedModel: chooseModel(engine),
@@ -633,13 +702,22 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   setPage: (page) => {
-    const { snapshot } = get();
+    const { snapshot, page: current } = get();
+    if (current === page) return;
     set({ page });
-    if (snapshot) {
-      const settings = { ...snapshot.settings, lastPage: page };
-      set({ snapshot: { ...snapshot, settings } });
-      void api.updateSettings(settings).catch(() => undefined);
-    }
+    if (!snapshot) return;
+    // 本地立即更新，保证设置页看到的是当前页；落盘去抖，连点菜单不再触发一串写盘。
+    const settings = { ...snapshot.settings, lastPage: page };
+    set({ snapshot: { ...snapshot, settings } });
+    if (lastPageTimer !== null) window.clearTimeout(lastPageTimer);
+    lastPageTimer = window.setTimeout(() => {
+      lastPageTimer = null;
+      const latest = get().snapshot;
+      if (!latest) return;
+      void api
+        .updateSettings({ ...latest.settings, lastPage: page })
+        .catch(() => undefined);
+    }, 500);
   },
 
   setPluginsTab: (tab) => set({ pluginsTab: tab }),

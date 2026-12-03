@@ -32,13 +32,13 @@ const scopeLabels: Record<string, string> = {
 };
 
 export function SkillsPanel() {
-  const snapshot = useApp((state) => state.snapshot);
+  const skills = useApp((state) => state.snapshot?.skills) ?? [];
+  const workspaces = useApp((state) => state.snapshot?.workspaces) ?? [];
+  const supportDir = useApp((state) => state.snapshot?.supportDir);
   const setPage = useApp((state) => state.setPage);
   const setDraft = useApp((state) => state.setComposerDraft);
   const toast = useApp((state) => state.toast);
 
-  const skills = snapshot?.skills ?? [];
-  const workspaces = snapshot?.workspaces ?? [];
   const [detail, setDetail] = useState<SkillDetail | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [removed, setRemoved] = useState<string[]>([]);
@@ -192,8 +192,8 @@ export function SkillsPanel() {
             variant="secondary"
             icon="folder"
             onClick={() => {
-              const path = snapshot?.supportDir ? `${snapshot.supportDir}/skills` : "";
-              if (path) void api.revealPath(path).catch(() => api.openPath(snapshot?.supportDir ?? ""));
+              const path = supportDir ? `${supportDir}/skills` : "";
+              if (path) void api.revealPath(path).catch(() => api.openPath(supportDir ?? ""));
             }}
           >
             打开技能目录

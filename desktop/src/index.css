@@ -235,6 +235,17 @@ textarea {
   }
 }
 
+/* 对话消息只用位移入场，透明度保持 1：WKWebView 在窗口不可见时会把带
+   fill-mode 的透明度动画停在首帧，切回对话时消息已渲染却一片空白。 */
+@keyframes message-in {
+  from {
+    transform: translateY(6px);
+  }
+  to {
+    transform: none;
+  }
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -457,6 +468,15 @@ textarea {
   }
 }
 
+@keyframes stagger-rise {
+  from {
+    transform: translateY(8px);
+  }
+  to {
+    transform: none;
+  }
+}
+
 @keyframes stagger-up {
   from {
     opacity: 0;
@@ -470,6 +490,10 @@ textarea {
 
 .animate-fade-up {
   animation: fade-up 240ms var(--ease-spring) both;
+}
+
+.animate-message-in {
+  animation: message-in 220ms var(--ease-spring);
 }
 
 .animate-fade-in {
@@ -556,6 +580,12 @@ textarea {
   animation-delay: calc(var(--stagger, 0) * 34ms);
 }
 
+/* 与 stagger-item 相同的节奏，但不控制透明度：动画被 WebView 挂起时内容仍可见。 */
+.stagger-rise {
+  animation: stagger-rise 280ms var(--ease-spring) both;
+  animation-delay: calc(var(--stagger, 0) * 34ms);
+}
+
 .breathing-dot {
   animation: breathe 2.4s ease-in-out infinite;
 }
@@ -581,6 +611,7 @@ textarea {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
+  .animate-message-in,
   .animate-fade-in,
   .animate-page-enter,
   .animate-modal-in,
@@ -601,6 +632,7 @@ textarea {
   .animate-float-slow,
   .caret-glow,
   .stagger-item,
+  .stagger-rise,
   .breathing-dot,
   .working-orbit,
   .shimmer-label {

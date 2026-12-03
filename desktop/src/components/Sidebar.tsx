@@ -43,7 +43,10 @@ type FloatingMenu =
   | { kind: "project"; projectId: string; left: number; top: number };
 
 export function Sidebar() {
-  const snapshot = useApp((state) => state.snapshot);
+  // 分开订阅：日志逐行、下载进度、用量刷新都不再重渲染整个侧栏。
+  const chat = useApp((state) => state.snapshot?.chat);
+  const workspaces = useApp((state) => state.snapshot?.workspaces) ?? [];
+  const plugins = useApp((state) => state.snapshot?.plugins) ?? [];
   const page = useApp((state) => state.page);
   const setPage = useApp((state) => state.setPage);
   const collapsed = useApp((state) => state.sidebarCollapsed);
@@ -90,14 +93,13 @@ export function Sidebar() {
   }, [page]);
 
   const threads = useMemo(
-    () => (snapshot?.chat.threads ?? []).filter(threadHasContent),
-    [snapshot?.chat.threads],
+    () => (chat?.threads ?? []).filter(threadHasContent),
+    [chat?.threads],
   );
-  const workspaces = snapshot?.workspaces ?? [];
-  const activeThreadId = snapshot?.chat.activeThreadId ?? null;
+  const activeThreadId = chat?.activeThreadId ?? null;
   const activeSidebarPlugin = useMemo(
-    () => findActiveSidebarPlugin(snapshot?.plugins),
-    [snapshot?.plugins],
+    () => findActiveSidebarPlugin(plugins),
+    [plugins],
   );
   const pluginEnabled = Boolean(activeSidebarPlugin);
 

@@ -43,7 +43,8 @@ export function HubSheet({
   onClose: () => void;
   onManual: () => void;
 }) {
-  const snapshot = useApp((state) => state.snapshot);
+  const engines = useApp((state) => state.snapshot?.engines) ?? [];
+  const hubSource = useApp((state) => state.snapshot?.settings.hubSource);
   const selectedEngineId = useApp((state) => state.selectedEngine);
   const updateSettings = useApp((state) => state.updateSettings);
   const setPage = useApp((state) => state.setPage);
@@ -51,7 +52,7 @@ export function HubSheet({
 
   const [query, setQuery] = useState("");
   const initialSource = ((): DownloadSource => {
-    const value = snapshot?.settings.hubSource;
+    const value = hubSource;
     return value === "hfMirror" || value === "modelScope"
       ? value
       : "huggingFace";
@@ -72,8 +73,8 @@ export function HubSheet({
   const [autoTried, setAutoTried] = useState(false);
 
   const installed = useMemo(
-    () => (snapshot?.engines ?? []).filter((engine) => engine.installed),
-    [snapshot?.engines],
+    () => engines.filter((engine) => engine.installed),
+    [engines],
   );
 
   const runSearch = async (nextPage = 0) => {
@@ -119,13 +120,12 @@ export function HubSheet({
 
   useEffect(() => {
     if (!open) return;
-    const stored = snapshot?.settings.hubSource;
     const next: DownloadSource =
-      stored === "hfMirror" || stored === "modelScope"
-        ? stored
+      hubSource === "hfMirror" || hubSource === "modelScope"
+        ? hubSource
         : "huggingFace";
     if (next !== source) setSource(next);
-  }, [open, snapshot?.settings.hubSource]);
+  }, [open, hubSource]);
 
   useEffect(() => {
     if (!open) return;

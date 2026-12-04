@@ -22,6 +22,21 @@ use crate::logs::now_seconds;
 use crate::state::AppState;
 
 const EMBEDDED_INDEX: &str = include_str!("../../pack-index.json");
+/// Online indexes, tried in parallel and merged per engine/version. GitHub's
+/// `packs` release is the baseline. The flashxlab.com copy is an optional
+/// self-hosted mirror: uncomment it after deploying
+/// `scripts/engines/site-refresh.sh`. When both are present, neither host being
+/// stale can hide a runtime the other one already published.
+/// `FLASHCAT_PACK_INDEX_URL` still wins for local testing.
+const REMOTE_INDEX_URLS: &[&str] = &[
+    // "https://flashxlab.com/flashcat/packs/pack-index.json",
+    "https://github.com/imi4u36d/flashCat/releases/download/packs/pack-index.json",
+];
+/// A remote answer is reused for six hours; "重新检查" forces a refetch.
+const REMOTE_INDEX_TTL: Duration = Duration::from_secs(6 * 3600);
+const REMOTE_INDEX_CACHE: &str = "pack-index.remote.json";
+/// Which online indexes produced the cached (already merged) index.
+const REMOTE_INDEX_CACHE_SOURCES: &str = "pack-index.remote.sources";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -30,6 +45,8 @@ pub struct PackRelease {
     pub url: String,
     pub sha256: String,
     pub bytes: u64,
+    // The published index spells this `minMacOS`; the view serializes `minMacos`.
+    #[serde(alias = "minMacOS")]
     pub min_macos: String,
     pub notes: String,
 }
@@ -38,6 +55,10 @@ pub struct PackRelease {
 #[serde(default, rename_all = "camelCase")]
 struct PackIndexFile {
     schema_version: u32,
+    /// Unix seconds. Optional so indexes published before this field existed
+    /// still parse; when two copies carry the same version, the newer one wins.
+    #[serde(alias = "generated_at")]
+    generated_at: u64,
     engines: BTreeMap<String, Vec<PackRelease>>,
 }
 
@@ -47,6 +68,10 @@ pub struct PackIndexView {
     pub engines: BTreeMap<String, Vec<PackRelease>>,
     pub installed: BTreeMap<String, Vec<String>>,
     pub source: String,
+    /// Present when the answer came from cache or only some hosts answered.
+    pub source_note: Option<String>,
+    /// Unix seconds of the newest index copy that contributed, 0 if unknown.
+    pub updated_at: u64,
     pub available: bool,
     pub error: Option<String>,
 }
@@ -113,7 +138,7 @@ impl PackInstaller {
         self.emit(state, id);
     }
 
-    pub async fn index(state: &Arc<AppState>) -> PackIndexView {
+    pub async fn index(state: &Arc<AppState>, force: bool) -> PackIndexView {
         let installed = {
             let packs = state.packs.read();
             packs
@@ -127,7 +152,7 @@ impl PackInstaller {
                 })
                 .collect()
         };
-        match load_index().await {
+        match load_index(&state.paths.support, force).await {
             Ok(loaded) => {
                 let available = loaded
                     .engines
@@ -148,6 +173,8 @@ impl PackInstaller {
                     engines: loaded.engines,
                     installed,
                     source: loaded.source,
+                    source_note: loaded.note,
+                    updated_at: loaded.generated_at,
                     available,
                     error,
                 }
@@ -156,6 +183,8 @@ impl PackInstaller {
                 engines: BTreeMap::new(),
                 installed,
                 source: "unavailable".into(),
+                source_note: None,
+                updated_at: 0,
                 available: false,
                 error: Some(error),
             },
@@ -175,7 +204,7 @@ impl PackInstaller {
         if target.exists() {
             return Err(format!("{engine} {version} 已经安装"));
         }
-        let loaded = load_index().await?;
+        let loaded = load_index(&state.paths.support, false).await?;
         let base = loaded.base.clone();
         let release = loaded
             .engines
@@ -367,13 +396,25 @@ impl PackInstaller {
     }
 }
 
+#[derive(Debug)]
 struct LoadedIndex {
     engines: BTreeMap<String, Vec<PackRelease>>,
     base: Option<String>,
+    /// Human readable: the index URL(s), or a local path / "embedded".
     source: String,
+    /// Online index URLs that contributed, persisted next to the cache.
+    sources: Vec<String>,
+    note: Option<String>,
+    generated_at: u64,
 }
 
-async fn load_index() -> Result<LoadedIndex, String> {
+struct FetchedIndex {
+    loaded: LoadedIndex,
+    url: &'static str,
+    priority: usize,
+}
+
+async fn load_index(support: &Path, force: bool) -> Result<LoadedIndex, String> {
     let env_url = std::env::var("FLASHCAT_PACK_INDEX_URL")
         .ok()
         .filter(|value| !value.is_empty());
@@ -402,32 +443,262 @@ async fn load_index() -> Result<LoadedIndex, String> {
         let base = path.parent().map(|parent| parent.display().to_string());
         return parse_index(&text, base, path.display().to_string());
     }
-    let base = pack_archive_base();
-    let base_label = base
-        .as_ref()
-        .map(|path| path.display().to_string())
-        .unwrap_or_else(|| "embedded".into());
-    parse_index(
-        EMBEDDED_INDEX,
-        base.as_ref().map(|path| path.display().to_string()),
-        base_label,
-    )
+    match load_remote_index(support, force).await {
+        Ok(loaded) => Ok(loaded),
+        Err(remote_error) => {
+            let base = pack_archive_base();
+            let base_label = base
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "embedded".into());
+            let mut loaded = parse_index(
+                EMBEDDED_INDEX,
+                base.as_ref().map(|path| path.display().to_string()),
+                base_label,
+            )?;
+            // Keep the app usable offline, but never hide that the runtime list
+            // is the bundled one and may lag behind the published index.
+            loaded.note = Some(format!("在线索引不可达：{remote_error}"));
+            loaded.source = format!("{}（内置索引）", loaded.source);
+            Ok(loaded)
+        }
+    }
 }
 
-fn parse_index(text: &str, base: Option<String>, source: String) -> Result<LoadedIndex, String> {
-    let index: PackIndexFile =
-        serde_json::from_str(text).map_err(|error| format!("pack 索引解析失败：{error}"))?;
-    let mut engines = index.engines;
+async fn load_remote_index(support: &Path, force: bool) -> Result<LoadedIndex, String> {
+    let cache = support.join("packs").join(REMOTE_INDEX_CACHE);
+    let sources_cache = support.join("packs").join(REMOTE_INDEX_CACHE_SOURCES);
+    if !force {
+        if let Some(loaded) = read_cached_index(&cache, &sources_cache, REMOTE_INDEX_TTL) {
+            return Ok(loaded);
+        }
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
+    // Both hosts are tiny JSON files; fetching them together keeps an offline
+    // network from turning one page visit into two consecutive timeouts.
+    let fetches = REMOTE_INDEX_URLS.iter().enumerate().map(|(priority, url)| {
+        let client = client.clone();
+        async move {
+            fetch_remote_index(&client, url)
+                .await
+                .map(|loaded| FetchedIndex {
+                    loaded,
+                    url,
+                    priority,
+                })
+                .map_err(|error| (*url, error))
+        }
+    });
+    let results = futures_util::future::join_all(fetches).await;
+    let mut fetched = Vec::new();
+    let mut failures = Vec::new();
+    for result in results {
+        match result {
+            Ok(row) => fetched.push(row),
+            Err((url, error)) => failures.push((url, error)),
+        }
+    }
+    if fetched.is_empty() {
+        // A stale answer still beats the copy compiled into the binary.
+        if let Some(mut loaded) = read_cached_index(&cache, &sources_cache, Duration::MAX) {
+            loaded.note = Some(format!(
+                "{}；刷新失败，继续使用缓存",
+                failure_note(&failures)
+            ));
+            return Ok(loaded);
+        }
+        return Err(failure_note(&failures));
+    }
+    let loaded = merge_indexes(fetched, &failures);
+    write_cached_index(&cache, &sources_cache, &loaded);
+    Ok(loaded)
+}
+
+async fn fetch_remote_index(client: &reqwest::Client, url: &str) -> Result<LoadedIndex, String> {
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|error| describe_http_error(&error))?;
+    let response = response
+        .error_for_status()
+        .map_err(|error| match error.status() {
+            Some(status) => format!("HTTP {status}"),
+            None => describe_http_error(&error),
+        })?;
+    let text = response.text().await.map_err(|error| error.to_string())?;
+    let base = url.rsplit_once('/').map(|(base, _)| base.to_string());
+    parse_index(&text, base, url.to_string())
+}
+
+/// Merge every reachable online index. Older snapshots are applied first so a
+/// newer copy wins a duplicate version; on equal timestamps the earlier source
+/// in `REMOTE_INDEX_URLS` wins. One host being stale can no longer hide a pack
+/// that the other host already published.
+fn merge_indexes(mut fetched: Vec<FetchedIndex>, failures: &[(&str, String)]) -> LoadedIndex {
+    fetched.sort_by_key(|row| (row.loaded.generated_at, std::cmp::Reverse(row.priority)));
+    let mut sources = fetched
+        .iter()
+        .map(|row| row.url.to_string())
+        .collect::<Vec<_>>();
+    // Keep the configured order for hosts we know, and append any other host
+    // the caller merged in (tests, future mirrors).
+    sources.sort_by_key(|url| {
+        REMOTE_INDEX_URLS
+            .iter()
+            .position(|known| *known == url.as_str())
+            .unwrap_or(usize::MAX)
+    });
+    let generated_at = fetched
+        .iter()
+        .map(|row| row.loaded.generated_at)
+        .max()
+        .unwrap_or(0);
+    let mut engines: BTreeMap<String, Vec<PackRelease>> = BTreeMap::new();
+    for row in fetched {
+        for (engine, releases) in row.loaded.engines {
+            let merged = engines.entry(engine).or_default();
+            for release in releases {
+                match merged
+                    .iter_mut()
+                    .find(|item| item.version == release.version)
+                {
+                    Some(existing) => *existing = release,
+                    None => merged.push(release),
+                }
+            }
+        }
+    }
     for rows in engines.values_mut() {
-        rows.retain(|row| !row.version.trim().is_empty() && !row.url.trim().is_empty());
         rows.sort_by(|left, right| {
             crate::engine::store::version_cmp(&right.version, &left.version)
         });
     }
+    LoadedIndex {
+        engines,
+        base: None,
+        source: sources.join(" + "),
+        sources,
+        note: (!failures.is_empty()).then(|| failure_note(failures)),
+        generated_at,
+    }
+}
+
+fn failure_note(failures: &[(&str, String)]) -> String {
+    failures
+        .iter()
+        .map(|(url, error)| format!("{} 索引不可用：{error}", source_label(url)))
+        .collect::<Vec<_>>()
+        .join("；")
+}
+
+fn source_label(url: &str) -> &str {
+    if url.contains("flashxlab.com") {
+        "flashxlab.com"
+    } else if url.contains("github.com") {
+        "GitHub"
+    } else {
+        url
+    }
+}
+
+fn write_cached_index(cache: &Path, sources_cache: &Path, loaded: &LoadedIndex) {
+    let Some(parent) = cache.parent() else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(parent);
+    let file = PackIndexFile {
+        schema_version: 1,
+        generated_at: loaded.generated_at,
+        engines: loaded.engines.clone(),
+    };
+    if let Ok(text) = serde_json::to_string(&file) {
+        let _ = std::fs::write(cache, text);
+    }
+    if let Ok(text) = serde_json::to_string(&loaded.sources) {
+        let _ = std::fs::write(sources_cache, text);
+    }
+}
+
+fn read_cached_index(cache: &Path, sources_cache: &Path, max_age: Duration) -> Option<LoadedIndex> {
+    let modified = std::fs::metadata(cache)
+        .and_then(|metadata| metadata.modified())
+        .ok()?;
+    let age = std::time::SystemTime::now().duration_since(modified).ok()?;
+    if age > max_age {
+        return None;
+    }
+    let text = std::fs::read_to_string(cache).ok()?;
+    let sources: Vec<String> = std::fs::read_to_string(sources_cache)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    // Caches written before the site index existed only carry relative URLs
+    // and no source list; they came from the GitHub release.
+    let (base, label) = if sources.is_empty() {
+        let github = REMOTE_INDEX_URLS[REMOTE_INDEX_URLS.len() - 1];
+        (
+            github.rsplit_once('/').map(|(base, _)| base.to_string()),
+            github.to_string(),
+        )
+    } else {
+        (None, sources.join(" + "))
+    };
+    let mut loaded = parse_index(&text, base, label).ok()?;
+    if !sources.is_empty() {
+        loaded.sources = sources;
+    }
+    loaded.source = format!("{}（缓存）", loaded.source);
+    Some(loaded)
+}
+
+fn parse_index(text: &str, base: Option<String>, source: String) -> Result<LoadedIndex, String> {
+    // A SPA host answers unknown paths with index.html; saying "parse failed"
+    // hides the actual fix (upload the JSON file, don't let the rewrite catch
+    // it), so name it.
+    if text.trim_start().starts_with('<') {
+        return Err("返回的是网页而不是 JSON；站点可能把 pack 索引路径回退到了 index.html".into());
+    }
+    let index: PackIndexFile =
+        serde_json::from_str(text).map_err(|error| format!("pack 索引解析失败：{error}"))?;
+    let mut engines = index.engines;
+    let remote_base = base
+        .as_deref()
+        .filter(|base| base.starts_with("https://") || base.starts_with("http://"));
+    for rows in engines.values_mut() {
+        rows.retain(|row| !row.version.trim().is_empty() && !row.url.trim().is_empty());
+        if let Some(base) = remote_base {
+            // Absolutize now: merged indexes no longer share one base, and the
+            // cache stays valid even if it is read without a source URL.
+            for row in rows.iter_mut() {
+                let url = row.url.trim();
+                if !url.starts_with("https://")
+                    && !url.starts_with("http://")
+                    && !url.starts_with("file:")
+                {
+                    row.url = format!("{}/{}", base.trim_end_matches('/'), url);
+                }
+            }
+        }
+        rows.sort_by(|left, right| {
+            crate::engine::store::version_cmp(&right.version, &left.version)
+        });
+    }
+    let sources = if source.starts_with("https://") || source.starts_with("http://") {
+        vec![source.clone()]
+    } else {
+        Vec::new()
+    };
     Ok(LoadedIndex {
         engines,
         base,
         source,
+        sources,
+        note: None,
+        generated_at: index.generated_at,
     })
 }
 
@@ -521,6 +792,23 @@ enum Source {
     Path(PathBuf),
 }
 
+/// reqwest's Display prints only the top-level message ("error sending
+/// request for url (...)"); the DNS/TLS/socket cause is in the source chain.
+fn describe_http_error(error: &reqwest::Error) -> String {
+    use std::error::Error as _;
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let cause_text = cause.to_string();
+        if !cause_text.is_empty() && !text.contains(&cause_text) {
+            text.push_str(": ");
+            text.push_str(&cause_text);
+        }
+        source = cause.source();
+    }
+    text
+}
+
 async fn download_archive(
     state: &Arc<AppState>,
     id: &str,
@@ -575,13 +863,28 @@ async fn download_archive(
             if url.starts_with("http://") && !is_loopback(&url) {
                 return Err("pack 归档只接受 https（回环地址除外）".into());
             }
-            let response = state
-                .http
-                .get(&url)
-                .timeout(Duration::from_secs(3600))
-                .send()
-                .await
-                .map_err(|error| format!("下载 pack 失败：{error}"))?;
+            let send = || {
+                state
+                    .http
+                    .get(&url)
+                    .timeout(Duration::from_secs(3600))
+                    .send()
+            };
+            let response = match send().await {
+                Ok(response) => response,
+                Err(_first) => {
+                    // GitHub release assets redirect to a separate CDN; a
+                    // single dropped connection is common on flaky networks and
+                    // should not fail the whole install.
+                    tokio::select! {
+                        _ = cancel.cancelled() => return Err("已取消".into()),
+                        _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    }
+                    send().await.map_err(|error| {
+                        format!("下载 pack 失败：{}", describe_http_error(&error))
+                    })?
+                }
+            };
             if !response.status().is_success() {
                 return Err(format!(
                     "下载 pack 失败：HTTP {}",
@@ -900,5 +1203,74 @@ mod tests {
         assert!(found.join("manifest.json").is_file());
         assert!(unpack_pack(&archive_path, &extract, "other", "1.0.0").is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn remote_index_rebases_relative_archive_urls() {
+        let text = r#"{"schemaVersion":1,"generatedAt":10,"engines":{"splash":[
+            {"version":"1.7.6","url":"splash-1.7.6.tar.gz","sha256":"aa","bytes":1}
+        ]}}"#;
+        let loaded = parse_index(
+            text,
+            Some("https://flashxlab.com/flashcat/packs".into()),
+            "https://flashxlab.com/flashcat/packs/pack-index.json".into(),
+        )
+        .unwrap();
+        assert_eq!(loaded.generated_at, 10);
+        assert_eq!(
+            loaded.engines["splash"][0].url,
+            "https://flashxlab.com/flashcat/packs/splash-1.7.6.tar.gz"
+        );
+    }
+
+    #[test]
+    fn html_fallback_is_reported_as_a_page_not_json() {
+        let error = parse_index(
+            "<!doctype html><title>flashXlab</title>",
+            Some("https://flashxlab.com".into()),
+            "https://flashxlab.com/pack-index.json".into(),
+        )
+        .unwrap_err();
+        assert!(error.contains("网页而不是 JSON"), "{error}");
+    }
+
+    #[test]
+    fn merge_unions_engines_and_prefers_the_newer_copy() {
+        let older = FetchedIndex {
+            loaded: parse_index(
+                r#"{"schemaVersion":1,"generatedAt":10,"engines":{"splash":[
+                    {"version":"1.7.5","url":"a.tar.gz","sha256":"aa","bytes":1}
+                ]}}"#,
+                Some("https://flashxlab.com/packs".into()),
+                "https://flashxlab.com/packs/pack-index.json".into(),
+            )
+            .unwrap(),
+            url: "https://flashxlab.com/flashcat/packs/pack-index.json",
+            priority: 0,
+        };
+        let newer = FetchedIndex {
+            loaded: parse_index(
+                r#"{"schemaVersion":1,"generatedAt":20,"engines":{"splash":[
+                    {"version":"1.7.6","url":"b.tar.gz","sha256":"bb","bytes":2}
+                ]}}"#,
+                Some("https://github.com/x/y".into()),
+                "https://github.com/x/y/pack-index.json".into(),
+            )
+            .unwrap(),
+            url: "https://github.com/x/y/pack-index.json",
+            priority: 1,
+        };
+        let merged = merge_indexes(vec![older, newer], &[]);
+        let versions: Vec<&str> = merged.engines["splash"]
+            .iter()
+            .map(|row| row.version.as_str())
+            .collect();
+        assert_eq!(versions, vec!["1.7.6", "1.7.5"]);
+        assert_eq!(
+            merged.engines["splash"][0].url,
+            "https://github.com/x/y/b.tar.gz"
+        );
+        assert_eq!(merged.generated_at, 20);
+        assert_eq!(merged.sources.len(), 2);
     }
 }

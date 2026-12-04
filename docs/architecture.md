@@ -70,8 +70,9 @@ scripts/        pack 构建、版本与安装脚本
 | 控制凭据 | `.../flashCat/control.json`（0600） |
 | 日志 | `~/Library/Logs/flashCat` |
 
-引擎页的应用内安装需要 `packs` 目录里同时存在索引所列的归档；归档不在仓库里，
-清理构建产物时不要删除这个目录。
+引擎页的应用内安装读 GitHub `packs` release 的在线索引（可叠加 flashxlab.com 镜像，
+按版本合并），归档跟着索引里的 http(s) 地址走。支持目录的 `packs` 是离线与自测用的
+本地源：索引里相对地址的归档必须在那里；归档不在仓库里，清理构建产物时不要删除这个目录。
 
 引擎 pack 的磁盘格式、`engines.json`、`chat-history.json`、`workspaces.json`、
 `model-shares.json`、`control.json` 都是稳定契约；升级应用不能要求用户迁移这些文件。

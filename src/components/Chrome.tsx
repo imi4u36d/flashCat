@@ -479,6 +479,75 @@ export function FullscreenSync() {
   return null;
 }
 
+/// WKWebView 会把 backdrop-filter 的结果缓成瓦片：切换 Space / 显示器后回到
+/// 窗口，第一帧可能拼出旧瓦片（中间撕裂），等下一次重绘才恢复。回到前台时
+/// 把遮罩模糊半径微调一次，强制重建 backdrop 图层，省掉那段修复期。只在有
+/// 全屏遮罩时动作，平时切窗口没有额外开销。
+export function GlassRepaintSync() {
+  const isTauri =
+    typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+  useEffect(() => {
+    let cancelled = false;
+    let followup = 0;
+    let last = Number.NEGATIVE_INFINITY;
+
+    const repaint = () => {
+      if (cancelled) return;
+      if (!document.querySelector(".glass-scrim, .glass-scrim-soft")) return;
+      const root = document.documentElement;
+      root.classList.add("glass-repaint");
+      // 逼一次样式计算，确保新半径进入本帧提交。
+      void root.offsetWidth;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => root.classList.remove("glass-repaint"));
+      });
+    };
+
+    const schedule = () => {
+      if (cancelled) return;
+      // 回焦 / 结束遮挡 / scale 变化经常同时到达，合并成一次。
+      if (performance.now() - last < 120) return;
+      last = performance.now();
+      repaint();
+      // 第一帧仍可能拿到窗口服务器缓存的旧画面，补一次。
+      window.clearTimeout(followup);
+      followup = window.setTimeout(repaint, 240);
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") schedule();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", schedule);
+
+    const unlisten: Array<Promise<() => void>> = [];
+    if (isTauri) {
+      const appWindow = getCurrentWindow();
+      unlisten.push(
+        appWindow.onFocusChanged(({ payload }) => {
+          if (payload) schedule();
+        }),
+      );
+      unlisten.push(appWindow.onResized(schedule));
+      unlisten.push(appWindow.onMoved(schedule));
+      unlisten.push(appWindow.onScaleChanged(schedule));
+    }
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(followup);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", schedule);
+      for (const pending of unlisten) {
+        void pending.then((off) => off()).catch(() => undefined);
+      }
+    };
+  }, [isTauri]);
+
+  return null;
+}
+
 function compareVersion(left: string, right: string): number {
   const parts = (value: string) =>
     value

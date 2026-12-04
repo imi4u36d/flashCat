@@ -19,7 +19,7 @@ English | [简体中文](README.md)
 ### Engines
 
 - **Four engines, one console.** Splash, oMLX, MTPLX, and MLX-Serve coexist as peers, each with its own runtime, model directory, and logs. Ports are assigned automatically and shift on conflict; models switch hot or with a restart depending on the engine.
-- **Install and update in-app.** Engine packs come from `pack-index.json`; archives are checked against their sha256 before unpacking. Install, switch versions, inspect logs, or remove an engine from the Engines page.
+- **Install and update in-app.** Engine packs come from the online index (the GitHub `packs` release, with an optional flashxlab.com mirror merged per version); archives are checked against their sha256 before unpacking. Install, switch versions, inspect logs, or remove an engine from the Engines page. Runtime updates only touch the `packs` release, never an app release.
 - **Upstream comparison.** Release checks compare directly against GitHub upstreams, recognize prereleases, and show the pack archive version separately from newer upstream versions.
 
 ### Models

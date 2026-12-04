@@ -371,7 +371,7 @@ impl DownloadManager {
                     .unwrap_or_else(|| "huggingFace".into()),
             )
         };
-        self.set_state(&id, epoch, "downloading", None);
+        self.announce_state(&state, &id, epoch, "downloading", None);
         let result = if shared.is_some() {
             self.download_all(
                 &state,
@@ -411,18 +411,31 @@ impl DownloadManager {
             .await
         };
         if let Err(error) = result {
-            let paused = cancel.is_cancelled();
-            self.set_state(
-                &id,
-                epoch,
-                if paused { "paused" } else { "failed" },
-                Some(error),
-            );
+            if cancel.is_cancelled() {
+                // `cancel_download` already marked the task cancelled; an
+                // unwinding run must not turn that into "paused".
+                let cancelled = self
+                    .tasks
+                    .lock()
+                    .get(&id)
+                    .map(|runtime| runtime.task.state == "cancelled")
+                    .unwrap_or(false);
+                self.announce_state(
+                    &state,
+                    &id,
+                    epoch,
+                    if cancelled { "cancelled" } else { "paused" },
+                    None,
+                );
+            } else {
+                self.announce_state(&state, &id, epoch, "failed", Some(error));
+            }
             return;
         }
         if let Some(engines) = shared {
             if let Err(error) = crate::sharing::grant(&state.paths, &repo, &engines) {
-                self.set_state(
+                self.announce_state(
+                    &state,
                     &id,
                     epoch,
                     "failed",
@@ -437,7 +450,7 @@ impl DownloadManager {
             );
         }
         let _ = std::fs::remove_file(destination.join(INCOMPLETE_MARKER));
-        self.set_state(&id, epoch, "done", None);
+        self.announce_state(&state, &id, epoch, "done", None);
         state.log_line(
             "app",
             "info",
@@ -841,19 +854,39 @@ impl DownloadManager {
         self.emit(state, id);
     }
 
-    fn set_state(&self, id: &str, epoch: u64, state: &str, error: Option<String>) {
+    /// Returns whether the transition applied. A cancelled run that is still
+    /// unwinding has an older epoch and must not touch the current run.
+    fn set_state(&self, id: &str, epoch: u64, state: &str, error: Option<String>) -> bool {
         {
             let mut tasks = self.tasks.lock();
-            if let Some(runtime) = tasks.get_mut(id) {
-                if runtime.epoch != epoch {
-                    return;
-                }
-                runtime.task.state = state.into();
-                runtime.task.error = error;
-                runtime.task.updated_at = now_seconds();
+            let Some(runtime) = tasks.get_mut(id) else {
+                return false;
+            };
+            if runtime.epoch != epoch {
+                return false;
             }
+            runtime.task.state = state.into();
+            runtime.task.error = error;
+            runtime.task.updated_at = now_seconds();
         }
         self.persist();
+        true
+    }
+
+    /// Finished/failed are states the window renders, not just bookkeeping:
+    /// persisting them without an event leaves the download card frozen at its
+    /// last progress percentage (usually exactly 100%) until the next refresh.
+    fn announce_state(
+        &self,
+        state: &Arc<crate::state::AppState>,
+        id: &str,
+        epoch: u64,
+        name: &str,
+        error: Option<String>,
+    ) {
+        if self.set_state(id, epoch, name, error) {
+            self.emit(state, id);
+        }
     }
 
     fn emit(&self, state: &Arc<crate::state::AppState>, id: &str) {
@@ -948,10 +981,10 @@ mod tests {
             next_epoch: AtomicU64::new(8),
         };
         // The cancelled run still unwinding has epoch 6; it must not turn the
-        // resumed task (epoch 7) back into paused/done.
-        manager.set_state("task", 6, "failed", Some("stale".into()));
+        // resumed task (epoch 7) back into paused/done, and must not announce.
+        assert!(!manager.set_state("task", 6, "failed", Some("stale".into())));
         assert_eq!(manager.list()[0].state, "paused");
-        manager.set_state("task", 7, "done", None);
+        assert!(manager.set_state("task", 7, "done", None));
         assert_eq!(manager.list()[0].state, "done");
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -1,0 +1,17 @@
+[Unit]
+Description=Refresh the flashCat engine pack mirror
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+EnvironmentFile=-/etc/flashcat-site-refresh.env
+ExecStart=/usr/local/bin/flashcat-site-refresh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0022

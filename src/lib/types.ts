@@ -161,6 +161,8 @@ export interface PackIndexView {
   engines: Record<string, PackRelease[]>;
   installed: Record<string, string[]>;
   source: string;
+  sourceNote: string | null;
+  updatedAt: number;
   available: boolean;
   error: string | null;
 }
@@ -543,6 +545,7 @@ export interface Tuning {
   pleMemory?: string | null;
   pleSsdOffload?: boolean | null;
   thinkingBudget?: number | null;
+  trustRemoteCode?: boolean | null;
   extraArguments?: string | null;
   prefixCacheDiskGb?: number | null;
 }

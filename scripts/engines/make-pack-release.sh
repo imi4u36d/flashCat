@@ -3,7 +3,7 @@
 # index entry the in-app installer consumes.
 #
 #   scripts/engines/make-pack-release.sh --engine omlx --version 0.7.2
-#   scripts/engines/make-pack-release.sh --engine mtplx --version 2.12.2 --out dist/packs
+#   scripts/engines/make-pack-release.sh --engine mtplx --version 2.12.2 --out vendor/packs
 #   scripts/engines/make-pack-release.sh --engine splash --version 1.4.0 --base-url https://host/packs
 #
 # `url` in the release JSON is the archive's own file name — relative to
@@ -12,21 +12,26 @@
 # index (a release CDN, say).
 #
 # Output (both optional to keep, the JSON is what you paste into pack-index.json):
-#   dist/packs/<engine>-<version>-arm64-macos<min>.tar.gz
-#   dist/packs/<engine>-<version>.sha256
-#   dist/packs/<engine>-<version>.release.json   ← one EnginePackRelease object
+#   vendor/packs/<engine>-<version>-arm64-macos<min>.tar.gz
+#   vendor/packs/<engine>-<version>.sha256
+#   vendor/packs/<engine>-<version>.release.json   ← one EnginePackRelease object
 #
 # The archive has a single top-level directory (`<engine>-<version>/`), which is
 # exactly the layout EngineInstaller detects and strips. Nothing here downloads
 # anything: it only re-packs `vendor/engines/<engine>/<version>`.
+#
+# Output defaults to `vendor/packs` (gitignored): `dist/` belongs to Vite and is
+# emptied by `npm run build`, which must never delete gigabyte pack archives.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ENGINE=""
 VERSION=""
-OUT="$ROOT/dist/packs"
+OUT="$ROOT/vendor/packs"
 BASE_URL=""
-MIN_MACOS="26.0"
+# Empty means "read it from the pack's manifest"; a pack built for macOS 27
+# must not be published under a macos26.0 file name.
+MIN_MACOS=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -40,7 +45,8 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$ENGINE" ] || [ -z "$VERSION" ]; then
-  echo "usage: $0 --engine <splash|omlx|mtplx|mlx-serve> --version <x.y.z> [--out DIR] [--base-url URL]" >&2
+  echo "usage: $0 --engine <splash|omlx|mtplx|mlx-serve> --version <x.y.z> [--out DIR] [--base-url URL] [--min-macos VER]" >&2
+  echo "       --min-macos defaults to the pack manifest's minMacOS" >&2
   exit 2
 fi
 
@@ -49,6 +55,18 @@ if [ ! -f "$SRC/manifest.json" ]; then
   echo "no pack at $SRC — build it first with scripts/engines/build-$ENGINE-pack.sh" >&2
   exit 1
 fi
+
+if [ -z "$MIN_MACOS" ]; then
+  MIN_MACOS="$(/usr/bin/python3 - "$SRC/manifest.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    print(json.load(handle).get("minMacOS") or "15.0")
+PY
+)"
+fi
+case "$MIN_MACOS" in
+  *[!0-9.]*|.*|*.) echo "invalid --min-macos: $MIN_MACOS" >&2; exit 2 ;;
+esac
 
 mkdir -p "$OUT"
 NAME="$ENGINE-$VERSION"

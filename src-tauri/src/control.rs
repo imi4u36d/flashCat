@@ -520,7 +520,7 @@ async fn pack_index(State(state): State<ControlState>, headers: HeaderMap) -> Re
     }
     json_response(
         StatusCode::OK,
-        serde_json::to_value(crate::packs::PackInstaller::index(&state.app).await)
+        serde_json::to_value(crate::packs::PackInstaller::index(&state.app, false).await)
             .unwrap_or(Value::Null),
     )
 }

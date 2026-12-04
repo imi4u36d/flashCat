@@ -90,9 +90,12 @@ pub async fn hub_repo(
 }
 
 #[tauri::command]
-pub async fn pack_index(state: Shared<'_>) -> Result<crate::packs::PackIndexView, String> {
+pub async fn pack_index(
+    state: Shared<'_>,
+    force: Option<bool>,
+) -> Result<crate::packs::PackIndexView, String> {
     let state = state.inner().clone();
-    Ok(crate::packs::PackInstaller::index(&state).await)
+    Ok(crate::packs::PackInstaller::index(&state, force.unwrap_or(false)).await)
 }
 
 #[tauri::command]

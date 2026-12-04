@@ -8,12 +8,18 @@
 ## 构建（不下载模型权重）
 
 ```bash
-scripts/engines/build-mtplx-pack.sh     # -> vendor/engines/mtplx/2.12.2  (~434 MB)
-scripts/engines/build-omlx-pack.sh      # -> vendor/engines/omlx/0.7.2   (~1.7 GB)
-scripts/engines/build-splash-pack.sh    # -> vendor/engines/splash/1.4.0
-scripts/engines/build-mlx-serve-pack.sh # -> vendor/engines/mlx-serve/26.11.1 (~265 MB)
-# 选项：--version VER | --out DIR | --force（覆盖已有 pack）
+scripts/engines/build-mtplx-pack.sh     # -> vendor/engines/mtplx/2.13.3
+scripts/engines/build-omlx-pack.sh      # -> vendor/engines/omlx/0.8.5    (~1.2 GB)
+scripts/engines/build-splash-pack.sh    # -> vendor/engines/splash/1.7.5
+scripts/engines/build-mlx-serve-pack.sh # -> vendor/engines/mlx-serve/26.11.4
+# 选项：--version VER | --out DIR | --force | --min-macos VER
+#       --from-wheel（omlx）/ --from-tarball（splash）回退预编译产物
 ```
+
+omlx、mtplx、splash 默认从上游 tag 下载源码，在本机按 `--min-macos` 编译；
+`--min-macos` 缺省取构建机主版本（例如 macOS 27.2 → 27.0）。mlx-serve 使用上游
+已签名 CLI：它的 release 正是同一套 Zig + MLX 26.2/NAX 源码构建的产物，本地重编译
+不会带来更新的代码路径。
 
 四个脚本共用 [lib-pack.sh](lib-pack.sh)：参数解析（`pack_parse_common_args`）、步骤日志与
 计时（`pack_step` / `pack_elapsed`）、依赖检查（`pack_require_tools`）、解包（`pack_extract`）、
@@ -45,28 +51,32 @@ scripts/engines/lib-pack-selftest.sh    # lib 自身的行为回归（29 个用�
   omlx 要 **3.11 / cp311**（由包内二进制轮子的 ABI 决定）。`uv` 不要求本机预装：
   首次运行自动下载独立二进制缓存到 `.tools/uv`（已 gitignore），整条链路只依赖
   macOS 自带工具（curl/tar/shasum）和网络，**不依赖 Homebrew**。
-- MTPLX 来自 PyPI（`mtplx==2.12.2`，mlx/mlx-metal/mlx-lm/nanobind 钉死版本 ——
-  mlx 版本决定原生扩展缓存指纹）。构建期就编译 `_paged_ops` 放进 `cache/` 并在
-  manifest 的 `warmup` 里声明，目标机无需编译器。
-- oMLX **不在 PyPI**，但上游 GitHub Releases 每个版本都发 cp311 wheel
-  （`omlx-<ver>-cp311-cp311-macosx_15_0_universal2.whl`）。脚本直接下载该 wheel、
-  对照 GitHub release API 的 assets digest 校验 sha256（也可 `--sha256` 手动指定），
-  再装进 pack 自带的 CPython 3.11。不再从 Homebrew keg 复制 site-packages，
-  也不需要 `brew upgrade`。App 内更新同理：构建脚本自己拉取上游产物。
-- wheel 的平台 tag 是 `macosx_15_0`，pack 的 `minMacOS` 相应为 **15.0**。
+- MTPLX 从上游 tag 的源码安装（`setup.py` 编译 `_engine`），再从同一棵树把
+  `_paged_ops` 编译进 `cache/` 并在 manifest 的 `warmup` 里声明，目标机无需编译器。
+  mlx/mlx-metal/mlx-lm/nanobind 仍钉死版本——mlx 版本决定原生扩展缓存指纹。
+- oMLX 默认从上游 tag 的源码编译 `omlx.custom_kernels.*`，用 `--min-macos` 决定
+  Metal/C++ 的 deployment target；MLX 轮子按目标平台重新下载，避免 uv 按构建机
+  挑到更高的 `macosx_27_0`。`--from-wheel` 回退上游 cp311 wheel，并校验 release
+  API 的 assets digest。
+- oMLX pack 会额外安装上游的 `grammar` extra（`xgrammar` + `apache-tvm-ffi`，
+  用 oMLX 自带的 torch stub，不装真 torch）。带 `tokenization_*.py` 自定义代码的
+  模型即使不走向导语法，也会被 transformers 的自定义代码检查要求这两个包。
+- **manifest 的 `minMacOS` 必须与二进制一致。** 构建末尾用 `vtool` 检查 MLX wheel
+  tag、自定义 kernel 和原生扩展的 `minos`；任何一项高于目标都直接失败。
 - pack **不可移动**：`_paged_ops` 的 rpath 是绝对路径，安装位置必须含版本号。
-- MLX-Serve 只使用上游签名 CLI tarball，不接 DMG；运行时是原生二进制，无 Python。
+- MLX-Serve 只使用上游签名 CLI tarball，不接 DMG；上游 release 已用
+  Zig + MLX 26.2/NAX 从源码构建，运行时是原生二进制，无 Python。
 
 ## 校验（用产物里的 python 起服务，验完杀进程释放端口）
 
 ```bash
-P=vendor/engines/mtplx/2.12.2; (cd $P && $P/python/bin/python3 -m mtplx.cli serve \
+P=vendor/engines/mtplx/2.13.3; (cd $P && $P/python/bin/python3 -m mtplx.cli serve \
   --model ~/.mtplx/models/Youssofal--Qwen3.5-4B-MTPLX-Optimized-Speed \
   --host 127.0.0.1 --port 8399 --no-auth --model-search-dir ~/.mtplx/models &)
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8399/health   # 200
 lsof -nP -iTCP:8399 -sTCP:LISTEN -t | xargs kill   # mtplx 的 argv 是 python3.13，pkill -f 杀不到
 
-P=vendor/engines/omlx/0.7.2; (cd $P && $P/python/bin/python3 -m omlx.cli serve \
+P=vendor/engines/omlx/0.8.5; (cd $P && $P/python/bin/python3 -m omlx.cli serve \
   --host 127.0.0.1 --port 8398 --model-dir ~/.omlx/models &)
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8398/health   # 200
 lsof -nP -iTCP:8398 -sTCP:LISTEN -t | xargs kill
@@ -78,3 +88,29 @@ lsof -nP -iTCP:8398 -sTCP:LISTEN -t | xargs kill
 旧目录不动，可回滚）→ 跑上面校验 → 释放端口。要覆盖同版本产物时加 `--force`，
 失败不会毁掉已装的那份（见上文 staging + 原子替换）。
 `vendor/engines/` 是 GB 级构建产物，不要提交进 git（需要入库先确认）。
+
+## 发布引擎运行时
+
+默认只走 GitHub：`.github/workflows/pack-refresh.yml` 每 20 分钟查一次上游最新稳定版，只构建索引里缺失的版本，上传到固定 tag `packs` 的 release，再重新生成 `pack-index.json`。它不改 `VERSION`、不打 tag，所以引擎更新不会触发应用发版。手动补一个版本等价于：
+
+```bash
+scripts/engines/build-splash-pack.sh --version 1.7.6
+scripts/engines/make-pack-release.sh --engine splash --version 1.7.6
+make pack-index        # 汇总仓库内的索引
+make release-packs     # 归档 + 索引上传 GitHub `packs`
+```
+
+单独跑一次 CI 计划（不构建，只打印缺哪些版本）：`scripts/engines/plan-pack-builds.py`。要强制重建最新版：在 Actions 里手动 dispatch 并勾选 `force`。
+
+### 站点镜像（可选）
+
+如果要从 flashxlab.com 下载而不是 GitHub，把下面两件事做了：
+
+1. 在站点上部署 `scripts/engines/site-refresh.sh` 和 `scripts/engines/deploy/systemd/` 里的 timer。它每 20 分钟读一次站点现有索引 + GitHub 索引，合并缺失版本，下载并校验新归档，原子替换 `pack-index.json`；已有归档不重复下载。
+2. 把 `src-tauri/src/packs.rs` 的 `REMOTE_INDEX_URLS` 里 flashxlab.com 那一行取消注释并重新构建。应用会并行读两份索引，按版本合并。
+
+首次部署可以先上传 `vendor/site/packs/`（`make pack-site-local` 生成，索引 + 归档 + 校验），也可以直接让 `site-refresh.sh` 从 GitHub 把现有归档拉下来。站点侧只需要一个真实静态文件 `/flashcat/packs/pack-index.json`；SPA 回退返回的 `index.html` 会被应用识别为「网页而不是 JSON」。
+
+- 索引里的 `generatedAt` 是 Unix 秒；两个主机都有同一版本时，新生成的覆盖旧的。改了 sha256 或归档地址后重新生成并上传即可。
+- `make pack-site` 生成站点索引时默认仍指向 GitHub 归档，并会先校验每个地址可下载；`make pack-site-local` 改写相对地址并把归档 hardlink 到同一目录，适合整目录上传。
+- 本机预检：`scripts/engines/check-pack-site.sh vendor/site/packs/pack-index.json` 直接按文件检查相对地址，不需要先起服务器。

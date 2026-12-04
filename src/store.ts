@@ -209,6 +209,71 @@ let downloadFlushTimer: number | null = null;
 let refreshTimer: number | null = null;
 let lastPageTimer: number | null = null;
 
+interface PendingDelta {
+  content: string;
+  reasoning: string;
+  toolCalls: ToolCall[];
+  firstTokenAt: number | null;
+}
+
+const pendingDeltas = new Map<string, PendingDelta>();
+let deltaFlushHandle: { kind: "raf" | "timeout"; id: number } | null = null;
+
+function cancelDeltaFlush() {
+  if (!deltaFlushHandle) return;
+  if (deltaFlushHandle.kind === "raf") {
+    window.cancelAnimationFrame(deltaFlushHandle.id);
+  } else {
+    window.clearTimeout(deltaFlushHandle.id);
+  }
+  deltaFlushHandle = null;
+}
+
+function flushPendingDeltas() {
+  deltaFlushHandle = null;
+  if (!pendingDeltas.size) return;
+  const entries = [...pendingDeltas.entries()];
+  pendingDeltas.clear();
+
+  const { streaming } = useApp.getState();
+  let nextStreaming: Record<string, StreamState> | null = null;
+  for (const [turnId, delta] of entries) {
+    const current = (nextStreaming ?? streaming)[turnId];
+    if (!current) continue;
+    nextStreaming ??= { ...streaming };
+    nextStreaming[turnId] = {
+      ...current,
+      content: delta.content ? current.content + delta.content : current.content,
+      reasoning: delta.reasoning ? current.reasoning + delta.reasoning : current.reasoning,
+      toolCalls: delta.toolCalls.length ? delta.toolCalls : current.toolCalls,
+      firstTokenAt: current.firstTokenAt ?? delta.firstTokenAt,
+    };
+  }
+  if (nextStreaming) {
+    useApp.setState({ streaming: nextStreaming });
+  }
+}
+
+function scheduleDeltaFlush() {
+  if (deltaFlushHandle !== null) return;
+  if (typeof document !== "undefined" && document.hidden) {
+    deltaFlushHandle = {
+      kind: "timeout",
+      id: window.setTimeout(flushPendingDeltas, 16),
+    };
+  } else {
+    deltaFlushHandle = {
+      kind: "raf",
+      id: window.requestAnimationFrame(flushPendingDeltas),
+    };
+  }
+}
+
+function clearPendingDelta(turnId: string) {
+  pendingDeltas.delete(turnId);
+  if (!pendingDeltas.size) cancelDeltaFlush();
+}
+
 function flushLogs() {
   logFlushTimer = null;
   if (!pendingLogs.length) return;
@@ -419,6 +484,7 @@ export const useApp = create<AppStore>((set, get) => ({
         });
       }),
       on<Payloads["chat://start"]>("chat://start", (payload) => {
+        clearPendingDelta(payload.turnId);
         const { snapshot, streaming } = get();
         if (!snapshot) return;
         const conversation = appendMessage(
@@ -478,29 +544,30 @@ export const useApp = create<AppStore>((set, get) => ({
         });
       }),
       on<Payloads["chat://delta"]>("chat://delta", (payload) => {
-        const { streaming } = get();
-        const current = streaming[payload.turnId];
+        const current = get().streaming[payload.turnId];
         if (!current) return;
         const hasOutput =
           payload.content.length > 0 || payload.reasoning.length > 0;
-        set({
-          streaming: {
-            ...streaming,
-            [payload.turnId]: {
-              ...current,
-              content: current.content + payload.content,
-              reasoning: current.reasoning + payload.reasoning,
-              toolCalls: payload.toolCalls.length
-                ? payload.toolCalls
-                : current.toolCalls,
-              firstTokenAt:
-                current.firstTokenAt ??
-                (hasOutput ? Date.now() : null),
-            },
-          },
-        });
+        const existing = pendingDeltas.get(payload.turnId);
+        if (existing) {
+          if (payload.content) existing.content += payload.content;
+          if (payload.reasoning) existing.reasoning += payload.reasoning;
+          if (payload.toolCalls.length) existing.toolCalls = payload.toolCalls;
+          if (existing.firstTokenAt === null && hasOutput) {
+            existing.firstTokenAt = Date.now();
+          }
+        } else {
+          pendingDeltas.set(payload.turnId, {
+            content: payload.content,
+            reasoning: payload.reasoning,
+            toolCalls: payload.toolCalls,
+            firstTokenAt: hasOutput ? Date.now() : null,
+          });
+        }
+        scheduleDeltaFlush();
       }),
       on<Payloads["chat://tool"]>("chat://tool", (payload) => {
+        flushPendingDeltas();
         const { streaming } = get();
         const current = streaming[payload.turnId];
         if (!current) return;
@@ -537,6 +604,7 @@ export const useApp = create<AppStore>((set, get) => ({
         set({ pendingApproval: payload });
       }),
       on<Payloads["chat://done"]>("chat://done", (payload) => {
+        clearPendingDelta(payload.turnId);
         const { snapshot, streaming } = get();
         if (!snapshot) return;
         const nextStreaming = { ...streaming };
@@ -572,6 +640,7 @@ export const useApp = create<AppStore>((set, get) => ({
         scheduleRefresh(600);
       }),
       on<Payloads["chat://error"]>("chat://error", (payload) => {
+        clearPendingDelta(payload.turnId);
         const { snapshot, streaming } = get();
         if (!snapshot) return;
         const nextStreaming = { ...streaming };

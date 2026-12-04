@@ -268,7 +268,10 @@ export function OverviewPage() {
       cached += row.cachedTokens;
       prompt += row.promptTokens;
     }
-    return prompt > 0 ? cached / prompt : null;
+    if (prompt <= 0) return null;
+    // A hit rate can never exceed 100%; records written before the per-round
+    // usage fix can still report cached > prompt until they age out.
+    return Math.min(1, cached / prompt);
   }, [recent]);
 
   const contextUsed = useMemo(() => {

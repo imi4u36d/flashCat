@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 #
-# Build a self-contained Splash runtime pack from the shipped release tarball:
+# Build a self-contained Splash runtime pack:
 #   <out>/splash/<version>/{manifest.json,flashcat_serve.py,python/,install/,server/,engine/}
 #
-# 与 oMLX/MTPLX 不同，Splash 不需要在这里拼装 Python 环境：官方发行包
-# `vendor/splash-<version>-arm64-macos26.tar.gz` 里已经带好了自包含的
-# CPython（python/bin/python3）、安装器（install/）、服务端（server/）和
-# Metal 引擎（engine/）。这个脚本只做三件事：校验、解包、补上 flashCat 自己的
-# serve 包装脚本与 manifest.json，把它变成一个可安装的运行时包。
+# 默认从 Splash 源码（GitHub tag）构建：`make package` 会用源码里的 Makefile
+# 编译 C++/Metal 引擎，下载它钉死的 python-build-standalone，安装
+# install/requirements.txt，并产出与官方发行包同构的 tarball。这样引擎按本机
+# SDK 和显式 macOS 目标编译，而不是等上游的预编译产物。`--from-tarball`
+# 保留原来的路径：直接校验、解包官方发行包。
 #
-# 因此本脚本不会下载任何东西（模型权重、Python、依赖都不下载），也不会
-# 修改 vendor/ 下的原始 tarball。
+# 两种路径最后都补上 flashCat 自己的 serve 包装脚本与 manifest.json。
 #
 # Usage:
-#   scripts/engines/build-splash-pack.sh [--version 1.4.0] [--out DIR] [--tarball FILE]
-#                                        [--force] [--dry-run]
+#   scripts/engines/build-splash-pack.sh [--version 1.7.5] [--out DIR] [--force]
+#                                        [--min-macos 27.0] [--from-tarball]
+#                                        [--tarball FILE] [--dry-run]
 
 set -euo pipefail
 
@@ -22,33 +22,40 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib-pack.sh"
 
 ENGINE_ID="splash"
 ENGINE_NAME="Splash"
-DEFAULT_VERSION="1.4.0"
+DEFAULT_VERSION="1.7.5"
 DEFAULT_OUT="$ROOT/vendor/engines"
 DEFAULT_PORT=8000
+UPSTREAM_REPO="incoai/splash"
 DEFAULT_MIN_MACOS="26.0"
 TARBALL_PLATFORM="arm64-macos26"
+HOST_MIN_MACOS="$(sw_vers -productVersion | cut -d. -f1).0"
+FROM_SOURCE=1
 # flashCat 侧的 serve 包装脚本（准备本地模型文件后再 exec 运行时自己的服务器）。
 SERVE_WRAPPER="$ROOT/runtime/flashcat_serve.py"
 
 VERSION="$DEFAULT_VERSION"
 OUT="$DEFAULT_OUT"
 TARBALL=""
-MIN_MACOS="$DEFAULT_MIN_MACOS"
+MIN_MACOS=""
 FORCE=0
 
 usage() {
   cat <<'EOF'
-Build a self-contained Splash runtime pack from the shipped release tarball.
+Build a self-contained Splash runtime pack.
 
 Usage: build-splash-pack.sh [options]
 
-  --version VER   splash version to unpack (default: 1.4.0)
-  --out DIR       output root; pack lands in DIR/splash/VER (default: vendor/engines)
-  --tarball FILE  release tarball (default: vendor/splash-VER-arm64-macos26.tar.gz)
-  --min-macos VER minimum macOS the pack declares (default: 26.0)
-  --force         replace an existing pack directory
-  --dry-run       print the resolved target and exit without writing anything
-  -h, --help      show this help
+  --version VER    splash version to build (default: 1.7.5)
+  --out DIR        output root; pack lands in DIR/splash/VER (default: vendor/engines)
+  --min-macos VER  minimum macOS the pack declares (default: host major version
+                   for source builds, 26.0 for --from-tarball)
+  --from-tarball   unpack the official release tarball instead of building
+                   from the GitHub source tree
+  --tarball FILE   release tarball (only with --from-tarball; default:
+                   vendor/splash-VER-arm64-macos26.tar.gz)
+  --force          replace an existing pack directory
+  --dry-run        print the resolved target and exit without writing anything
+  -h, --help       show this help
 EOF
 }
 
@@ -62,6 +69,12 @@ pack_parse_engine_arg() {
       [[ $# -ge 2 && -n "$2" ]] || die "--min-macos needs a value"
       MIN_MACOS="$2"; PACK_ARG_SHIFT=2
       ;;
+    --from-tarball)
+      FROM_SOURCE=0; PACK_ARG_SHIFT=1
+      ;;
+    --from-source)
+      FROM_SOURCE=1; PACK_ARG_SHIFT=1
+      ;;
     *) return 1 ;;
   esac
   return 0
@@ -70,14 +83,104 @@ pack_parse_engine_arg() {
 pack_parse_common_args "$@"
 
 [[ -n "$VERSION" ]] || die "--version must not be empty"
-[[ -n "$MIN_MACOS" ]] || die "--min-macos must not be empty"
-[[ -n "$TARBALL" ]] || TARBALL="$ROOT/vendor/splash-$VERSION-$TARBALL_PLATFORM.tar.gz"
+if [[ -z "$MIN_MACOS" ]]; then
+  if [[ "$FROM_SOURCE" -eq 1 ]]; then
+    MIN_MACOS="$HOST_MIN_MACOS"
+  else
+    MIN_MACOS="$DEFAULT_MIN_MACOS"
+  fi
+fi
+[[ "$MIN_MACOS" =~ ^[0-9]+\.[0-9]+$ ]] || die "--min-macos must look like 27.0, got '$MIN_MACOS'"
+HOST_MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
+# A source build can only target the SDK the host has. Repacking an official
+# tarball does not compile anything, so a macOS 26 CI runner may repack a
+# tarball whose binaries declare macOS 27.
+if [[ "$FROM_SOURCE" -eq 1 ]]; then
+  [[ "${MIN_MACOS%%.*}" -le "$HOST_MAJOR" ]] || die \
+    "cannot target macOS $MIN_MACOS on a macOS $(sw_vers -productVersion) host"
+fi
+if [[ "$FROM_SOURCE" -eq 0 && -z "$TARBALL" ]]; then
+  TARBALL="$ROOT/vendor/splash-$VERSION-$TARBALL_PLATFORM.tar.gz"
+fi
 
-pack_require_tools tar shasum find
+if [[ "$FROM_SOURCE" -eq 1 ]]; then
+  pack_require_tools curl tar shasum find git make xcrun xcodebuild /usr/bin/python3 /usr/bin/vtool
+else
+  pack_require_tools tar shasum find
+fi
 # --dry-run 在 pack_begin 里就结束了，所以 tarball 的检查不能放在它前面：
 # 只想看构建计划的人不该被要求先备好那个 ~1GB 的归档。
 pack_begin "pass --force to replace it"
 pack_stage
+
+if [[ "$FROM_SOURCE" -eq 1 ]]; then
+  TMP_BASE="${TMPDIR:-/tmp}"
+  TMP_BASE="${TMP_BASE%/}"
+  WORK="$(mktemp -d "${TMP_BASE}/splash-pack.XXXXXX")"
+  pack_cleanup_add "$WORK"
+
+  step "Resolving ${UPSTREAM_REPO} ${VERSION} to a commit"
+  T=$(date +%s)
+  SOURCE_COMMIT="$(git ls-remote "https://github.com/${UPSTREAM_REPO}.git" \
+    "refs/tags/${VERSION}^{}" | awk 'NR == 1 { print $1 }')"
+  if [[ -z "$SOURCE_COMMIT" ]]; then
+    SOURCE_COMMIT="$(git ls-remote "https://github.com/${UPSTREAM_REPO}.git" \
+      "refs/tags/${VERSION}" | awk 'NR == 1 { print $1 }')"
+  fi
+  [[ -n "$SOURCE_COMMIT" ]] || die "could not resolve ${UPSTREAM_REPO} ${VERSION}"
+  printf '    commit: %s\n' "$SOURCE_COMMIT"
+  elapsed "$T"
+
+  step "Downloading the source tarball for ${SOURCE_COMMIT:0:12}"
+  T=$(date +%s)
+  SOURCE_ARCHIVE="$WORK/splash-src.tar.gz"
+  curl -fL --retry 2 -o "$SOURCE_ARCHIVE" \
+    "https://codeload.github.com/${UPSTREAM_REPO}/tar.gz/${SOURCE_COMMIT}"
+  printf '    sha256: %s\n' "$(shasum -a 256 "$SOURCE_ARCHIVE" | awk '{print $1}')"
+  mkdir -p "$WORK/src"
+  tar -xzf "$SOURCE_ARCHIVE" -C "$WORK/src" --strip-components=1
+  SRC="$WORK/src"
+  [[ -f "$SRC/Makefile" && -f "$SRC/dev/tools/package.py" ]] || die \
+    "source tree is missing Makefile/dev/tools/package.py"
+  elapsed "$T"
+
+  step "Preparing the source build environment"
+  T=$(date +%s)
+  UV="$(pack_ensure_uv)"
+  if ! PY313="$("$UV" python find --managed-python --resolve-links 3.13 2>/dev/null)"; then
+    "$UV" python install 3.13
+    PY313="$("$UV" python find --managed-python --resolve-links 3.13)"
+  fi
+  [[ -n "$PY313" && -x "$PY313" ]] || die "could not resolve a Python 3.13"
+  mkdir -p "$WORK/bin"
+  ln -sf "$PY313" "$WORK/bin/python3"
+  ln -sf "$PY313" "$WORK/bin/python3.13"
+  if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+    METAL_ID="$(xcodebuild -showComponent MetalToolchain -json 2>/dev/null \
+      | /usr/bin/python3 -c 'import json, sys; print(json.load(sys.stdin).get("toolchainIdentifier", ""))' \
+      2>/dev/null || true)"
+    [[ -n "$METAL_ID" ]] || die \
+      "Metal Toolchain is installed but unusable; run: xcodebuild -downloadComponent MetalToolchain"
+    export TOOLCHAINS="$METAL_ID"
+    xcrun -sdk macosx metal --version >/dev/null 2>&1 || die \
+      "xcrun still cannot run the Metal compiler with TOOLCHAINS=$METAL_ID"
+    printf '    TOOLCHAINS=%s\n' "$METAL_ID"
+  fi
+  printf '    python3.13: %s\n' "$PY313"
+  elapsed "$T"
+
+  step "Compiling Splash $VERSION for macOS $MIN_MACOS"
+  T=$(date +%s)
+  ( cd "$SRC" && \
+    PATH="$WORK/bin:$PATH" \
+    make package RELEASE_VERSION="$VERSION" MACOS_MIN_VERSION="$MIN_MACOS" ) \
+    || die "source build failed"
+  TARBALL_PLATFORM="arm64-macos${MIN_MACOS%%.*}"
+  TARBALL="$(ls "$SRC"/dist/splash-"$VERSION"-"$TARBALL_PLATFORM".tar.gz 2>/dev/null | head -n 1)"
+  [[ -n "$TARBALL" && -f "$TARBALL" ]] || die "source build produced no splash archive"
+  printf '    %s\n' "$TARBALL"
+  elapsed "$T"
+fi
 
 # ------------------------------------------------------------------ 前置检查
 step "Checking inputs"

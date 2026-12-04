@@ -1,0 +1,78 @@
+name: Engine packs
+
+# The app installs runtime packs, not upstream engine builds. This workflow is
+# the missing "build" half of the update chain: every 20 minutes it asks each
+# upstream for its latest stable release, builds only the versions that are not
+# in the published index yet, and republishes the index. The site mirror
+# (scripts/engines/site-refresh.sh) picks the new archives up on its own timer.
+#
+# It runs on macOS arm64 because oMLX/MTPLX compile native kernels; Splash and
+# MLX-Serve mostly repack upstream artifacts, but they still need a macOS host.
+# Public repositories use standard GitHub-hosted runners without extra charge.
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild the latest upstream version even if the index already has it"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: engine-packs
+  # A long oMLX build must not be cancelled by the next scheduled run. At most
+  # one pending run is kept; the older pending one is replaced.
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      any: ${{ steps.plan.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find upstream versions missing from the pack index
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          FORCE: ${{ inputs.force && '1' || '0' }}
+        run: python3 scripts/engines/plan-pack-builds.py >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    runs-on: macos-26
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish ${{ matrix.engine }} ${{ matrix.version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          chmod +x scripts/engines/*.sh
+          ./scripts/engines/ci-build-pack.sh "${{ matrix.engine }}" "${{ matrix.version }}"
+
+  publish:
+    needs: [plan, build]
+    # Publish the successfully built entries even if one engine failed.
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Merge release entries and publish the index
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          chmod +x scripts/engines/*.sh
+          ./scripts/engines/ci-publish-index.sh

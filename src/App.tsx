@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import {
   BootScreen,
   FullscreenSync,
+  GlassRepaintSync,
   SidebarToggle,
   ThemeSync,
   ToastHost,
@@ -138,6 +139,7 @@ export default function App() {
         </main>
       </div>
       <FullscreenSync />
+      <GlassRepaintSync />
       <SidebarToggle />
       <ToastHost />
       <CommandPalette />

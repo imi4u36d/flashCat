@@ -3,7 +3,9 @@
 
 import {
   memo,
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -125,6 +127,7 @@ export function ChatPage() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
+  const jumpVisibleRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   /// 最近一次真正派发了 paste 事件的时间。WebKit 在剪贴板只有位图时不会
   /// 派发该事件，⌘V 的兜底据此判断要不要直接读系统剪贴板。
@@ -203,7 +206,11 @@ export function ChatPage() {
     if (!element) return;
     const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
     stickRef.current = distance < 90;
-    setJumpVisible(distance > 240);
+    const nextJump = distance > 240;
+    if (nextJump !== jumpVisibleRef.current) {
+      jumpVisibleRef.current = nextJump;
+      setJumpVisible(nextJump);
+    }
   };
 
   const doSend = async (text: string, attachments: string[]) => {
@@ -376,7 +383,10 @@ export function ChatPage() {
 
   const isEmpty = visibleMessages.length === 0;
   useEffect(() => {
-    if (isEmpty) setJumpVisible(false);
+    if (isEmpty && jumpVisibleRef.current) {
+      jumpVisibleRef.current = false;
+      setJumpVisible(false);
+    }
   }, [isEmpty, activeThreadId]);
 
   if (!settings) return null;
@@ -396,15 +406,17 @@ export function ChatPage() {
         onScroll={onScroll}
         className={cx(
           // 始终预留滚动条轨道：思考展开等导致内容变高时，滚动条只是出现，
-          // 不会把整列内容往左挤。
-          "flex-1 overflow-y-scroll",
+          // 不会把整列内容往左挤。左侧补回轨道宽度，内容列才会和下方输入框
+          // 共用同一条中线（否则会被轨道挤偏半个滚动条）。
+          "chat-scroll flex-1 overflow-y-scroll",
           isEmpty
-            ? "flex min-h-[150px] flex-col items-center px-6 pb-5 pt-4"
+            ? "flex min-h-[150px] flex-col items-center pb-5 pt-4"
             : "min-h-0",
         )}
       >
         {isEmpty ? (
-          <div className="my-auto w-full max-w-[700px]">
+          // 与空态输入框同宽，左右边缘对齐。
+          <div className="composer-column composer-column-compact my-auto">
             <Welcome
               model={model}
               engine={engine}
@@ -464,6 +476,7 @@ export function ChatPage() {
             onClick={() => {
               stickRef.current = true;
               scrollToBottom(scrollRef);
+              jumpVisibleRef.current = false;
               setJumpVisible(false);
             }}
           />
@@ -604,6 +617,12 @@ function scrollToBottom(ref: RefObject<HTMLDivElement | null>) {
     if (!element) return;
     element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
   });
+}
+
+function scrollToBottomNow(ref: RefObject<HTMLDivElement | null>) {
+  const element = ref.current;
+  if (!element) return;
+  element.scrollTop = element.scrollHeight;
 }
 
 function JumpToBottom({
@@ -775,8 +794,8 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
         </div>
       ) : null}
       {message.content ? (
-        <div className="user-bubble max-w-[84%] rounded-[20px] rounded-tr-[6px] px-4 py-2.5">
-          <div className="selectable whitespace-pre-wrap text-[14.5px] leading-[1.62] text-[var(--user-bubble-ink)]">
+        <div className="user-bubble min-w-0 max-w-[84%] rounded-[20px] rounded-tr-[6px] px-4 py-2.5">
+          <div className="selectable whitespace-pre-wrap [overflow-wrap:anywhere] text-[14.5px] leading-[1.62] text-[var(--user-bubble-ink)]">
             {message.content}
           </div>
         </div>
@@ -819,31 +838,43 @@ const AssistantMessage = memo(function AssistantMessage({
   /// 正文还没开始：思考仍是活尾巴；正文开始后这段思考就定型了。
   const liveReasoning = streaming && !content;
   const [reasoningOpen, setReasoningOpen] = useState(false);
+  const wasStreamingRef = useRef(streaming);
 
-  useEffect(() => {
-    if (!streaming) return;
+  const handleStreamRender = useCallback(() => {
+    if (stickRef.current) scrollToBottomNow(scrollRef);
+  }, [scrollRef, stickRef]);
+
+  useLayoutEffect(() => {
+    const justFinished = wasStreamingRef.current && !streaming;
+    wasStreamingRef.current = streaming;
     if (!stickRef.current) return;
-    const timer = window.setTimeout(() => scrollToBottom(scrollRef), 30);
-    return () => window.clearTimeout(timer);
-  }, [stream?.content, stream?.reasoning, streaming, scrollRef, stickRef]);
+    if (
+      !justFinished &&
+      !streaming &&
+      !stream?.reasoning &&
+      !(stream?.tools.length ?? 0)
+    ) {
+      return;
+    }
+    scrollToBottomNow(scrollRef);
+  }, [stream?.reasoning, stream?.tools.length, streaming, scrollRef, stickRef]);
 
   const tokens = message.completionTokens ?? 0;
-  const tps =
-    message.tokensPerSecond ??
-    (streaming && stream ? estimateLiveRate(stream) : null);
+  const details = stream
+    ? ""
+    : [
+        shortModel(message.model ?? engine?.runtime.model ?? null),
+        message.tokensPerSecond ? `${message.tokensPerSecond.toFixed(1)} tok/s` : null,
+        tokens ? `${tokens.toLocaleString()} tokens` : null,
+        message.firstTokenSeconds ? `首字 ${message.firstTokenSeconds.toFixed(1)} 秒` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
   /// 首字时长就是思考时长（两者共用同一段时间）。流式期间 message
   /// 还没写回，先用首个分片的时间戳补上，收起后的行才有读数。
   const thinkingSeconds =
     message.thinkingSeconds ??
     (stream?.firstTokenAt ? (stream.firstTokenAt - stream.startedAt) / 1000 : null);
-  const details = [
-    shortModel(message.model ?? engine?.runtime.model ?? null),
-    tps ? `${tps.toFixed(1)} tok/s` : null,
-    tokens ? `${tokens.toLocaleString()} tokens` : null,
-    message.firstTokenSeconds ? `首字 ${message.firstTokenSeconds.toFixed(1)} 秒` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
   /// 与原生一致：只有在还没有任何工作步骤时，才把启动阶段单独排一行；
   /// 计时统一交给底部唯一的工作中一行。
   const showStage =
@@ -887,14 +918,11 @@ const AssistantMessage = memo(function AssistantMessage({
       <MessageMedia message={message} />
 
       {content ? (
-        streaming ? (
-          <div className="selectable whitespace-pre-wrap text-[14.5px] leading-[1.72] text-ink">
-            {content}
-            <span className="caret-glow ml-1 inline-block h-[15px] w-[2.5px] translate-y-[2.5px] rounded-full bg-accent" />
-          </div>
-        ) : (
-          <MarkdownView text={content} />
-        )
+        <MarkdownView
+          text={content}
+          streaming={streaming}
+          onRender={streaming ? handleStreamRender : undefined}
+        />
       ) : null}
 
       {message.error ? (
@@ -957,6 +985,18 @@ function WorkingRow({ startedAt }: { startedAt: number }) {
   );
 }
 
+function lastNonEmptyLine(text: string): string {
+  let end = text.length;
+  while (end > 0) {
+    const nl = text.lastIndexOf("\n", end - 1);
+    const slice = text.slice(nl + 1, end).trim();
+    if (slice.length > 0) return slice.slice(0, 160);
+    if (nl < 0) break;
+    end = nl;
+  }
+  return "";
+}
+
 function ReasoningRow({
   text,
   live,
@@ -972,8 +1012,7 @@ function ReasoningRow({
 }) {
   const tail = useMemo(() => {
     if (open || !live) return "";
-    const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
-    return lines[lines.length - 1]?.trim().slice(0, 160) ?? "";
+    return lastNonEmptyLine(text);
   }, [text, open, live]);
   return (
     <div className="mb-2.5">
@@ -1007,21 +1046,13 @@ function ReasoningRow({
       </button>
       <Collapsible open={open}>
         <div className="mt-1.5 max-h-[240px] overflow-y-auto border-l-2 border-line-strong pl-3 pb-1">
-          <div className="selectable whitespace-pre-wrap text-[12.5px] leading-[1.7] text-ink2">
+          <div className="selectable whitespace-pre-wrap [overflow-wrap:anywhere] text-[12.5px] leading-[1.7] text-ink2">
             {live && text.length > 2400 ? `…${text.slice(-2400)}` : text}
           </div>
         </div>
       </Collapsible>
     </div>
   );
-}
-
-function estimateLiveRate(stream: StreamState): number | null {
-  if (!stream.firstTokenAt) return null;
-  const seconds = Math.max(0.05, (Date.now() - stream.firstTokenAt) / 1000);
-  const tokens = Math.ceil(stream.content.length / 3) + Math.ceil(stream.reasoning.length / 3);
-  if (!tokens) return null;
-  return tokens / seconds;
 }
 
 function MessageMedia({ message }: { message: ChatMessage }) {
@@ -1143,7 +1174,7 @@ function StreamingToolList({ tools }: { tools: StreamState["tools"] }) {
                 </span>
               </div>
               {tool.result ? (
-                <pre className="selectable mt-1.5 max-h-[120px] overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-[1.55] text-ink3">
+                <pre className="selectable mt-1.5 max-h-[120px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[11px] leading-[1.55] text-ink3">
                   {tool.result.slice(0, 1200)}
                 </pre>
               ) : null}
@@ -1193,11 +1224,11 @@ function ToolCalls({
                 <Tag>{call.name || "tool"}</Tag>
                 <span className="truncate font-mono text-[11px] text-ink3">{call.id}</span>
               </div>
-              <pre className="selectable mt-1.5 max-h-[120px] overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-[1.55] text-ink2">
+              <pre className="selectable mt-1.5 max-h-[120px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[11px] leading-[1.55] text-ink2">
                 {call.arguments || "{}"}
               </pre>
               {results.find((result) => result.callId === call.id) ? (
-                <pre className="selectable mt-1.5 max-h-[160px] overflow-auto whitespace-pre-wrap rounded-[7px] bg-well px-2.5 py-2 font-mono text-[11px] leading-[1.55] text-ink3">
+                <pre className="selectable mt-1.5 max-h-[160px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[7px] bg-well px-2.5 py-2 font-mono text-[11px] leading-[1.55] text-ink3">
                   {results.find((result) => result.callId === call.id)?.content}
                 </pre>
               ) : null}

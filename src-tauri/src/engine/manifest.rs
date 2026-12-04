@@ -296,6 +296,7 @@ pub struct Tuning {
     pub ple_memory: Option<String>,
     pub ple_ssd_offload: Option<bool>,
     pub thinking_budget: Option<u32>,
+    pub trust_remote_code: Option<bool>,
     pub extra_arguments: Option<String>,
     pub prefix_cache_disk_gb: Option<u32>,
 }
@@ -313,6 +314,10 @@ impl Tuning {
                 mtp: Some(true),
                 dflash: Some(false),
                 ple_ssd_offload: Some(true),
+                // oMLX itself defaults this off. flashCat downloads the weights
+                // the user picked, so treat that choice as the trust decision;
+                // the engine settings still expose the switch.
+                trust_remote_code: Some(true),
                 prefix_cache_disk_gb: Some(20),
                 ..Self::default()
             },
@@ -352,6 +357,7 @@ impl Tuning {
                 ple_memory,
                 ple_ssd_offload,
                 thinking_budget,
+                trust_remote_code,
                 extra_arguments,
                 prefix_cache_disk_gb,
             );
@@ -544,6 +550,22 @@ mod tests {
         assert_eq!(merged.max_memory.as_deref(), Some("24G"));
         assert_eq!(merged.prefix_cache_disk_gb, Some(20));
         assert_eq!(merged.ple_ssd_offload, Some(true));
+    }
+
+    #[test]
+    fn omlx_trust_remote_code_defaults_on_and_can_be_turned_off() {
+        assert_eq!(
+            Tuning::effective("omlx", None).trust_remote_code,
+            Some(true)
+        );
+        let stored = Tuning {
+            trust_remote_code: Some(false),
+            ..Tuning::default()
+        };
+        assert_eq!(
+            Tuning::effective("omlx", Some(&stored)).trust_remote_code,
+            Some(false)
+        );
     }
 
     #[test]

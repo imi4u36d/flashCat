@@ -16,6 +16,9 @@ use tokio_util::sync::CancellationToken;
 use crate::logs::now_seconds;
 use crate::paths::Paths;
 
+/// 相邻 token 合并成 ~60fps 批次再跨 IPC 发射，避免高速本地模型逐字刷 WebView。
+const DELTA_FLUSH_INTERVAL: Duration = Duration::from_millis(16);
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ToolCall {
@@ -707,12 +710,47 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         let mut round_usage = Usage::default();
         let mut buffer = String::new();
         let mut stream = response.bytes_stream();
+        let mut pending_content = String::new();
+        let mut pending_reasoning = String::new();
+        let mut pending_tools = false;
+        let mut last_emit: Option<tokio::time::Instant> = None;
+
+        macro_rules! flush_delta {
+            () => {
+                if !pending_content.is_empty() || !pending_reasoning.is_empty() || pending_tools {
+                    let content_out = std::mem::take(&mut pending_content);
+                    let reasoning_out = std::mem::take(&mut pending_reasoning);
+                    let tools_out: &[ToolCall] = if pending_tools { &round_calls } else { &[] };
+                    state.emit(
+                        "chat://delta",
+                        json!({
+                            "threadId": request.thread_id,
+                            "turnId": request.turn_id,
+                            "content": content_out,
+                            "reasoning": reasoning_out,
+                            "toolCalls": tools_out,
+                        }),
+                    );
+                    pending_tools = false;
+                    last_emit = Some(tokio::time::Instant::now());
+                }
+            };
+        }
 
         loop {
+            let has_pending =
+                !pending_content.is_empty() || !pending_reasoning.is_empty() || pending_tools;
+            let flush_at = last_emit
+                .map(|at| at + DELTA_FLUSH_INTERVAL)
+                .unwrap_or_else(tokio::time::Instant::now);
+
             tokio::select! {
                 _ = request.cancel.cancelled() => {
                     interrupted = true;
                     break;
+                }
+                _ = tokio::time::sleep_until(flush_at), if has_pending => {
+                    flush_delta!();
                 }
                 chunk = stream.next() => {
                     let Some(chunk) = chunk else { break };
@@ -737,28 +775,34 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                             .get("delta")
                             .and_then(|delta| delta.get("content"))
                             .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
+                            .unwrap_or("");
                         let reason = reasoning_text(delta.get("delta").unwrap_or(&Value::Null));
                         let delta_calls = delta
                             .get("delta")
                             .and_then(|delta| delta.get("tool_calls"))
                             .and_then(Value::as_array);
-                        if (!piece.is_empty() || !reason.is_empty() || delta_calls.map(|rows| !rows.is_empty()).unwrap_or(false))
-                            && first_token_at.is_none() {
-                                first_token_at = Some(now_seconds());
-                                state.meter.first_token(&meter_id);
-                            }
+                        let has_calls = delta_calls.map(|rows| !rows.is_empty()).unwrap_or(false);
+                        if (!piece.is_empty() || !reason.is_empty() || has_calls)
+                            && first_token_at.is_none()
+                        {
+                            first_token_at = Some(now_seconds());
+                            state.meter.first_token(&meter_id);
+                        }
                         if !piece.is_empty() {
-                            round_content.push_str(&piece);
-                            state.meter.add_text(&meter_id, &piece);
+                            round_content.push_str(piece);
+                            pending_content.push_str(piece);
+                            state.meter.add_text(&meter_id, piece);
                         }
                         if !reason.is_empty() {
                             round_reasoning.push_str(&reason);
+                            pending_reasoning.push_str(&reason);
                             state.meter.add_text(&meter_id, &reason);
                         }
                         if let Some(delta_calls) = delta_calls {
-                            merge_tool_calls(&mut round_calls, delta_calls);
+                            if !delta_calls.is_empty() {
+                                merge_tool_calls(&mut round_calls, delta_calls);
+                                pending_tools = true;
+                            }
                         }
                         if let Some(reason) = delta.get("finish_reason").and_then(Value::as_str) {
                             finish_reason = Some(reason.to_string());
@@ -766,16 +810,12 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                         if let Some(raw_usage) = value.get("usage").filter(|usage| !usage.is_null()) {
                             round_usage = Usage::parse(raw_usage);
                         }
-                        state.emit(
-                            "chat://delta",
-                            json!({
-                                "threadId": request.thread_id,
-                                "turnId": request.turn_id,
-                                "content": piece,
-                                "reasoning": reason,
-                                "toolCalls": round_calls,
-                            }),
-                        );
+                    }
+                    let ready_to_flush = last_emit
+                        .map(|at| at.elapsed() >= DELTA_FLUSH_INTERVAL)
+                        .unwrap_or(true);
+                    if ready_to_flush {
+                        flush_delta!();
                     }
                 }
             }
@@ -788,9 +828,16 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                         if let Some(choices) = value.get("choices").and_then(Value::as_array) {
                             if let Some(delta) = choices.first().and_then(|row| row.get("delta")) {
                                 if let Some(piece) = delta.get("content").and_then(Value::as_str) {
-                                    round_content.push_str(piece);
+                                    if !piece.is_empty() {
+                                        round_content.push_str(piece);
+                                        pending_content.push_str(piece);
+                                    }
                                 }
-                                round_reasoning.push_str(&reasoning_text(delta));
+                                let reason = reasoning_text(delta);
+                                if !reason.is_empty() {
+                                    round_reasoning.push_str(&reason);
+                                    pending_reasoning.push_str(&reason);
+                                }
                             }
                         }
                         if let Some(raw_usage) = value.get("usage").filter(|usage| !usage.is_null())
@@ -800,6 +847,23 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                     }
                 }
             }
+        }
+        if !interrupted
+            && (!pending_content.is_empty() || !pending_reasoning.is_empty() || pending_tools)
+        {
+            let content_out = std::mem::take(&mut pending_content);
+            let reasoning_out = std::mem::take(&mut pending_reasoning);
+            let tools_out: &[ToolCall] = if pending_tools { &round_calls } else { &[] };
+            state.emit(
+                "chat://delta",
+                json!({
+                    "threadId": request.thread_id,
+                    "turnId": request.turn_id,
+                    "content": content_out,
+                    "reasoning": reasoning_out,
+                    "toolCalls": tools_out,
+                }),
+            );
         }
 
         // Text-protocol engines answer with a ```tool block mixed into the
@@ -828,22 +892,7 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
             }
             reasoning.push_str(&round_reasoning);
         }
-        usage.prompt_tokens = round_usage.prompt_tokens.max(if rounds == 1 {
-            usage.prompt_tokens
-        } else {
-            round_usage.prompt_tokens
-        });
-        usage.completion_tokens = usage
-            .completion_tokens
-            .saturating_add(round_usage.completion_tokens);
-        usage.cached_tokens = usage
-            .cached_tokens
-            .saturating_add(round_usage.cached_tokens);
-        if round_usage.reasoning_tokens.is_some() {
-            usage.reasoning_tokens = Some(
-                usage.reasoning_tokens.unwrap_or(0) + round_usage.reasoning_tokens.unwrap_or(0),
-            );
-        }
+        usage.merge_round(round_usage);
 
         if interrupted || !tools_enabled || round_calls.is_empty() {
             all_calls.extend(round_calls);
@@ -1313,6 +1362,25 @@ impl Usage {
             reasoning_tokens: reasoning,
         }
     }
+
+    /// Fold one upstream round into the turn totals. Prompt and cached are
+    /// taken as a pair from the latest round that reported usage: prompt is the
+    /// context size we show, and summing cached hits across rounds would count
+    /// each round's re-sent context again, pushing the KV hit rate past 100%.
+    /// Completion tokens are genuinely additive, so they are summed.
+    fn merge_round(&mut self, round: Self) {
+        if round.prompt_tokens > 0 {
+            self.prompt_tokens = round.prompt_tokens;
+            self.cached_tokens = round.cached_tokens;
+        }
+        self.completion_tokens = self
+            .completion_tokens
+            .saturating_add(round.completion_tokens);
+        if round.reasoning_tokens.is_some() {
+            self.reasoning_tokens =
+                Some(self.reasoning_tokens.unwrap_or(0) + round.reasoning_tokens.unwrap_or(0));
+        }
+    }
 }
 
 impl Default for StreamOutcome {
@@ -1356,6 +1424,47 @@ mod tests {
             support: root.clone(),
             logs: root,
         }
+    }
+
+    #[test]
+    fn tool_rounds_keep_the_cache_hit_rate_bounded() {
+        let mut usage = Usage::default();
+        // Round 1: a fresh 400-token prompt with no prefix cache.
+        usage.merge_round(Usage {
+            prompt_tokens: 400,
+            completion_tokens: 10,
+            cached_tokens: 0,
+            reasoning_tokens: None,
+        });
+        // Round 2 re-sends that context plus the tool result. Summing cached
+        // across rounds would report 380 cached / 700 prompt, and the turn's
+        // final prompt (700) would still be smaller than the sum.
+        usage.merge_round(Usage {
+            prompt_tokens: 700,
+            completion_tokens: 20,
+            cached_tokens: 380,
+            reasoning_tokens: Some(5),
+        });
+        assert_eq!(usage.prompt_tokens, 700);
+        assert!(usage.cached_tokens <= usage.prompt_tokens);
+        assert_eq!(usage.cached_tokens, 380);
+        assert_eq!(usage.completion_tokens, 30);
+        assert_eq!(usage.reasoning_tokens, Some(5));
+    }
+
+    #[test]
+    fn a_round_without_usage_keeps_the_last_reported_pair() {
+        let mut usage = Usage::default();
+        usage.merge_round(Usage {
+            prompt_tokens: 500,
+            completion_tokens: 7,
+            cached_tokens: 450,
+            reasoning_tokens: None,
+        });
+        usage.merge_round(Usage::default());
+        assert_eq!(usage.prompt_tokens, 500);
+        assert_eq!(usage.cached_tokens, 450);
+        assert_eq!(usage.completion_tokens, 7);
     }
 
     #[test]

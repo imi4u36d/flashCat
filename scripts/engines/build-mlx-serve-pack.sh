@@ -4,8 +4,15 @@
 # archive. The DMG is intentionally not used: flashCat drives the signed CLI
 # server, not the upstream desktop application.
 #
+# This is the one engine that does not recompile locally by default. Upstream's
+# release workflow builds the same CLI from the same source with Zig + MLX
+# (deployment target 26.2, M5 NAX kernels enabled), then signs it. A local
+# `./scripts/build-mlx.sh && zig build -Doptimize=ReleaseFast` produces the same
+# target and additionally needs Homebrew webp + the Zig toolchain, so the
+# signed upstream archive is the canonical source build.
+#
 # Usage:
-#   scripts/engines/build-mlx-serve-pack.sh [--version 26.11.1] [--out DIR]
+#   scripts/engines/build-mlx-serve-pack.sh [--version 26.11.4] [--out DIR]
 #                                           [--tarball FILE] [--sha256 HEX] [--force]
 #                                           [--dry-run]
 
@@ -16,7 +23,7 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib-pack.sh"
 ENGINE_ID="mlx-serve"
 ENGINE_NAME="MLX-Serve"
 UPSTREAM_REPO="ddalcu/mlx-serve"
-DEFAULT_VERSION="26.11.1"
+DEFAULT_VERSION="26.11.4"
 DEFAULT_OUT="$ROOT/vendor/engines"
 DEFAULT_PORT=8300
 MIN_MACOS="26.4"
@@ -34,7 +41,7 @@ Build a self-contained MLX-Serve runtime pack.
 
 Usage: build-mlx-serve-pack.sh [options]
 
-  --version VER   upstream version (default: 26.11.1)
+  --version VER   upstream version (default: 26.11.4)
   --out DIR       output root (default: vendor/engines)
   --tarball FILE  use an existing upstream archive
   --sha256 HEX    expected archive sha256 (resolved from GitHub by default)

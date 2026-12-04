@@ -806,7 +806,7 @@ export function Modal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
       <div
         className={cx(
-          "absolute inset-0 bg-black/30 backdrop-blur-[8px] dark:bg-black/58",
+          "glass-scrim absolute inset-0",
           closing ? "animate-backdrop-out" : "animate-backdrop-in",
         )}
         onClick={closing ? undefined : onClose}
@@ -860,7 +860,7 @@ export function Drawer({
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
         className={cx(
-          "absolute inset-0 bg-black/30 backdrop-blur-[8px] dark:bg-black/58",
+          "glass-scrim absolute inset-0",
           closing ? "animate-backdrop-out" : "animate-backdrop-in",
         )}
         onClick={closing ? undefined : onClose}

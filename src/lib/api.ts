@@ -71,7 +71,7 @@ export const api = {
   }) => call<HubPage>("hub_search", args),
   hubRepo: (repo: string, source?: string) =>
     call<HubRepo>("hub_repo", { repo, source: source ?? null }),
-  packIndex: () => call<PackIndexView>("pack_index"),
+  packIndex: (force = false) => call<PackIndexView>("pack_index", { force }),
   packTasks: () => call<PackTaskView[]>("pack_tasks"),
   checkUpstream: (force = false) =>
     call<UpstreamStatus[]>("check_upstream_updates", { force }),

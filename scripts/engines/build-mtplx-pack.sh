@@ -26,18 +26,31 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib-pack.sh"
 
 ENGINE_ID="mtplx"
 ENGINE_NAME="MTPLX"
-DEFAULT_VERSION="2.12.2"
+DEFAULT_VERSION="2.13.3"
 DEFAULT_OUT="$ROOT/vendor/engines"
 DEFAULT_PORT=8200
+UPSTREAM_REPO="youssofal/MTPLX"
 # ABI-critical: `_paged_ops` is built as .cpython-313-darwin.so
 PYTHON_SERIES="3.13"
 # Pinned on purpose — mlx version determines the native cache fingerprint.
-PINNED_PACKAGES=(
+RUNTIME_PACKAGES=(
   "mlx==0.32.2"
   "mlx-metal==0.32.2"
   "mlx-lm==0.31.3"
-  "nanobind==3.1.0"
 )
+# The native `_engine` is ABI-coupled to the nanobind MLX 0.32.2 was built with.
+SOURCE_BUILD_PACKAGES=(
+  "${RUNTIME_PACKAGES[@]}"
+  "nanobind==2.15.0"
+  "cmake>=3.27"
+  "setuptools"
+  "wheel"
+)
+# `_paged_ops` is compiled after the source install and needs the newer nanobind.
+PAGED_OPS_NANOBIND="nanobind==3.1.0"
+HOST_MIN_MACOS="$(sw_vers -productVersion | cut -d. -f1).0"
+MIN_MACOS=""
+FROM_SOURCE=1
 
 VERSION="$DEFAULT_VERSION"
 OUT="$DEFAULT_OUT"
@@ -49,17 +62,54 @@ Build a self-contained MTPLX runtime pack.
 
 Usage: build-mtplx-pack.sh [options]
 
-  --version VER   mtplx version to bundle (default: 2.12.2)
-  --out DIR       output root; pack lands in DIR/mtplx/VER (default: vendor/engines)
-  --force         replace an existing pack directory
-  --dry-run       print the resolved target and exit without writing anything
-  -h, --help      show this help
+  --version VER    mtplx version to bundle (default: 2.13.3)
+  --out DIR        output root; pack lands in DIR/mtplx/VER (default: vendor/engines)
+  --force          replace an existing pack directory
+  --min-macos VER  deployment target for the pack (default: host major version
+                   for source builds, 14.0 for --from-wheel)
+  --from-wheel     install the upstream PyPI wheel instead of compiling from
+                   the GitHub source tree
+  --dry-run        print the resolved target and exit without writing anything
+  -h, --help       show this help
 EOF
+}
+
+pack_parse_engine_arg() {
+  case "$1" in
+    --min-macos)
+      [[ $# -ge 2 && -n "$2" ]] || die "--min-macos needs a value"
+      MIN_MACOS="$2"; PACK_ARG_SHIFT=2
+      ;;
+    --from-wheel)
+      FROM_SOURCE=0; PACK_ARG_SHIFT=1
+      ;;
+    --from-source)
+      FROM_SOURCE=1; PACK_ARG_SHIFT=1
+      ;;
+    *) return 1 ;;
+  esac
+  return 0
 }
 
 pack_parse_common_args "$@"
 
-pack_require_tools curl tar shasum
+if [[ -z "$MIN_MACOS" ]]; then
+  if [[ "$FROM_SOURCE" -eq 1 ]]; then
+    MIN_MACOS="$HOST_MIN_MACOS"
+  else
+    MIN_MACOS="14.0"
+  fi
+fi
+[[ "$MIN_MACOS" =~ ^[0-9]+\.[0-9]+$ ]] || die "--min-macos must look like 27.0, got '$MIN_MACOS'"
+HOST_MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
+[[ "${MIN_MACOS%%.*}" -le "$HOST_MAJOR" ]] || die \
+  "cannot target macOS $MIN_MACOS on a macOS $(sw_vers -productVersion) host"
+
+if [[ "$FROM_SOURCE" -eq 1 ]]; then
+  pack_require_tools curl tar shasum git make zsh xcrun /usr/bin/python3 /usr/bin/vtool
+else
+  pack_require_tools curl tar shasum /usr/bin/python3
+fi
 pack_begin "use --force to replace"
 
 TMP_BASE="${TMPDIR:-/tmp}"
@@ -101,11 +151,60 @@ printf '    %s\n' "$("$PY" -VV)"
 elapsed "$T"
 
 # --------------------------------------------------------------- 2. dependencies
-step "Installing mtplx==$VERSION (pinned: ${PINNED_PACKAGES[*]})"
-T=$(date +%s)
-"$UV" pip install --python "$PY" --no-progress \
-  "mtplx==$VERSION" "${PINNED_PACKAGES[@]}"
-elapsed "$T"
+if [[ "$FROM_SOURCE" -eq 1 ]]; then
+  step "Resolving ${UPSTREAM_REPO} v${VERSION} to a commit"
+  T=$(date +%s)
+  SOURCE_TAG="v${VERSION}"
+  SOURCE_COMMIT="$(git ls-remote "https://github.com/${UPSTREAM_REPO}.git" \
+    "refs/tags/${SOURCE_TAG}^{}" | awk 'NR == 1 { print $1 }')"
+  if [[ -z "$SOURCE_COMMIT" ]]; then
+    SOURCE_COMMIT="$(git ls-remote "https://github.com/${UPSTREAM_REPO}.git" \
+      "refs/tags/${SOURCE_TAG}" | awk 'NR == 1 { print $1 }')"
+  fi
+  [[ -n "$SOURCE_COMMIT" ]] || die "could not resolve ${UPSTREAM_REPO} ${SOURCE_TAG}"
+  printf '    commit: %s\n' "$SOURCE_COMMIT"
+  elapsed "$T"
+
+  step "Downloading the source tarball for ${SOURCE_COMMIT:0:12}"
+  T=$(date +%s)
+  SOURCE_ARCHIVE="$WORK/mtplx-src.tar.gz"
+  curl -fL --retry 2 -o "$SOURCE_ARCHIVE" \
+    "https://codeload.github.com/${UPSTREAM_REPO}/tar.gz/${SOURCE_COMMIT}"
+  printf '    sha256: %s\n' "$(shasum -a 256 "$SOURCE_ARCHIVE" | awk '{print $1}')"
+  mkdir -p "$WORK/src"
+  tar -xzf "$SOURCE_ARCHIVE" -C "$WORK/src" --strip-components=1
+  SRC="$WORK/src"
+  [[ -f "$SRC/pyproject.toml" && -f "$SRC/setup.py" ]] || die \
+    "source tree is missing pyproject.toml/setup.py"
+  elapsed "$T"
+
+  step "Installing pinned runtime packages and native build tools"
+  T=$(date +%s)
+  "$UV" pip install --python "$PY" --no-progress "${SOURCE_BUILD_PACKAGES[@]}"
+  elapsed "$T"
+
+  step "Compiling mtplx $VERSION and its native executor for macOS $MIN_MACOS"
+  T=$(date +%s)
+  ( cd "$SRC" && \
+    MTPLX_REQUIRE_NATIVE=1 \
+    MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" \
+    "$UV" pip install --python "$PY" --no-progress --no-build-isolation "$SRC" ) \
+    || die "source build failed"
+  elapsed "$T"
+
+  # `_engine` is built against nanobind 2.15.0; the _paged_ops cache build below
+  # uses MLX's nanobind 3.1.0, exactly like the upstream wheel pipeline.
+  step "Installing $PAGED_OPS_NANOBIND for the _paged_ops build"
+  T=$(date +%s)
+  "$UV" pip install --python "$PY" --no-progress --reinstall "$PAGED_OPS_NANOBIND"
+  elapsed "$T"
+else
+  step "Installing mtplx==$VERSION from PyPI (pinned: ${RUNTIME_PACKAGES[*]})"
+  T=$(date +%s)
+  "$UV" pip install --python "$PY" --no-progress \
+    "mtplx==$VERSION" "${RUNTIME_PACKAGES[@]}" "$PAGED_OPS_NANOBIND"
+  elapsed "$T"
+fi
 
 step "Import / version self-check"
 T=$(date +%s)
@@ -121,7 +220,7 @@ BUILD_HOME="$WORK/buildhome"
 mkdir -p "$BUILD_HOME"
 # HOME is redirected so we never touch the user's real ~/.cache/vllm-metal,
 # and so the artefact we harvest is definitely produced by this build.
-SO_BUILT="$(HOME="$BUILD_HOME" "$PY" - <<'PYEOF'
+SO_BUILT="$(HOME="$BUILD_HOME" MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" "$PY" - <<'PYEOF'
 from vllm_metal.metal.build import build
 print(build())
 PYEOF
@@ -152,6 +251,62 @@ printf '    get_ops() -> %s\n' "$OPS_FILE"
 [[ "$(basename "$OPS_FILE")" == "$SO_NAME" ]] || die "get_ops() loaded an unexpected artefact: $OPS_FILE"
 elapsed "$T"
 
+# MLX has one wheel per macOS generation; the manifest must describe the
+# binaries, not the host we happened to build on.
+step "Verifying the deployment target"
+T=$(date +%s)
+"$PY" - "$MIN_MACOS" "$PACK_STAGING" <<'PYEOF'
+import glob, os, re, subprocess, sys
+
+target = tuple(int(part) for part in sys.argv[1].split("."))
+pack = sys.argv[2]
+site = subprocess.check_output(
+    [sys.executable, "-c", "import site; print(site.getsitepackages()[0])"],
+    text=True,
+).strip()
+
+def minos(path):
+    try:
+        out = subprocess.check_output(
+            ["/usr/bin/vtool", "-show-build", path],
+            text=True, stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    match = re.search(r"^\s*minos\s+(\d+\.\d+)", out, re.MULTILINE)
+    return tuple(int(part) for part in match.group(1).split(".")) if match else None
+
+for path in sorted(glob.glob(os.path.join(site, "mlx-*", "WHEEL"))):
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            if not line.startswith("Tag:"):
+                continue
+            match = re.search(r"macosx_(\d+)_(\d+)_", line)
+            if match and (int(match.group(1)), int(match.group(2))) > target:
+                raise SystemExit(
+                    f"mlx wheel needs macOS {match.group(1)}.{match.group(2)}, "
+                    f"but the pack targets {sys.argv[1]}"
+                )
+
+engine = glob.glob(os.path.join(site, "mtplx", "_engine*.so"))
+assert engine, "mtplx._engine was not installed"
+paths = engine + glob.glob(os.path.join(pack, "cache", "_paged_ops-*.so")) \
+    + glob.glob(os.path.join(site, "mlx", "lib", "*.dylib"))
+bad = []
+for path in paths:
+    found = minos(path)
+    if found is None:
+        bad.append(f"{path}: no LC_BUILD_VERSION")
+    elif found > target:
+        bad.append(f"{path}: minos {found[0]}.{found[1]} > {sys.argv[1]}")
+if bad:
+    raise SystemExit("deployment target check failed:\n  " + "\n  ".join(bad))
+for path in paths:
+    found = minos(path)
+    print(f"    {os.path.basename(path)}: macOS {found[0]}.{found[1]}")
+PYEOF
+elapsed "$T"
+
 # --------------------------------------------------------------- 4. manifest.json
 step "Writing manifest.json"
 mkdir -p "$PACK_STAGING/bin" "$PACK_STAGING/models"   # bin/ = PATH prefix dir the app may prepend
@@ -163,7 +318,7 @@ cat > "$PACK_STAGING/manifest.json" <<EOF
   "version": "$VERSION",
   "kind": "bundled",
   "arch": "arm64",
-  "minMacOS": "14.0",
+  "minMacOS": "$MIN_MACOS",
   "entrypoint": "python/bin/python3",
   "workingDirectory": ".",
   "modelsSubdirectory": "models",

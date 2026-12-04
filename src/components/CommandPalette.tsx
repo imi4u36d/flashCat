@@ -342,7 +342,7 @@ export function CommandPalette() {
     <div className="fixed inset-0 z-[70] flex items-start justify-center px-4 pt-[14vh]">
       <div
         className={cx(
-          "absolute inset-0 bg-black/26 backdrop-blur-[5px] dark:bg-black/48",
+          "glass-scrim-soft absolute inset-0",
           closing ? "animate-backdrop-out" : "animate-backdrop-in",
         )}
         onClick={closing ? undefined : () => setOpen(false)}

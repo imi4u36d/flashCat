@@ -12,7 +12,8 @@ RUST_BIN ?= $(shell ls -d $(HOME)/.rustup/toolchains/stable-* 2>/dev/null | head
 CARGO_ENV := PATH="$(RUST_BIN):$$PATH"
 
 .PHONY: all app install dev web test version-check package dmg run uninstall \
-	splash-pack pack-index clean
+	splash-pack pack-index pack-plan release-packs pack-site pack-site-local \
+	pack-site-check clean
 
 all: app
 
@@ -58,11 +59,48 @@ uninstall:
 splash-pack:
 	./scripts/engines/build-splash-pack.sh --version $(SPLASH_VERSION)
 
-## Rebuild pack-index.json from dist/packs/*.release.json.
+## Rebuild pack-index.json from vendor/packs/*.release.json.
 ## Entries are the archives' own file names; pass BASE_URL when the archives
 ## live somewhere else than beside the index (`make pack-index BASE_URL=…`).
 pack-index:
 	./scripts/engines/make-pack-index.sh $(if $(BASE_URL),--base-url $(BASE_URL),)
+
+## The online index the app reads first. Uploading one JSON file refreshes it —
+## no app build, no GitHub release. Archives default to the GitHub `packs`
+## release; `make pack-site-local` points at archives beside the index instead.
+SITE_DIR ?= vendor/site/packs
+SITE_INDEX_URL ?= https://flashxlab.com/flashcat/packs/pack-index.json
+SITE_ARCHIVE_BASE ?= https://github.com/imi4u36d/flashCat/releases/download/packs
+pack-site:
+	./scripts/engines/make-pack-index.sh --out $(SITE_DIR)/pack-index.json \
+		$(if $(SITE_ARCHIVE_BASE),--base-url $(SITE_ARCHIVE_BASE),)
+	@if [ -z "$(SKIP_CHECK)" ]; then \
+		./scripts/engines/check-pack-site.sh $(SITE_DIR)/pack-index.json; \
+	fi
+
+## Same index, but relative archive URLs and every archive staged (hardlinked)
+## into SITE_DIR — upload the whole folder to serve archives from the site too.
+pack-site-local:
+	./scripts/engines/make-pack-index.sh --out $(SITE_DIR)/pack-index.json --stage $(SITE_DIR)
+	@if [ -z "$(SKIP_CHECK)" ]; then \
+		./scripts/engines/check-pack-site.sh $(SITE_DIR)/pack-index.json; \
+	fi
+
+## Fetch the published index and check every archive URL it lists.
+pack-site-check:
+	./scripts/engines/check-pack-site.sh $(SITE_INDEX_URL)
+
+## Print the upstream versions GitHub Actions would build next (no build).
+pack-plan:
+	./scripts/engines/plan-pack-builds.py
+
+## Publish the current index and archives to the GitHub `packs` release. This is
+## the index the app reads and the automatic CI publisher maintains; it is not
+## an app release and does not bump VERSION. Archives already on the release
+## with the same size are skipped, so only new/missing runtimes upload.
+PACK_REPO ?= imi4u36d/flashCat
+release-packs:
+	PACK_REPO=$(PACK_REPO) ./scripts/engines/release-packs.sh
 
 ## Remove build output and local caches (installed app is kept).
 clean:

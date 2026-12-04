@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "generatedAt": 1796367297,
   "engines": {
     "mlx-serve": [
       {
@@ -23,6 +24,14 @@
     ],
     "omlx": [
       {
+        "version": "0.8.5",
+        "url": "omlx-0.8.5-arm64-macos27.0.tar.gz",
+        "sha256": "84e625618ec3d7dc9d9b899e7b314e3255ed3d8772b876bfdfbb1ee68580b944",
+        "bytes": 406868815,
+        "minMacOS": "27.0",
+        "notes": ""
+      },
+      {
         "version": "0.8.4",
         "url": "omlx-0.8.4-arm64-macos15.0.tar.gz",
         "sha256": "c6f2a42d9ce222125cb0fc6786720459d31d1f3bd619ae085addd83e8b02f620",
@@ -32,6 +41,14 @@
       }
     ],
     "splash": [
+      {
+        "version": "1.7.6",
+        "url": "splash-1.7.6-arm64-macos26.0.tar.gz",
+        "sha256": "6cd0511099f7a2842ecaf975e153d1b5a19e86ef33518ee6e9681b439d21ccd7",
+        "bytes": 99244618,
+        "minMacOS": "26.0",
+        "notes": ""
+      },
       {
         "version": "1.7.5",
         "url": "splash-1.7.5-arm64-macos26.0.tar.gz",

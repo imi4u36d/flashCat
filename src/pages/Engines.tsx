@@ -52,9 +52,9 @@ export function EnginesPage() {
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const menuRef = useClickOutside<HTMLDivElement>(() => setMenuFor(null));
 
-  const loadPackIndex = async () => {
+  const loadPackIndex = async (force = false) => {
     try {
-      setPackIndex(await api.packIndex());
+      setPackIndex(await api.packIndex(force));
     } catch (error) {
       toast("error", errorMessage(error));
     }
@@ -71,8 +71,21 @@ export function EnginesPage() {
     }
   };
 
+  /// 更新入口在面板里；打开时拉一次在线索引，刚发布的版本不用等 6 小时缓存。
+  const openInstall = (engine: EngineView) => {
+    setInstallTarget(engine);
+    void loadPackIndex(true);
+  };
+
+  const openExternal = (url: string | null | undefined) => {
+    if (!url) return;
+    void api.openPath(url).catch((error) => toast("error", errorMessage(error)));
+  };
+
   useEffect(() => {
-    void loadPackIndex();
+    // The index is a few KB; refresh it on entry so a just-published runtime
+    // shows its update badge instead of waiting out the six-hour cache.
+    void loadPackIndex(true);
     void loadUpstream();
     void api.packTasks().then(setPackTasks).catch(() => undefined);
   }, []);
@@ -230,7 +243,7 @@ export function EnginesPage() {
                     {packIsHeadline && packUpdate ? (
                       <button
                         type="button"
-                        onClick={() => setInstallTarget(engine)}
+                        onClick={() => openInstall(engine)}
                         title={
                           upstreamUpdate
                             ? `上游 ${upstreamUpdate.version}；pack 归档 v${packUpdate}`
@@ -243,8 +256,8 @@ export function EnginesPage() {
                     ) : upstreamUpdate ? (
                       <button
                         type="button"
-                        onClick={() => void api.openPath(upstreamUpdate.pageUrl)}
-                        title={`GitHub 上游 ${upstreamUpdate.version}；应用内安装仍使用 pack 索引归档`}
+                        onClick={() => openInstall(engine)}
+                        title={`上游 ${upstreamUpdate.version}；打开运行时面板查看安装选项`}
                         className="rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent transition-colors hover:brightness-95"
                       >
                         上游 v{upstreamUpdate.version}
@@ -311,7 +324,7 @@ export function EnginesPage() {
                           <MenuItem icon="refresh" label="重启" onClick={() => { setMenuFor(null); setConfirm({ kind: "restart", engine }); }} />
                           <MenuDivider />
                           <MenuItem icon="pin" label="设为默认" onClick={() => void setDefault(engine)} />
-                          <MenuItem icon="download" label="安装 / 更新运行时…" onClick={() => { setMenuFor(null); setInstallTarget(engine); }} />
+                          <MenuItem icon="download" label="安装 / 更新运行时…" onClick={() => { setMenuFor(null); openInstall(engine); }} />
                           {engine.installed?.removable ? (
                             <MenuItem
                               icon="trash"
@@ -324,7 +337,7 @@ export function EnginesPage() {
                             />
                           ) : null}
                           <MenuItem icon="folder" label="显示 pack" onClick={() => { setMenuFor(null); if (engine.installed) void api.revealPath(engine.installed.root); }} />
-                          <MenuItem icon="external" label="上游仓库" onClick={() => { setMenuFor(null); if (engine.upstreamRepository) void api.openPath(`https://github.com/${engine.upstreamRepository}`); }} />
+                          <MenuItem icon="external" label="上游仓库" onClick={() => { setMenuFor(null); if (engine.upstreamRepository) openExternal(`https://github.com/${engine.upstreamRepository}`); }} />
                           <MenuItem icon="logs" label="查看日志" onClick={() => { setMenuFor(null); setPage("logs"); }} />
                         </Popover>
                       </div>
@@ -358,7 +371,7 @@ export function EnginesPage() {
                       variant="primary"
                       pill
                       icon="download"
-                      onClick={() => setInstallTarget(engine)}
+                      onClick={() => openInstall(engine)}
                     >
                       下载
                     </Button>
@@ -392,7 +405,7 @@ export function EnginesPage() {
         tasks={packTasks}
         onClose={() => setInstallTarget(null)}
         onReload={() => {
-          void loadPackIndex();
+          void loadPackIndex(true);
           void loadUpstream(true);
         }}
         onInstall={async (version) => {
@@ -405,6 +418,7 @@ export function EnginesPage() {
           }
         }}
         onCancel={(id) => void api.cancelPackInstall(id)}
+        onOpenExternal={openExternal}
       />
 
       <Modal
@@ -626,6 +640,7 @@ function tuningRows(engine: string): TuningRow[] {
     rows.push(
       { key: "mtp", title: "MTP 投机解码", detail: "oMLX 默认开启", type: "bool" },
       { key: "dflash", title: "DFlash 头", detail: "与 MTP 互斥，优先 DFlash", type: "bool" },
+      { key: "trustRemoteCode", title: "允许模型自带代码", detail: "oMLX 会执行权重目录里的 tokenizer / processor 代码；带自定义代码的模型需要，默认开启", type: "bool" },
     );
   }
   if (engine === "mtplx") {
@@ -761,6 +776,7 @@ function PackSheet({
   onReload,
   onInstall,
   onCancel,
+  onOpenExternal,
 }: {
   engine: EngineView | null;
   index: PackIndexView | null;
@@ -770,10 +786,18 @@ function PackSheet({
   onReload: () => void;
   onInstall: (version: string) => Promise<void>;
   onCancel: (id: string) => void;
+  onOpenExternal: (url: string) => void;
 }) {
   const releases = engine && index ? index.engines[engine.id] ?? [] : [];
   const installed = new Set(
     engine?.installedVersions.map((pack) => pack.version) ?? [],
+  );
+  const latestIndex = releases[0]?.version ?? null;
+  const upstreamOnly = Boolean(
+    engine?.installed &&
+      upstream?.latest &&
+      compareVersion(upstream.latest.version, engine.installed.version) > 0 &&
+      (!latestIndex || compareVersion(upstream.latest.version, latestIndex) > 0),
   );
   const [selected, setSelected] = useState("");
   const [starting, setStarting] = useState(false);
@@ -785,12 +809,18 @@ function PackSheet({
   const selectedTask = tasks.find(
     (task) => task.engine === engine?.id && task.version === selected,
   );
+  const noInstallable = releases.every((row) => installed.has(row.version));
+  const upstreamPage = upstream?.latest?.pageUrl ?? null;
+  // 打开面板会强制刷新索引；只有版本集合或已安装集合变化时才重置选择，
+  // 否则一次异步刷新会把用户刚点中的版本顶回去。
+  const releaseKey = releases.map((row) => row.version).join(",");
+  const installedKey = Array.from(installed).sort().join(",");
 
   useEffect(() => {
     if (!engine) return;
     const next = releases.find((row) => !installed.has(row.version));
     setSelected(next?.version ?? releases[0]?.version ?? "");
-  }, [engine?.id, index]);
+  }, [engine?.id, releaseKey, installedKey]);
 
   if (!engine) return null;
   return (
@@ -810,6 +840,14 @@ function PackSheet({
           {active ? (
             <Button variant="danger" onClick={() => onCancel(active.id)}>
               取消安装
+            </Button>
+          ) : upstreamOnly && noInstallable && upstreamPage ? (
+            <Button
+              variant="primary"
+              icon="external"
+              onClick={() => onOpenExternal(upstreamPage)}
+            >
+              查看上游 v{upstream?.latest?.version}
             </Button>
           ) : (
             <Button
@@ -835,10 +873,26 @@ function PackSheet({
     >
       <div className="space-y-3">
         <div className="rounded-[9px] border border-line bg-well/50 px-3 py-2 text-[10px] leading-4 text-ink3">
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <Icon name="folder" size={11} />
-            索引来源：<span className="selectable font-mono">{index?.source ?? "读取中…"}</span>
+            <span>索引来源：</span>
+            <span className="min-w-0 selectable break-all font-mono">
+              {index?.source ?? "读取中…"}
+            </span>
+            {index?.updatedAt ? (
+              <span className="num ml-auto shrink-0">
+                {new Date(index.updatedAt * 1000).toLocaleString(undefined, {
+                  month: "2-digit",
+                  day: "2-digit",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            ) : null}
           </div>
+          {index?.sourceNote ? (
+            <p className="mt-1 text-warn">{index.sourceNote}</p>
+          ) : null}
           <p className="mt-1">
             归档先校验 SHA-256 再解包；安装写入支持目录的 engines/{engine.id}/&lt;version&gt;。
             pack 不随应用打包。
@@ -887,8 +941,17 @@ function PackSheet({
                   </div>
                 ) : null}
                 <div className="mt-0.5 text-[9.5px] leading-4 text-ink3">
-                  上游只做版本比对；应用内安装仍使用 pack 索引归档。
-                  {upstream.cached ? "（缓存结果）" : ""}
+                  {upstreamOnly ? (
+                    <span className="text-warn">
+                      上游 v{upstream.latest?.version} 还没有配套 pack 归档，应用内暂不能安装；
+                      可先查看 Release，等 flashCat 更新 pack 索引后再安装。
+                    </span>
+                  ) : (
+                    <>
+                      上游只做版本比对；应用内安装仍使用 pack 索引归档。
+                      {upstream.cached ? "（缓存结果）" : ""}
+                    </>
+                  )}
                 </div>
                 {upstream.error ? (
                   <div className="mt-1 text-[9.5px] leading-4 text-warn">
@@ -901,7 +964,7 @@ function PackSheet({
                   size="sm"
                   variant="secondary"
                   icon="external"
-                  onClick={() => void api.openPath(upstream.latest!.pageUrl)}
+                  onClick={() => onOpenExternal(upstream.latest!.pageUrl)}
                 >
                   Release
                 </Button>
@@ -971,7 +1034,9 @@ function PackSheet({
                         </span>
                         {isInstalled ? <Pill tone="neutral" className="h-[17px] px-1.5 text-[8.5px]">已安装</Pill> : null}
                         {release.version === releases[0]?.version ? (
-                          <Pill tone="accent" className="h-[17px] px-1.5 text-[8.5px]">最新</Pill>
+                          <Pill tone="accent" className="h-[17px] px-1.5 text-[8.5px]">
+                            {upstreamOnly ? "索引最新" : "最新"}
+                          </Pill>
                         ) : null}
                         {release.minMacos ? (
                           <span className="text-[9px] text-ink3">macOS {release.minMacos}+</span>

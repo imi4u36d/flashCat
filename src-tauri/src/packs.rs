@@ -128,17 +128,30 @@ impl PackInstaller {
                 .collect()
         };
         match load_index().await {
-            Ok(loaded) => PackIndexView {
-                engines: loaded.engines,
-                installed,
-                source: loaded.source,
-                available: loaded.base.is_some(),
-                error: if loaded.base.is_none() {
-                    Some("没有可用的 pack 归档目录；设置 FLASHCAT_PACK_INDEX_URL 或在支持目录放 packs".into())
-                } else {
+            Ok(loaded) => {
+                let available = loaded
+                    .engines
+                    .values()
+                    .flatten()
+                    .any(|release| release_source_available(loaded.base.as_deref(), release));
+                let error = if available {
                     None
-                },
-            },
+                } else {
+                    Some(match loaded.base.as_deref() {
+                        Some(base) => format!(
+                            "pack 归档目录里没有可用归档；把索引列出的 tar.gz 放进 {base}，或设置 FLASHCAT_PACK_INDEX_URL"
+                        ),
+                        None => "没有可用的 pack 归档目录；设置 FLASHCAT_PACK_INDEX_URL 或把归档放进支持目录的 packs".into(),
+                    })
+                };
+                PackIndexView {
+                    engines: loaded.engines,
+                    installed,
+                    source: loaded.source,
+                    available,
+                    error,
+                }
+            }
             Err(error) => PackIndexView {
                 engines: BTreeMap::new(),
                 installed,
@@ -163,10 +176,7 @@ impl PackInstaller {
             return Err(format!("{engine} {version} 已经安装"));
         }
         let loaded = load_index().await?;
-        let base = loaded
-            .base
-            .clone()
-            .ok_or_else(|| "没有配置 pack 归档目录".to_string())?;
+        let base = loaded.base.clone();
         let release = loaded
             .engines
             .get(engine)
@@ -209,7 +219,15 @@ impl PackInstaller {
         let version = version.to_string();
         tauri::async_runtime::spawn(async move {
             let result = manager
-                .run(&state, &id, &engine, &version, &release, &base, cancel)
+                .run(
+                    &state,
+                    &id,
+                    &engine,
+                    &version,
+                    &release,
+                    base.as_deref(),
+                    cancel,
+                )
                 .await;
             match result {
                 Ok(()) => manager.update(&state, &id, |view| {
@@ -244,7 +262,7 @@ impl PackInstaller {
         engine: &str,
         version: &str,
         release: &PackRelease,
-        base: &str,
+        base: Option<&str>,
         cancel: CancellationToken,
     ) -> Result<(), String> {
         let _guard = self.prepare.lock().await;
@@ -427,7 +445,15 @@ fn pack_archive_base() -> Option<PathBuf> {
     let support = std::env::var_os("HOME")
         .map(PathBuf::from)
         .map(|home| home.join("Library/Application Support/flashCat/packs"));
-    support.filter(|path| path.exists())
+    if let Some(path) = support {
+        // 自动建目录：新安装没有这个目录时，用户至少可以把归档放进去；
+        // 是否「可用」由 index() 按实际归档判断，空目录不会被误报成可安装。
+        if !path.exists() {
+            let _ = std::fs::create_dir_all(&path);
+        }
+        return path.is_dir().then_some(path);
+    }
+    None
 }
 
 fn validate_release(release: &PackRelease) -> Result<(), String> {
@@ -454,11 +480,14 @@ fn is_loopback(value: &str) -> bool {
         || value.starts_with("http://[::1]")
 }
 
-fn resolve_release_source(base: &str, release: &PackRelease) -> Result<Source, String> {
+fn resolve_release_source(base: Option<&str>, release: &PackRelease) -> Result<Source, String> {
     let url = release.url.trim();
     if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("file:") {
         return Ok(Source::Url(url.to_string()));
     }
+    let Some(base) = base else {
+        return Err("pack 索引使用相对地址，但本机没有 pack 归档目录".into());
+    };
     if base.starts_with("https://") || base.starts_with("http://") {
         return Ok(Source::Url(format!(
             "{}/{}",
@@ -468,6 +497,23 @@ fn resolve_release_source(base: &str, release: &PackRelease) -> Result<Source, S
     }
     let path = Path::new(base).join(url);
     Ok(Source::Path(path))
+}
+
+fn release_source_available(base: Option<&str>, release: &PackRelease) -> bool {
+    let url = release.url.trim();
+    if url.starts_with("https://") || url.starts_with("http://") {
+        return true;
+    }
+    if let Some(path) = url.strip_prefix("file://") {
+        return Path::new(path).is_file();
+    }
+    let Some(base) = base else {
+        return false;
+    };
+    if base.starts_with("https://") || base.starts_with("http://") {
+        return true;
+    }
+    Path::new(base).join(url).is_file()
 }
 
 enum Source {
@@ -480,7 +526,7 @@ async fn download_archive(
     id: &str,
     manager: &Arc<PackInstaller>,
     release: &PackRelease,
-    base: &str,
+    base: Option<&str>,
     destination: &Path,
     cancel: &CancellationToken,
 ) -> Result<(), String> {
@@ -788,6 +834,44 @@ mod tests {
         assert!(safe_relative(Path::new("pack/manifest.json")));
         assert!(!safe_relative(Path::new("../evil")));
         assert!(!safe_relative(Path::new("/tmp/evil")));
+    }
+
+    #[test]
+    fn absolute_release_urls_need_no_local_base() {
+        let release = PackRelease {
+            url: "https://example.com/pack.tar.gz".into(),
+            ..Default::default()
+        };
+        assert!(release_source_available(None, &release));
+        assert!(matches!(
+            resolve_release_source(None, &release),
+            Ok(Source::Url(_))
+        ));
+    }
+
+    #[test]
+    fn relative_release_urls_require_a_base() {
+        let release = PackRelease {
+            url: "pack.tar.gz".into(),
+            ..Default::default()
+        };
+        assert!(!release_source_available(None, &release));
+        assert!(resolve_release_source(None, &release).is_err());
+    }
+
+    #[test]
+    fn local_availability_checks_the_archive_file() {
+        let dir = std::env::temp_dir().join(format!("flashcat-index-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let release = PackRelease {
+            url: "pack.tar.gz".into(),
+            ..Default::default()
+        };
+        let base = dir.to_string_lossy().to_string();
+        assert!(!release_source_available(Some(&base), &release));
+        std::fs::write(dir.join("pack.tar.gz"), b"x").unwrap();
+        assert!(release_source_available(Some(&base), &release));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

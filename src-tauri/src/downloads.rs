@@ -17,6 +17,11 @@ use tokio_util::sync::CancellationToken;
 use crate::logs::now_seconds;
 use crate::paths::{self, Paths};
 
+/// Presence of this file marks a model directory as a still-running or
+/// interrupted download. The model scanner skips these directories, so a
+/// half-downloaded 36 GB folder never appears as an installed model.
+pub(crate) const INCOMPLETE_MARKER: &str = ".flashcat-incomplete";
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DownloadTask {
@@ -67,6 +72,16 @@ impl DownloadManager {
                     // paused tasks keep their partial files and resume later.
                     if task.state == "downloading" || task.state == "pending" {
                         task.state = "paused".into();
+                    }
+                    // Older versions wrote straight into the model directory and
+                    // left no marker; mark interrupted tasks on load so their
+                    // partial folders stay out of the installed-model list.
+                    if matches!(task.state.as_str(), "paused" | "failed" | "cancelled") {
+                        let destination = PathBuf::from(&task.destination);
+                        if destination.is_dir() {
+                            let _ =
+                                std::fs::write(destination.join(INCOMPLETE_MARKER), b"incomplete");
+                        }
                     }
                     tasks.insert(
                         task.id.clone(),
@@ -421,6 +436,7 @@ impl DownloadManager {
                 &format!("共享模型就绪：{repo} → {}", engines.join(", ")),
             );
         }
+        let _ = std::fs::remove_file(destination.join(INCOMPLETE_MARKER));
         self.set_state(&id, epoch, "done", None);
         state.log_line(
             "app",
@@ -668,6 +684,8 @@ impl DownloadManager {
         }
         self.emit(state, id);
         std::fs::create_dir_all(destination).map_err(|error| error.to_string())?;
+        std::fs::write(destination.join(INCOMPLETE_MARKER), b"downloading")
+            .map_err(|error| format!("写入下载标记失败：{error}"))?;
 
         let mut received_total = 0u64;
         for (index, (name, size)) in files.iter().enumerate() {

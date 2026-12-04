@@ -96,6 +96,12 @@ pub fn installed_models_with_drafts(
                         if !repo_path.is_dir() {
                             continue;
                         }
+                        if repo_path
+                            .join(crate::downloads::INCOMPLETE_MARKER)
+                            .is_file()
+                        {
+                            continue;
+                        }
                         let Some(repo_name) = clean_name(&repo_path) else {
                             continue;
                         };
@@ -109,6 +115,9 @@ pub fn installed_models_with_drafts(
                 for entry in entries.flatten() {
                     let path = entry.path();
                     if !path.is_dir() {
+                        continue;
+                    }
+                    if path.join(crate::downloads::INCOMPLETE_MARKER).is_file() {
                         continue;
                     }
                     let Some(name) = clean_name(&path) else {
@@ -1193,6 +1202,28 @@ pub fn resolve_engine(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_downloads_are_not_listed_as_installed() {
+        let (root, paths) = temp_paths();
+        let model = paths.engine_models_dir("omlx").join("acme--partial");
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::write(model.join("model.safetensors"), b"partial").unwrap();
+        std::fs::write(
+            model.join(crate::downloads::INCOMPLETE_MARKER),
+            b"downloading",
+        )
+        .unwrap();
+        assert!(installed_models(&paths, "omlx", ModelLayout::Flat).is_empty());
+        std::fs::remove_file(model.join(crate::downloads::INCOMPLETE_MARKER)).unwrap();
+        assert_eq!(
+            installed_models(&paths, "omlx", ModelLayout::Flat)
+                .first()
+                .map(|row| row.id.as_str()),
+            Some("acme--partial")
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     #[test]
     fn quant_tokens_are_recognized() {

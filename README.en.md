@@ -119,6 +119,7 @@ For the Claude SDK, use `http://127.0.0.1:9000` as the Base URL. Model names com
 | Engine runtimes | `.../flashCat/engines/<engine>/<version>` |
 | Model weights | `.../flashCat/models/<engine>` |
 | Shared model folder | `.../flashCat/shared-models` |
+| Engine pack archives | `.../flashCat/packs` |
 | Plugins and skills | `.../flashCat/plugins`, `.../flashCat/skills` |
 | Control API credentials | `.../flashCat/control.json` (mode 0600) |
 | Logs | `~/Library/Logs/flashCat` |

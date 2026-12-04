@@ -5,32 +5,8 @@
       {
         "version": "26.11.4",
         "url": "mlx-serve-26.11.4-arm64-macos26.4.tar.gz",
-        "sha256": "3c92263710ae15f58226d03fe7320142d52814a6f1fbe5ad4e0e7744d6ba0612",
-        "bytes": 98363546,
-        "minMacOS": "26.4",
-        "notes": ""
-      },
-      {
-        "version": "26.11.3",
-        "url": "mlx-serve-26.11.3-arm64-macos26.4.tar.gz",
-        "sha256": "4473936c1aad734ac67228b96090d64a2b38cfa73b4f3a3779bc034a761261fa",
-        "bytes": 103344646,
-        "minMacOS": "26.4",
-        "notes": ""
-      },
-      {
-        "version": "26.11.2",
-        "url": "mlx-serve-26.11.2-arm64-macos26.4.tar.gz",
-        "sha256": "59664345789d95548876efef5f85dc8984d271f3fad744840ad43530a0ee82fb",
-        "bytes": 102997754,
-        "minMacOS": "26.4",
-        "notes": ""
-      },
-      {
-        "version": "26.11.1",
-        "url": "mlx-serve-26.11.1-arm64-macos26.4.tar.gz",
-        "sha256": "845261dcf046c8d895acba3e50fbec71bdaee9252246d73cf05505f3a6a19826",
-        "bytes": 89649259,
+        "sha256": "d790026c66422e8b29086f2561a8fba2cd98f6a870af509a18e289acb91a95a8",
+        "bytes": 98363543,
         "minMacOS": "26.4",
         "notes": ""
       }
@@ -39,91 +15,19 @@
       {
         "version": "2.13.3",
         "url": "mtplx-2.13.3-arm64-macos26.0.tar.gz",
-        "sha256": "4bf66a5b39aaacd0ddee30507b6a80961a127ed470d6eb19596351105ce444f8",
-        "bytes": 132576573,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "2.13.2",
-        "url": "mtplx-2.13.2-arm64-macos26.0.tar.gz",
-        "sha256": "e19ed259d8ddd5f7cb603b67bbf555e1145efe1acc4e36e3bf9c33ad9b67a565",
-        "bytes": 132551303,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "2.13.1",
-        "url": "mtplx-2.13.1-arm64-macos26.0.tar.gz",
-        "sha256": "900072c0a5316f428c9f0cbd9c8599ca768115d91cdbb7789eddc32bda5425d9",
-        "bytes": 133937462,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "2.12.3",
-        "url": "mtplx-2.12.3-arm64-macos26.0.tar.gz",
-        "sha256": "29d3f7c3242f7fb89bdfe414c22ee8a2640cce40dd7d90efd9d98595b6c7bd9c",
-        "bytes": 132039512,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "2.12.2",
-        "url": "mtplx-2.12.2-arm64-macos26.0.tar.gz",
-        "sha256": "359aa5ade5220250577ed55adf773aeccce480804841e691dede8cc393ebddec",
-        "bytes": 131783632,
+        "sha256": "1f71ee42e328bb3c45893d82d2393d5dbea6230e55968137eb9d35ca3af4bbf2",
+        "bytes": 132591716,
         "minMacOS": "26.0",
         "notes": ""
       }
     ],
     "omlx": [
       {
-        "version": "0.8.0rc1",
-        "url": "omlx-0.8.0rc1-arm64-macos15.0.tar.gz",
-        "sha256": "e713603612af35dadb5a0399a0fb488c1e040ff75ebeedfded6c06a767876b5a",
-        "bytes": 401205722,
-        "minMacOS": "15.0",
-        "notes": ""
-      },
-      {
         "version": "0.8.4",
         "url": "omlx-0.8.4-arm64-macos15.0.tar.gz",
-        "sha256": "7f8cfcadc93d26204ff303fedee19dfe2d9cbcd079cc76f9b8698e970da687f0",
-        "bytes": 380160851,
+        "sha256": "c6f2a42d9ce222125cb0fc6786720459d31d1f3bd619ae085addd83e8b02f620",
+        "bytes": 380173975,
         "minMacOS": "15.0",
-        "notes": ""
-      },
-      {
-        "version": "0.8.3",
-        "url": "omlx-0.8.3-arm64-macos15.0.tar.gz",
-        "sha256": "25308c0d563c07a20990275d8fdc891ef2e064fc34b1ccb977fca51984a5db20",
-        "bytes": 377519860,
-        "minMacOS": "15.0",
-        "notes": ""
-      },
-      {
-        "version": "0.8.1",
-        "url": "omlx-0.8.1-arm64-macos15.0.tar.gz",
-        "sha256": "8b158af1447c4fb9877abacffa9a05a892037bdf81ad4736fa55dc3c0d3393ad",
-        "bytes": 380967306,
-        "minMacOS": "15.0",
-        "notes": ""
-      },
-      {
-        "version": "0.7.3rc1",
-        "url": "omlx-0.7.3rc1-arm64-macos26.0.tar.gz",
-        "sha256": "7d4cf70440b91a31a21337f0d8247380fac0c400305e8256d540f0cb93e4930e",
-        "bytes": 399910427,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "0.7.2",
-        "url": "omlx-0.7.2-arm64-macos26.0.tar.gz",
-        "sha256": "3d237b1b8d71ddbcc029b0ba33d97ecb03ce1536a8c3f08e4c0ab8fb4e16d070",
-        "bytes": 589640795,
-        "minMacOS": "26.0",
         "notes": ""
       }
     ],
@@ -131,88 +35,16 @@
       {
         "version": "1.7.5",
         "url": "splash-1.7.5-arm64-macos26.0.tar.gz",
-        "sha256": "048a26dc2f7c08d0a29e6d1d04916a67a296026ca01c84dcbb8af5ef87e1296f",
-        "bytes": 99148984,
+        "sha256": "081515e0ac0a61e9fd44c76471c388f99fade499e04b676a521cf1c3b58046dd",
+        "bytes": 99104350,
         "minMacOS": "26.0",
         "notes": ""
       },
       {
         "version": "1.7.4",
         "url": "splash-1.7.4-arm64-macos26.0.tar.gz",
-        "sha256": "0f39b2ef852e1cb2147c46553ae3f9c9f7c3ade89944ae4e2faa9d7e570c2a25",
-        "bytes": 99147987,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "1.7.3",
-        "url": "splash-1.7.3-arm64-macos26.0.tar.gz",
-        "sha256": "e22473a720688e8961c186f5667515dc4204a63fc5aaf5a74d3880208273b173",
-        "bytes": 88148162,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "1.7.2",
-        "url": "splash-1.7.2-arm64-macos26.0.tar.gz",
-        "sha256": "819843ea51dace317ec0eee635b5cc80f803f76b0bf91c65e4da762d127dc0d7",
-        "bytes": 88080584,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "1.7.1",
-        "url": "splash-1.7.1-arm64-macos26.0.tar.gz",
-        "sha256": "2671df0ffa0e58a427aa6cbd9aa6892e457f5f91dae48a27f0f8bff27e25fafa",
-        "bytes": 81653117,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "1.7.0",
-        "url": "splash-1.7.0-arm64-macos26.0.tar.gz",
-        "sha256": "84b01d8ad48454e11ea75d5624a8a8beb24f7015352c5429acf57796f922e57c",
-        "bytes": 81058450,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "1.6.1",
-        "url": "splash-1.6.1-arm64-macos26.0.tar.gz",
-        "sha256": "7d8dbc208cf3480488bc2f7e3a23a263d4f347963f8874755f0428f24b8e8587",
-        "bytes": 79843745,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "1.6.0",
-        "url": "splash-1.6.0-arm64-macos26.0.tar.gz",
-        "sha256": "756926681beb5a776eab7c45eb90cbc196c7d2a532dd590bdf2127589d63419b",
-        "bytes": 81020855,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "1.5.0",
-        "url": "splash-1.5.0-arm64-macos26.0.tar.gz",
-        "sha256": "7fe9731ba927b497fdb38f3a49f72255f36d3effce351ae255d0165052d74896",
-        "bytes": 80265710,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "1.4.1",
-        "url": "splash-1.4.1-arm64-macos26.0.tar.gz",
-        "sha256": "213135966fa0c2944293f84405916d82fa8e7a3c88e419224f110ab3e349e1d9",
-        "bytes": 79818548,
-        "minMacOS": "26.0",
-        "notes": ""
-      },
-      {
-        "version": "1.4.0",
-        "url": "splash-1.4.0-arm64-macos26.0.tar.gz",
-        "sha256": "afbbda45a4491e1d26220c12b2672901278536a5b65607b3ef51f9288a1e1e82",
-        "bytes": 77257310,
+        "sha256": "ab3e649e587b0a47bf595a5116a1e0b303eb13ee72e26a29b900353a315b48a9",
+        "bytes": 99469550,
         "minMacOS": "26.0",
         "notes": ""
       }

@@ -119,6 +119,7 @@ Claude SDK 把 Base URL 填 `http://127.0.0.1:9000` 即可。模型名取自 `/v
 | 引擎运行时 | `.../flashCat/engines/<引擎>/<版本>` |
 | 模型权重 | `.../flashCat/models/<引擎>` |
 | 公共模型目录 | `.../flashCat/shared-models` |
+| 引擎 pack 归档 | `.../flashCat/packs` |
 | 插件与技能 | `.../flashCat/plugins`、`.../flashCat/skills` |
 | 控制接口凭据 | `.../flashCat/control.json`（权限 0600） |
 | 日志 | `~/Library/Logs/flashCat` |

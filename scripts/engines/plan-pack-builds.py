@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 ENGINES = [
     {"id": "splash", "repo": "incoai/splash"},
@@ -65,18 +66,48 @@ def gh(*args, check=True):
     )
 
 
+def gh_retry(*args, attempts=3):
+    """Retry transient GitHub/network failures instead of rebuilding everything."""
+    result = gh(*args, check=False)
+    for attempt in range(1, attempts):
+        if result.returncode == 0:
+            return result
+        time.sleep(2 * attempt)
+        result = gh(*args, check=False)
+    return result
+
+
 def current_index(repo, release):
-    """Download the published index; a missing release/index means empty."""
+    """Download the published index; a missing release/index means empty.
+
+    A download failure when the asset exists is fatal: treating it as an empty
+    index would make every engine look missing and rebuild all four.
+    """
     with tempfile.TemporaryDirectory(prefix="flashcat-plan.") as work:
-        result = gh(
+        view = gh_retry(
+            "release", "view", release, "--repo", repo, "--json", "assets"
+        )
+        if view.returncode != 0:
+            log(f"index: no published {release} release yet")
+            return {}
+        try:
+            assets = json.loads(view.stdout).get("assets", [])
+        except json.JSONDecodeError as error:
+            raise SystemExit(f"error: unreadable release metadata: {error}")
+        if not any(asset.get("name") == "pack-index.json" for asset in assets):
+            log(f"index: release {release} has no pack-index.json yet")
+            return {}
+
+        result = gh_retry(
             "release", "download", release,
             "--repo", repo, "--pattern", "pack-index.json",
             "--dir", work, "--clobber",
-            check=False,
         )
         if result.returncode != 0:
-            log(f"index: no published {release} index yet")
-            return {}
+            raise SystemExit(
+                "error: the release has pack-index.json but it could not be "
+                f"downloaded: {result.stderr.strip()}"
+            )
         path = os.path.join(work, "pack-index.json")
         try:
             with open(path, encoding="utf-8") as handle:
@@ -87,10 +118,9 @@ def current_index(repo, release):
 
 
 def latest_release(repo):
-    result = gh(
+    result = gh_retry(
         "api", f"repos/{repo}/releases/latest",
         "--jq", ".tag_name",
-        check=False,
     )
     if result.returncode != 0:
         log(f"upstream: {repo} has no latest release ({result.stderr.strip()})")
@@ -127,7 +157,7 @@ def main():
         log(f"{engine_id}: {latest} is missing")
         builds.append(entry)
 
-    print(json.dumps({"include": builds}, separators=(",", ":")))
+    print(f"matrix={json.dumps({'include': builds}, separators=(',', ':'))}")
     print(f"any={'true' if builds else 'false'}")
 
 

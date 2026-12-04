@@ -23,9 +23,32 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/flashcat-index.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/releases"
 
+gh_retry() {
+  local attempt
+  for attempt in 1 2 3; do
+    if gh "$@"; then
+      return 0
+    fi
+    sleep $((attempt * 2))
+  done
+  return 1
+}
+
 echo "==> fetching the current index"
-gh release download "$RELEASE" --repo "$REPO" \
-  --pattern "pack-index.json" --dir "$WORK" --clobber 2>/dev/null || true
+if ! gh_retry release view "$RELEASE" --repo "$REPO" \
+    --json assets --jq '.assets[].name' >"$WORK/assets.txt"; then
+  echo "error: release $RELEASE is missing; cannot publish an index" >&2
+  exit 1
+fi
+if grep -qx "pack-index.json" "$WORK/assets.txt"; then
+  # The asset exists, so a failed download must abort: reconstructing from an
+  # empty directory would drop every version that has no .release.json asset.
+  if ! gh_retry release download "$RELEASE" --repo "$REPO" \
+      --pattern "pack-index.json" --dir "$WORK" --clobber; then
+    echo "error: could not download the existing pack-index.json" >&2
+    exit 1
+  fi
+fi
 
 echo "==> fetching per-version release entries"
 gh release download "$RELEASE" --repo "$REPO" \

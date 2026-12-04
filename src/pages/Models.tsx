@@ -229,7 +229,7 @@ export function ModelsPage() {
             })}
           </div>
           <div className="ml-auto flex items-center gap-1.5">
-            {activeTasks.length ? (
+            {downloads.length ? (
               <Button
                 size="xs"
                 variant="secondary"
@@ -238,7 +238,7 @@ export function ModelsPage() {
                 onClick={() => setDownloadsOpen(true)}
               >
                 {wholeDownloading ? <Spinner size={11} /> : null}
-                下载中心 {activeTasks.length}
+                下载中心{activeTasks.length ? ` ${activeTasks.length}` : ""}
               </Button>
             ) : null}
           </div>
@@ -694,6 +694,8 @@ function DownloadTaskCard({
 }) {
   const fraction = task.total > 0 ? task.received / task.total : 0;
   const active = task.state === "downloading" || task.state === "pending";
+  const resumable =
+    task.state === "paused" || task.state === "failed" || task.state === "cancelled";
   return (
     <div className="rounded-[10px] border border-line px-3 py-2.5">
       <div className="flex items-center gap-2">
@@ -744,7 +746,7 @@ function DownloadTaskCard({
         <span className="font-mono">{Math.round(fraction * 100)}%</span>
         <div className="ml-auto flex items-center gap-1">
           {active ? <IconButton icon="pause" label="暂停" onClick={onPause} /> : null}
-          {task.state === "paused" ? <IconButton icon="play" label="继续" onClick={onResume} /> : null}
+          {resumable ? <IconButton icon="play" label="继续" onClick={onResume} /> : null}
           {active || task.state === "paused" ? (
             <IconButton icon="close" label="取消" onClick={onCancel} />
           ) : (

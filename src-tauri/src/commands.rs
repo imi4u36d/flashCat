@@ -431,13 +431,15 @@ pub fn download_tasks(state: Shared<'_>) -> Vec<DownloadTask> {
 }
 
 #[tauri::command]
-pub fn pause_download(state: Shared<'_>, id: String) {
+pub async fn pause_download(state: Shared<'_>, id: String) -> Result<(), String> {
     state.downloads.pause(&id);
-    state.downloads.emit_all(&state);
+    state.log_line("app", "info", &format!("暂停下载 {id}"));
+    state.downloads.emit_task(&state, &id);
+    Ok(())
 }
 
 #[tauri::command]
-pub fn resume_download(state: Shared<'_>, id: String) -> Result<DownloadTask, String> {
+pub async fn resume_download(state: Shared<'_>, id: String) -> Result<DownloadTask, String> {
     let task = state
         .downloads
         .list()
@@ -460,14 +462,17 @@ pub fn resume_download(state: Shared<'_>, id: String) -> Result<DownloadTask, St
             task.source.as_deref().unwrap_or("huggingFace"),
         )?,
     };
+    state.log_line("app", "info", &format!("继续下载 {id}"));
     state.emit("download://progress", started.clone());
     Ok(started)
 }
 
 #[tauri::command]
-pub fn cancel_download(state: Shared<'_>, id: String) {
+pub async fn cancel_download(state: Shared<'_>, id: String) -> Result<(), String> {
     state.downloads.cancel(&id);
-    state.downloads.emit_all(&state);
+    state.log_line("app", "info", &format!("取消下载 {id}"));
+    state.downloads.emit_task(&state, &id);
+    Ok(())
 }
 
 #[tauri::command]

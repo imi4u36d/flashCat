@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,11 +45,15 @@ pub struct DownloadTask {
 struct TaskRuntime {
     task: DownloadTask,
     cancel: CancellationToken,
+    /// Bumped every time a task is (re)started. A cancelled run that is still
+    /// unwinding must not overwrite the state of the run that replaced it.
+    epoch: u64,
 }
 
 pub struct DownloadManager {
     tasks: Mutex<HashMap<String, TaskRuntime>>,
     path: PathBuf,
+    next_epoch: AtomicU64,
 }
 
 impl DownloadManager {
@@ -68,6 +73,7 @@ impl DownloadManager {
                         TaskRuntime {
                             task,
                             cancel: CancellationToken::new(),
+                            epoch: 0,
                         },
                     );
                 }
@@ -76,6 +82,7 @@ impl DownloadManager {
         Self {
             tasks: Mutex::new(tasks),
             path,
+            next_epoch: AtomicU64::new(1),
         }
     }
 
@@ -221,18 +228,20 @@ impl DownloadManager {
             ..DownloadTask::default()
         };
         let cancel = CancellationToken::new();
+        let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
         self.tasks.lock().insert(
             id.clone(),
             TaskRuntime {
                 task: task.clone(),
                 cancel: cancel.clone(),
+                epoch,
             },
         );
         self.persist();
         let manager = Arc::clone(self);
         let state = state.clone();
         tauri::async_runtime::spawn(async move {
-            manager.run(state, id, cancel).await;
+            manager.run(state, id, cancel, epoch).await;
         });
         Ok(task)
     }
@@ -301,18 +310,20 @@ impl DownloadManager {
             ..DownloadTask::default()
         };
         let cancel = CancellationToken::new();
+        let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
         self.tasks.lock().insert(
             id.clone(),
             TaskRuntime {
                 task: task.clone(),
                 cancel: cancel.clone(),
+                epoch,
             },
         );
         self.persist();
         let manager = Arc::clone(self);
         let state = state.clone();
         tauri::async_runtime::spawn(async move {
-            manager.run(state, id, cancel).await;
+            manager.run(state, id, cancel, epoch).await;
         });
         Ok(task)
     }
@@ -322,12 +333,16 @@ impl DownloadManager {
         state: Arc<crate::state::AppState>,
         id: String,
         cancel: CancellationToken,
+        epoch: u64,
     ) {
         let (engine, repo, variant, destination, shared, source) = {
             let tasks = self.tasks.lock();
             let Some(runtime) = tasks.get(&id) else {
                 return;
             };
+            if runtime.epoch != epoch {
+                return;
+            }
             (
                 runtime.task.engine.clone(),
                 runtime.task.repo.clone(),
@@ -341,11 +356,12 @@ impl DownloadManager {
                     .unwrap_or_else(|| "huggingFace".into()),
             )
         };
-        self.set_state(&id, "downloading", None);
+        self.set_state(&id, epoch, "downloading", None);
         let result = if shared.is_some() {
             self.download_all(
                 &state,
                 &id,
+                epoch,
                 &engine,
                 &repo,
                 variant.as_deref(),
@@ -355,12 +371,21 @@ impl DownloadManager {
             )
             .await
         } else if engine == "splash" {
-            self.prepare_splash(&state, &id, &repo, variant.as_deref(), &cancel, &source)
-                .await
+            self.prepare_splash(
+                &state,
+                &id,
+                epoch,
+                &repo,
+                variant.as_deref(),
+                &cancel,
+                &source,
+            )
+            .await
         } else {
             self.download_all(
                 &state,
                 &id,
+                epoch,
                 &engine,
                 &repo,
                 variant.as_deref(),
@@ -372,12 +397,22 @@ impl DownloadManager {
         };
         if let Err(error) = result {
             let paused = cancel.is_cancelled();
-            self.set_state(&id, if paused { "paused" } else { "failed" }, Some(error));
+            self.set_state(
+                &id,
+                epoch,
+                if paused { "paused" } else { "failed" },
+                Some(error),
+            );
             return;
         }
         if let Some(engines) = shared {
             if let Err(error) = crate::sharing::grant(&state.paths, &repo, &engines) {
-                self.set_state(&id, "failed", Some(format!("共享授权写入失败：{error}")));
+                self.set_state(
+                    &id,
+                    epoch,
+                    "failed",
+                    Some(format!("共享授权写入失败：{error}")),
+                );
                 return;
             }
             state.log_line(
@@ -386,7 +421,7 @@ impl DownloadManager {
                 &format!("共享模型就绪：{repo} → {}", engines.join(", ")),
             );
         }
-        self.set_state(&id, "done", None);
+        self.set_state(&id, epoch, "done", None);
         state.log_line(
             "app",
             "info",
@@ -398,10 +433,12 @@ impl DownloadManager {
     /// assembly, with the DFlash2 draft attached. The pack's own installer is
     /// the only thing that knows how, so run it and translate its JSON progress
     /// lines rather than writing raw HF files into a folder Splash never reads.
+    #[allow(clippy::too_many_arguments)]
     async fn prepare_splash(
         self: &Arc<Self>,
         state: &Arc<crate::state::AppState>,
         id: &str,
+        epoch: u64,
         repo: &str,
         variant: Option<&str>,
         cancel: &CancellationToken,
@@ -490,7 +527,7 @@ impl DownloadManager {
                                 .get("done")
                                 .and_then(Value::as_u64)
                                 .unwrap_or(received);
-                            self.progress(state, id, received, total, 0, 0);
+                            self.progress(state, id, epoch, received, total, 0, 0);
                         }
                         Some("prepared") => {
                             if let Some(outcome) = value.get("outcome") {
@@ -523,7 +560,15 @@ impl DownloadManager {
             let detail = tail.last().cloned().unwrap_or_else(|| "查看日志".into());
             return Err(format!("Splash 安装失败：{detail}"));
         }
-        self.progress(state, id, received.max(total), total.max(received), 1, 1);
+        self.progress(
+            state,
+            id,
+            epoch,
+            received.max(total),
+            total.max(received),
+            1,
+            1,
+        );
         Ok(())
     }
 
@@ -532,6 +577,7 @@ impl DownloadManager {
         self: &Arc<Self>,
         state: &Arc<crate::state::AppState>,
         id: &str,
+        epoch: u64,
         engine: &str,
         repo: &str,
         variant: Option<&str>,
@@ -641,6 +687,7 @@ impl DownloadManager {
                 self.progress(
                     state,
                     id,
+                    epoch,
                     received_total,
                     total,
                     index as u64 + 1,
@@ -715,7 +762,15 @@ impl DownloadManager {
                 let done = received_total.saturating_add(file_received);
                 if last_emit.elapsed() >= Duration::from_millis(200) {
                     last_emit = std::time::Instant::now();
-                    self.progress(state, id, done, total, index as u64, files.len() as u64);
+                    self.progress(
+                        state,
+                        id,
+                        epoch,
+                        done,
+                        total,
+                        index as u64,
+                        files.len() as u64,
+                    );
                 }
             }
             file.flush().await.map_err(|error| error.to_string())?;
@@ -730,6 +785,7 @@ impl DownloadManager {
             self.progress(
                 state,
                 id,
+                epoch,
                 received_total,
                 total,
                 index as u64 + 1,
@@ -740,10 +796,12 @@ impl DownloadManager {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn progress(
         &self,
         state: &Arc<crate::state::AppState>,
         id: &str,
+        epoch: u64,
         received: u64,
         total: u64,
         files_done: u64,
@@ -752,6 +810,9 @@ impl DownloadManager {
         {
             let mut tasks = self.tasks.lock();
             if let Some(runtime) = tasks.get_mut(id) {
+                if runtime.epoch != epoch {
+                    return;
+                }
                 runtime.task.received = received;
                 runtime.task.total = total;
                 runtime.task.files_done = files_done;
@@ -762,10 +823,13 @@ impl DownloadManager {
         self.emit(state, id);
     }
 
-    fn set_state(&self, id: &str, state: &str, error: Option<String>) {
+    fn set_state(&self, id: &str, epoch: u64, state: &str, error: Option<String>) {
         {
             let mut tasks = self.tasks.lock();
             if let Some(runtime) = tasks.get_mut(id) {
+                if runtime.epoch != epoch {
+                    return;
+                }
                 runtime.task.state = state.into();
                 runtime.task.error = error;
                 runtime.task.updated_at = now_seconds();
@@ -783,6 +847,10 @@ impl DownloadManager {
         {
             state.emit("download://progress", task);
         }
+    }
+
+    pub fn emit_task(&self, state: &Arc<crate::state::AppState>, id: &str) {
+        self.emit(state, id);
     }
 
     pub fn emit_all(&self, state: &Arc<crate::state::AppState>) {
@@ -838,5 +906,35 @@ mod tests {
         assert!(variant_matches("model-UD-Q4_K_M.gguf", "UD-Q4_K_M"));
         assert!(variant_matches("mmproj-model-f16.gguf", "UD-Q4_K_M"));
         assert!(!variant_matches("model-Q2_K.gguf", "UD-Q4_K_M"));
+    }
+
+    #[test]
+    fn stale_run_cannot_overwrite_resumed_task_state() {
+        let dir = std::env::temp_dir().join(format!("flashcat-download-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let task = DownloadTask {
+            id: "task".into(),
+            state: "paused".into(),
+            ..Default::default()
+        };
+        let manager = DownloadManager {
+            tasks: Mutex::new(HashMap::from([(
+                "task".to_string(),
+                TaskRuntime {
+                    task,
+                    cancel: CancellationToken::new(),
+                    epoch: 7,
+                },
+            )])),
+            path: dir.join("tasks.json"),
+            next_epoch: AtomicU64::new(8),
+        };
+        // The cancelled run still unwinding has epoch 6; it must not turn the
+        // resumed task (epoch 7) back into paused/done.
+        manager.set_state("task", 6, "failed", Some("stale".into()));
+        assert_eq!(manager.list()[0].state, "paused");
+        manager.set_state("task", 7, "done", None);
+        assert_eq!(manager.list()[0].state, "done");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

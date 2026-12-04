@@ -2,9 +2,8 @@
 # Single source of truth for the release version.
 #
 # VERSION at the repository root is the only place the human edits. Everything
-# else — Makefile, build-native-app.sh, install-app.sh, CI — reads it from here,
-# so `./scripts/build-native-app.sh` can no longer produce a bundle whose
-# CFBundleShortVersionString disagrees with the git tag.
+# else — Makefile, Cargo.toml, tauri.conf.json, package.json, CI — is checked
+# against it by `make version-check`.
 #
 #   scripts/version.sh           1.4.2
 #   scripts/version.sh --build   412      (monotonic commit count, for CFBundleVersion)

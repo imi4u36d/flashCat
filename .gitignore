@@ -1,53 +1,28 @@
-# Build output
-build/
-dist/
-native/.build/
-.build/
-# SwiftPM scratch dirs created by editor/LSP builds (--scratch-path .build-sc)
-.build-sc/
-.swiftpm/
-xcuserdata/
-*.xcuserstate
-*.log
-
-# Local-only data
-__pycache__/
-*.pyc
-
-# Agent workspace memory (local notes, not project code)
-.workbuddy/
-
-# OS metadata
+# macOS
 .DS_Store
 
-# Editor workspace settings
-.vscode/
-
-# Internal scratch (screenshots, one-off notes, local builds and .bak files).
-# Design docs under docs/reviews and docs/specs ARE tracked: an open-source
-# project's specs are an asset.
-.scratch/
-docs/scratch/
-*.screenshot.png
-
-# locally and shipped outside the repo. 5d14e3d removed an accidental add.
-promo/
-
-# Engine runtime packs (GB-scale build output; install via scripts/engines)
-vendor/engines/
-
-# Downloaded release tarballs + checksums (build inputs; the app can fetch them)
-vendor/*.tar.gz
-vendor/*.sha256
-
-# Bootstrap-cached tools (standalone uv downloaded by the engine pack scripts)
-.tools/
-
-
-# 编辑器/工具本地状态
-.zcode/
-
-# pnpm 的内容寻址仓库（前端工具链的本地缓存，166 MB / 2300+ 文件）
-# c686b0a 那次 revert 把它误提交了进来，这个条目防止再犯。
-.pnpm-store/
+# 前端依赖与产物
 node_modules/
+dist/
+
+# Tauri / Rust
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/
+
+# 引擎 pack 的本地构建输入（GB 级，用 scripts/engines 重新生成）
+vendor/
+
+# 本地工具缓存与草稿
+.agents/
+.build/
+.scratch/
+.tools/
+.pnpm-store/
+.zcode/
+.vscode/
+.workbuddy/
+promo/
+__pycache__/
+*.pyc
+*.log

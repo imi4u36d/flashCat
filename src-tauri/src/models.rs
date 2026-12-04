@@ -1,0 +1,1407 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 wangzhuo
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::engine::descriptor::{EngineDescriptor, ModelLayout};
+use crate::engine::manifest::Manifest;
+use crate::engine::store::InstalledPack;
+use crate::paths::{self, Paths};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelRow {
+    pub id: String,
+    pub engine: String,
+    pub name: String,
+    pub path: String,
+    pub bytes: u64,
+    pub modified: f64,
+    pub quantization: Option<String>,
+    pub family: Option<String>,
+    pub capabilities: Vec<String>,
+    /// A symlink into `shared-models`, or (for Splash) a shared copy read via
+    /// `--target`. The row is still engine-specific; the weights are not.
+    pub shared: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recommendation {
+    pub id: String,
+    pub engine: String,
+    pub name: String,
+    pub detail: String,
+    pub memory_gb: u32,
+    pub size_gb: u32,
+    pub installed: bool,
+    pub repo: String,
+    pub variant: Option<String>,
+    pub quant: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hardware {
+    pub chip: String,
+    pub cpu_cores: usize,
+    pub memory_bytes: u64,
+    pub disk_free_bytes: u64,
+    pub platform: String,
+}
+
+pub fn installed_model_ids(paths: &Paths, engine: &str, layout: ModelLayout) -> Vec<String> {
+    installed_models(paths, engine, layout)
+        .into_iter()
+        .map(|row| row.id)
+        .collect()
+}
+
+pub fn installed_models(paths: &Paths, engine: &str, layout: ModelLayout) -> Vec<ModelRow> {
+    let mut rows = installed_models_with_drafts(paths, engine, layout);
+    // DFlash2 draft heads are auxiliary weights, not launch targets. The model
+    // page offers them from a main model's draft menu instead of as a model.
+    rows.retain(|row| !is_draft_model(&row.id));
+    rows
+}
+
+pub fn installed_models_with_drafts(
+    paths: &Paths,
+    engine: &str,
+    layout: ModelLayout,
+) -> Vec<ModelRow> {
+    let root = paths.engine_models_dir(engine);
+    let mut rows = Vec::new();
+    let shared_root = paths.shared_models_dir();
+    let entries = std::fs::read_dir(&root).ok();
+    if let Some(entries) = entries {
+        match layout {
+            ModelLayout::Nested => {
+                for owner in entries.flatten() {
+                    let owner_path = owner.path();
+                    let Some(owner_name) = clean_name(&owner_path) else {
+                        continue;
+                    };
+                    if !owner_path.is_dir() {
+                        continue;
+                    }
+                    let Ok(repos) = std::fs::read_dir(&owner_path) else {
+                        continue;
+                    };
+                    for repo in repos.flatten() {
+                        let repo_path = repo.path();
+                        if !repo_path.is_dir() {
+                            continue;
+                        }
+                        let Some(repo_name) = clean_name(&repo_path) else {
+                            continue;
+                        };
+                        let id = format!("{owner_name}/{repo_name}");
+                        let shared = crate::sharing::is_shared_link(&repo_path, &shared_root);
+                        rows.push(row_for(&id, engine, &repo_path, shared));
+                    }
+                }
+            }
+            ModelLayout::Flat | ModelLayout::External => {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if !path.is_dir() {
+                        continue;
+                    }
+                    let Some(name) = clean_name(&path) else {
+                        continue;
+                    };
+                    let shared = crate::sharing::is_shared_link(&path, &shared_root);
+                    rows.push(row_for(&name, engine, &path, shared));
+                }
+            }
+        }
+        if engine == "splash" {
+            // Splash keeps prepared assemblies in hidden `.resolved/<hash>` (and a
+            // selected copy under `.selections/<hash>`). Their `model.json` carries
+            // the hub id the launcher takes, so the app must surface them instead of
+            // treating the folder as empty.
+            let mut roots = vec![paths.engine_models_dir(engine)];
+            if paths.models_dir(engine) != paths.engine_models_dir(engine) {
+                roots.push(paths.models_dir(engine));
+            }
+            for root in roots {
+                for folder in [".resolved", ".selections"] {
+                    let root = root.join(folder);
+                    let Ok(entries) = std::fs::read_dir(&root) else {
+                        continue;
+                    };
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if !path.is_dir() {
+                            continue;
+                        }
+                        let Ok(text) = std::fs::read_to_string(path.join("model.json")) else {
+                            continue;
+                        };
+                        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+                            continue;
+                        };
+                        let Some(id) = value.get("model").and_then(serde_json::Value::as_str)
+                        else {
+                            continue;
+                        };
+                        if rows.iter().any(|row| row.id == id) {
+                            continue;
+                        }
+                        let bytes = value
+                            .get("files")
+                            .and_then(serde_json::Value::as_object)
+                            .map(|files| {
+                                files
+                                    .values()
+                                    .filter_map(|file| {
+                                        file.get("bytes").and_then(serde_json::Value::as_u64)
+                                    })
+                                    .sum()
+                            })
+                            .unwrap_or_else(|| directory_size(&path));
+                        let modified = std::fs::metadata(&path)
+                            .and_then(|metadata| metadata.modified())
+                            .ok()
+                            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|duration| duration.as_secs_f64())
+                            .unwrap_or_default();
+                        let base = id.rsplit('/').next().unwrap_or(id);
+                        rows.push(ModelRow {
+                            id: id.to_string(),
+                            engine: engine.to_string(),
+                            name: base.to_string(),
+                            path: path.display().to_string(),
+                            bytes,
+                            modified,
+                            quantization: quant_token(base),
+                            family: Some(
+                                value
+                                    .get("family")
+                                    .and_then(serde_json::Value::as_str)
+                                    .map(str::to_string)
+                                    .or_else(|| family_name(base))
+                                    .unwrap_or_else(|| "Splash".to_string()),
+                            ),
+                            capabilities: model_capabilities(&path, base),
+                            shared: false,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    if engine == "splash" {
+        // Splash never gets a link row: shared weights are read in place with
+        // `--target`, so surface them as rows of their own.
+        for row in crate::sharing::rows_for(paths, engine) {
+            if !rows.iter().any(|existing| existing.id == row.id) {
+                rows.push(row);
+            }
+        }
+    }
+    rows.sort_by(|left, right| {
+        right
+            .modified
+            .partial_cmp(&left.modified)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    rows
+}
+
+fn clean_name(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_string_lossy().to_string();
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.starts_with('_')
+        || name == "models"
+        || name == "shared"
+    {
+        None
+    } else {
+        Some(name)
+    }
+}
+
+fn row_for(id: &str, engine: &str, path: &Path, shared: bool) -> ModelRow {
+    let bytes = directory_size(path);
+    let modified = std::fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or_default();
+    let base = id.rsplit('/').next().unwrap_or(id);
+    let quantization = quant_token(base);
+    ModelRow {
+        id: id.to_string(),
+        engine: engine.to_string(),
+        name: base.replace("--", "/"),
+        path: path.display().to_string(),
+        bytes,
+        modified,
+        quantization,
+        family: family_name(base),
+        capabilities: model_capabilities(path, base),
+        shared,
+    }
+}
+
+/// What a weights directory can do, inferred without the engine running. The
+/// names mirror the capability tokens the engine reports when it is up.
+pub fn model_capabilities(path: &Path, name: &str) -> Vec<String> {
+    let lower_name = name.to_ascii_lowercase();
+    let directory = if path.is_file() {
+        path.parent().unwrap_or(path)
+    } else {
+        path
+    };
+    let index = std::fs::read_to_string(directory.join("model_index.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let config = std::fs::read_to_string(directory.join("config.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    if directory.join("video_vae.safetensors").exists() {
+        return vec!["video".into()];
+    }
+    if let Some(index) = index.as_ref() {
+        let class = index
+            .get("_class_name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if class.contains("video") {
+            return vec!["video".into()];
+        }
+        if class.contains("image")
+            || (index.get("transformer").is_some() && index.get("vae").is_some())
+        {
+            return vec!["image".into()];
+        }
+    }
+    if let Some(config) = config.as_ref() {
+        let kind = config
+            .get("model_type")
+            .or_else(|| config.get("architecture"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if kind.contains("video")
+            || ["wan", "ltx", "hunyuan"]
+                .iter()
+                .any(|token| kind.contains(token))
+        {
+            return vec!["video".into()];
+        }
+        if kind.contains("image") || kind.contains("diffusion") || kind.contains("flux") {
+            return vec!["image".into()];
+        }
+        if config.get("vision_config").is_some() {
+            return vec!["chat".into(), "vision".into()];
+        }
+        if kind.contains("vl") || kind.contains("vision") {
+            return vec!["chat".into(), "vision".into()];
+        }
+    }
+    if ["image", "flux", "diffusion", "qwen-image", "sd3", "sdxl"]
+        .iter()
+        .any(|token| lower_name.contains(token))
+    {
+        return vec!["image".into()];
+    }
+    if [
+        "video",
+        "wan2",
+        "wan-2",
+        "ltx",
+        "hunyuanvideo",
+        "fl2va",
+        "t2v",
+        "i2v",
+    ]
+    .iter()
+    .any(|token| lower_name.contains(token))
+    {
+        return vec!["video".into()];
+    }
+    let has_mmproj = std::fs::read_dir(directory)
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                name.contains("mmproj") && name.ends_with(".gguf")
+            })
+        })
+        .unwrap_or(false)
+        || directory.join("vision").exists();
+    if has_mmproj {
+        return vec!["chat".into(), "vision".into()];
+    }
+    vec!["chat".into()]
+}
+
+pub fn quant_token(name: &str) -> Option<String> {
+    let upper = name.to_ascii_uppercase();
+    let known = [
+        "UD-Q4_K_M",
+        "UD-Q4_K_XL",
+        "UD-Q2_K_XL",
+        "UD-IQ3_XXS",
+        "Q4_K_M",
+        "Q4_K_S",
+        "Q5_K_M",
+        "Q6_K",
+        "Q8_0",
+        "IQ3_S",
+        "IQ4_XS",
+        "Q2_0",
+        "BF16",
+        "FP16",
+        "8BIT",
+        "6BIT",
+        "4BIT",
+        "3BIT",
+        "2BIT",
+    ];
+    for token in known {
+        if upper.contains(token) {
+            return Some(token.replace("BIT", "-bit"));
+        }
+    }
+    let lower = name.to_ascii_lowercase();
+    for token in ["8-bit", "6-bit", "4-bit", "3-bit", "2-bit", "4bit", "8bit"] {
+        if lower.contains(token) {
+            return Some(
+                token
+                    .trim_end_matches("bit")
+                    .trim_end_matches('-')
+                    .to_string()
+                    + "-bit",
+            );
+        }
+    }
+    None
+}
+
+pub fn family_name(name: &str) -> Option<String> {
+    let lower = name.to_ascii_lowercase();
+    let families = [
+        "qwen3.8", "qwen3.6", "qwen3.5", "qwen3", "qwen", "inkling", "flint", "mimo", "llama",
+        "gemma", "mistral", "deepseek", "glm",
+    ];
+    for family in families {
+        if lower.contains(family) {
+            return Some(family.to_string());
+        }
+    }
+    None
+}
+
+/// DFlash2 draft heads are named after the repository (`…-DFlash2`) and must
+/// never be offered as a main model.
+pub fn is_draft_model(id: &str) -> bool {
+    let base = id.rsplit('/').next().unwrap_or(id);
+    base.to_ascii_lowercase().contains("dflash")
+}
+
+fn has_weight_file(path: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        [".safetensors", ".bin", ".gguf", ".npz"]
+            .iter()
+            .any(|extension| name.ends_with(extension))
+    })
+}
+
+/// A draft is a directory with a tokenizer/config plus its own weights. The
+/// folder itself or its conventional `draft`/`dflash2` child both count.
+pub fn is_draft_directory(path: &Path) -> bool {
+    path.is_dir() && path.join("config.json").is_file() && has_weight_file(path)
+}
+
+pub fn draft_child(path: &Path) -> Option<PathBuf> {
+    for name in ["draft", "dflash2"] {
+        let candidate = path.join(name);
+        if is_draft_directory(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+pub fn draft_directory(path: &Path) -> Option<PathBuf> {
+    if is_draft_directory(path) {
+        return Some(path.to_path_buf());
+    }
+    draft_child(path)
+}
+
+fn draft_path_allowed(paths: &Paths, path: &Path) -> bool {
+    [
+        paths.models_root(),
+        paths.splash_models_dir(),
+        paths.shared_models_dir(),
+    ]
+    .iter()
+    .any(|root| paths::contains(path, root))
+}
+
+/// Keys that may hold the assignment for one model: the exact id, the
+/// repository, and both flat/nested spellings. This keeps a binding alive when
+/// the same weights are addressed through a symlink.
+pub fn draft_keys(model: &str) -> Vec<String> {
+    let base = paths::repository_base(model).to_string();
+    let flat = paths::model_folder_name(&base);
+    let mut keys = vec![model.to_string(), base.clone(), flat.clone()];
+    if flat.contains("--") {
+        keys.push(flat.replace("--", "/"));
+    }
+    let mut seen = BTreeSet::new();
+    keys.retain(|key| seen.insert(key.clone()));
+    keys
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DraftChoice {
+    /// Follow the engine-level draft setting and the model's own draft.
+    Auto,
+    /// Launch without `--draft`, even if the model or engine has one.
+    Off,
+    /// A specific draft directory.
+    Custom(String),
+}
+
+pub fn draft_choice(assignments: Option<&BTreeMap<String, String>>, model: &str) -> DraftChoice {
+    let Some(assignments) = assignments else {
+        return DraftChoice::Auto;
+    };
+    for key in draft_keys(model) {
+        if let Some(value) = assignments.get(&key) {
+            if value.trim().is_empty() {
+                return DraftChoice::Off;
+            }
+            return DraftChoice::Custom(value.clone());
+        }
+    }
+    DraftChoice::Auto
+}
+
+pub fn apply_draft_choice(
+    assignments: &mut Option<BTreeMap<String, String>>,
+    model: &str,
+    choice: &DraftChoice,
+) {
+    let mut map = assignments.take().unwrap_or_default();
+    for key in draft_keys(model) {
+        map.remove(&key);
+    }
+    match choice {
+        DraftChoice::Auto => {}
+        DraftChoice::Off => {
+            map.insert(model.to_string(), String::new());
+        }
+        DraftChoice::Custom(value) => {
+            map.insert(model.to_string(), value.clone());
+        }
+    }
+    *assignments = if map.is_empty() { None } else { Some(map) };
+}
+
+fn resolve_draft_value(
+    paths: &Paths,
+    engine: &str,
+    layout: ModelLayout,
+    value: &str,
+    fenced: bool,
+) -> Option<PathBuf> {
+    let raw = PathBuf::from(value.trim());
+    if raw.as_os_str().is_empty() {
+        return None;
+    }
+    let mut candidates = Vec::new();
+    if raw.is_absolute() {
+        candidates.push(raw);
+    } else {
+        candidates.push(paths.support.join(&raw));
+        candidates.push(paths.models_root().join(&raw));
+        candidates.push(paths.shared_models_dir().join(&raw));
+    }
+    for candidate in candidates {
+        if let Some(directory) = draft_directory(&candidate) {
+            if !fenced || draft_path_allowed(paths, &directory) {
+                return Some(directory);
+            }
+        }
+    }
+    if let Some(model) = crate::sharing::shared_model(paths, value) {
+        if let Some(directory) = draft_directory(&model.path) {
+            if !fenced || draft_path_allowed(paths, &directory) {
+                return Some(directory);
+            }
+        }
+    }
+    let model_path = crate::engine::store::model_path(paths, engine, layout, value);
+    if let Some(directory) = draft_directory(&model_path) {
+        if !fenced || draft_path_allowed(paths, &directory) {
+            return Some(directory);
+        }
+    }
+    None
+}
+
+/// Precedence: an explicit per-model choice wins; Auto uses the engine-level
+/// draft first and then the model's own draft. A missing custom directory falls
+/// back to Auto so a deleted draft head cannot stop the engine from starting.
+pub fn resolve_draft_choice(
+    paths: &Paths,
+    engine: &str,
+    layout: ModelLayout,
+    choice: &DraftChoice,
+    engine_draft: Option<&str>,
+    automatic: Option<PathBuf>,
+) -> (Option<PathBuf>, Option<String>) {
+    match choice {
+        DraftChoice::Off => (None, None),
+        DraftChoice::Auto => {
+            if let Some(value) = engine_draft
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                match resolve_draft_value(paths, engine, layout, value, false) {
+                    Some(path) => (Some(path), None),
+                    None => (
+                        automatic,
+                        Some(format!("引擎设置的草稿头不可用，已回退模型自带：{value}")),
+                    ),
+                }
+            } else {
+                (automatic, None)
+            }
+        }
+        DraftChoice::Custom(value) => match resolve_draft_value(paths, engine, layout, value, true)
+        {
+            Some(path) => (Some(path), None),
+            None => (
+                automatic,
+                Some(format!("绑定的草稿头已找不到，已回退自动：{value}")),
+            ),
+        },
+    }
+}
+
+/// Files Splash's local profile needs: the target GGUF (or directory), the
+/// vision projector, and the model's own draft.
+#[derive(Debug, Clone)]
+pub struct SplashLaunchFiles {
+    pub target: PathBuf,
+    pub mmproj: Option<PathBuf>,
+    pub draft: Option<PathBuf>,
+}
+
+pub fn splash_launch_files(path: &Path) -> Option<SplashLaunchFiles> {
+    if !path.exists() {
+        return None;
+    }
+    let root = if path.is_file() {
+        path.parent().unwrap_or(path).to_path_buf()
+    } else {
+        path.to_path_buf()
+    };
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(&root)
+        .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+        .unwrap_or_default();
+    entries.sort();
+    let mut target = path.is_file().then(|| path.to_path_buf());
+    let mut mmproj = None;
+    for entry in entries {
+        let name = entry
+            .file_name()
+            .map(|name| name.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        if !name.ends_with(".gguf") {
+            continue;
+        }
+        if name.contains("mmproj") || name.contains("projector") {
+            mmproj.get_or_insert(entry);
+        } else if target.is_none() {
+            target = Some(entry);
+        }
+    }
+    Some(SplashLaunchFiles {
+        target: target.unwrap_or(root.clone()),
+        mmproj,
+        draft: draft_child(&root),
+    })
+}
+
+/// Arguments Splash's local profile adds on top of the pack template. Keeping
+/// this pure makes the `--draft` precedence testable without starting a process.
+#[allow(clippy::too_many_arguments)]
+pub fn splash_launch_arguments(
+    paths: &Paths,
+    engine: &str,
+    layout: ModelLayout,
+    files: &SplashLaunchFiles,
+    choice: &DraftChoice,
+    engine_draft: Option<&str>,
+    dflash_enabled: bool,
+    language_only: bool,
+) -> (Vec<String>, Option<String>) {
+    let mut args = vec!["--target".to_string(), files.target.display().to_string()];
+    if !language_only {
+        if let Some(mmproj) = files.mmproj.as_ref() {
+            args.extend(["--mmproj".into(), mmproj.display().to_string()]);
+        }
+    }
+    let (draft, warning) = if dflash_enabled {
+        resolve_draft_choice(
+            paths,
+            engine,
+            layout,
+            choice,
+            engine_draft,
+            files.draft.clone(),
+        )
+    } else {
+        (None, None)
+    };
+    if let Some(draft) = draft {
+        args.extend(["--draft".into(), draft.display().to_string()]);
+    }
+    (args, warning)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftOptionView {
+    pub id: String,
+    pub label: String,
+    pub path: String,
+    pub kind: String,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftOptionsView {
+    pub model: String,
+    pub editable: bool,
+    pub note: Option<String>,
+    pub automatic: Option<DraftOptionView>,
+    pub options: Vec<DraftOptionView>,
+    pub current: String,
+    pub selected_path: Option<String>,
+}
+
+pub fn draft_options(
+    paths: &Paths,
+    engine: &str,
+    model: &str,
+    assignments: Option<&BTreeMap<String, String>>,
+    engine_draft: Option<&str>,
+) -> DraftOptionsView {
+    let layout = pack_layout(paths, engine);
+    let assembly = resolved_assembly(paths, model);
+    let shared = crate::sharing::shared_model(paths, model);
+    let local_path = crate::engine::store::model_path(paths, engine, layout, model);
+
+    let engine_auto = engine_draft
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .and_then(|value| resolve_draft_value(paths, engine, layout, value, false));
+    let model_auto = if let Some(assembly) = assembly.as_ref() {
+        draft_child(assembly)
+    } else if let Some(shared) = shared.as_ref() {
+        shared.draft.clone()
+    } else if local_path.exists() {
+        draft_child(&local_path)
+    } else {
+        None
+    };
+    let automatic = engine_auto.clone().or(model_auto);
+    let auto_kind = if engine_auto.is_some() {
+        "engine"
+    } else if assembly.is_some() {
+        "assembly"
+    } else if shared.is_some() {
+        "shared"
+    } else {
+        "model"
+    };
+    let automatic_view = automatic.as_ref().map(|path| DraftOptionView {
+        id: "auto".into(),
+        label: match auto_kind {
+            "engine" => "引擎设置的草稿头",
+            "assembly" => "装配内置草稿头",
+            "shared" => "共享权重自带草稿头",
+            _ => "模型自带草稿头",
+        }
+        .into(),
+        path: path.display().to_string(),
+        kind: auto_kind.into(),
+        bytes: directory_size(path),
+    });
+
+    let assembly_target = assembly
+        .as_ref()
+        .and_then(|assembly| splash_launch_files(&assembly.join("target")));
+    let editable = engine == "splash"
+        && (if assembly.is_some() {
+            assembly_target.is_some()
+        } else {
+            shared.is_some() || local_path.exists()
+        });
+    let choice = draft_choice(assignments, model);
+    let resolved_custom = match &choice {
+        DraftChoice::Custom(value) => resolve_draft_value(paths, engine, layout, value, true)
+            .map(|path| path.display().to_string()),
+        _ => None,
+    };
+    let missing_custom = matches!(choice, DraftChoice::Custom(_)) && resolved_custom.is_none();
+    let (current, selected_path) = match &choice {
+        DraftChoice::Auto => ("auto".to_string(), None),
+        DraftChoice::Off => ("off".to_string(), None),
+        DraftChoice::Custom(_) => ("custom".to_string(), resolved_custom),
+    };
+    let note = if engine != "splash" {
+        Some("只有 Splash 把草稿头作为 --draft 启动参数。".to_string())
+    } else if assembly.is_some() && !editable {
+        Some("装配里没有可重新准备的 target 目录，只能使用内置草稿头。".to_string())
+    } else if assembly.is_some() {
+        Some("「自动」直接加载 Splash 已准备的装配；选择关闭或其它草稿头时，会用装配里的 target 重新准备一次，再按 --draft 启动。".to_string())
+    } else if !editable {
+        Some("找不到模型目录，无法绑定草稿头。".to_string())
+    } else if missing_custom {
+        Some("绑定的草稿头已经找不到；重新选择或保存「自动」会回退到模型自带草稿头。".to_string())
+    } else {
+        None
+    };
+
+    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
+    if let Some(path) = automatic.as_ref() {
+        seen.insert(path.clone());
+    }
+    let mut options = Vec::new();
+    for row in installed_models_with_drafts(paths, engine, layout) {
+        let row_path = PathBuf::from(&row.path);
+        let candidate = if is_draft_model(&row.id) {
+            draft_directory(&row_path)
+        } else {
+            draft_child(&row_path)
+        };
+        let Some(candidate) = candidate else {
+            continue;
+        };
+        if !seen.insert(candidate.clone()) {
+            continue;
+        }
+        let draft_row = is_draft_model(&row.id);
+        options.push(DraftOptionView {
+            id: candidate.display().to_string(),
+            label: if draft_row {
+                row.id.clone()
+            } else {
+                format!("{} 的草稿头", row.id)
+            },
+            path: candidate.display().to_string(),
+            kind: if draft_row { "installed" } else { "model" }.into(),
+            bytes: directory_size(&candidate),
+        });
+    }
+    if let Some(path) = selected_path.as_ref().map(PathBuf::from) {
+        let display = path.display().to_string();
+        if is_draft_directory(&path) && !options.iter().any(|option| option.path == display) {
+            options.push(DraftOptionView {
+                id: display.clone(),
+                label: "当前绑定".into(),
+                path: display,
+                kind: "current".into(),
+                bytes: directory_size(&path),
+            });
+        }
+    }
+
+    DraftOptionsView {
+        model: model.to_string(),
+        editable,
+        note,
+        automatic: automatic_view,
+        options,
+        current,
+        selected_path,
+    }
+}
+
+pub fn directory_size(path: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_dir() {
+            total = total.saturating_add(directory_size(&entry.path()));
+        } else if let Ok(metadata) = entry.metadata() {
+            total = total.saturating_add(metadata.len());
+        }
+    }
+    total
+}
+
+pub fn model_argument(
+    _descriptor: &EngineDescriptor,
+    manifest: &Manifest,
+    selected: &str,
+    path: &Path,
+) -> String {
+    match manifest.model_argument() {
+        "path" => path.display().to_string(),
+        "id" => selected.to_string(),
+        _ => {
+            if selected.contains("--") {
+                selected.to_string()
+            } else if paths::is_safe_repository(selected) {
+                paths::model_folder_name(selected)
+            } else {
+                selected.to_string()
+            }
+        }
+    }
+}
+
+pub fn hardware() -> Hardware {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    system.refresh_cpu_all();
+    let brand = system
+        .cpus()
+        .first()
+        .map(|cpu| cpu.brand().trim().to_string())
+        .unwrap_or_default();
+    let chip = if brand.is_empty() {
+        "Apple Silicon".to_string()
+    } else {
+        brand
+    };
+    let disk_free_bytes = disk_free();
+    Hardware {
+        chip,
+        cpu_cores: system.cpus().len(),
+        memory_bytes: system.total_memory(),
+        disk_free_bytes,
+        platform: format!("macOS {}", os_version()),
+    }
+}
+
+fn disk_free() -> u64 {
+    let paths = Paths::discover();
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    let c_path = std::ffi::CString::new(paths.support.display().to_string())
+        .unwrap_or_else(|_| std::ffi::CString::new("/").unwrap());
+    unsafe {
+        if libc::statvfs(c_path.as_ptr(), stats.as_mut_ptr()) == 0 {
+            let stats = stats.assume_init();
+            return (stats.f_bavail as u64).saturating_mul(stats.f_frsize);
+        }
+    }
+    0
+}
+
+fn os_version() -> String {
+    let output = std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output();
+    output
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|text| text.trim().to_string())
+        .unwrap_or_else(|| "26".into())
+}
+
+pub fn recommendations(
+    paths: &Paths,
+    packs: &crate::engine::store::InstalledPacks,
+    engine: &str,
+) -> Vec<Recommendation> {
+    let Some(pack) = packs.latest(engine) else {
+        return Vec::new();
+    };
+    match engine {
+        "splash" => splash_recommendations(paths, pack),
+        "mtplx" => mtplx_recommendations(paths, pack),
+        _ => Vec::new(),
+    }
+}
+
+fn splash_recommendations(paths: &Paths, pack: &InstalledPack) -> Vec<Recommendation> {
+    let path = pack.root.join("install/suggested-models.tsv");
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let memory_gb = (hardware().memory_bytes as f64 / 1_073_741_824.0).floor() as u32;
+    let installed = installed_model_ids(paths, "splash", ModelLayout::Nested);
+    let mut best: std::collections::BTreeMap<String, Recommendation> = Default::default();
+    for row in text.lines() {
+        let row = row.trim();
+        if row.is_empty() || row.starts_with('#') {
+            continue;
+        }
+        let columns: Vec<&str> = row.split('\t').collect();
+        if columns.len() < 5 {
+            continue;
+        }
+        let Ok(min_memory) = columns[2].trim().parse::<u32>() else {
+            continue;
+        };
+        if min_memory > memory_gb {
+            continue;
+        }
+        let id = columns[0].trim().to_string();
+        let name = columns[1].trim().to_string();
+        let size = columns[3].trim().parse::<u32>().unwrap_or(0);
+        let detail = columns[4].trim().to_string();
+        let entry = Recommendation {
+            installed: installed.iter().any(|model| model == &id)
+                || installed
+                    .iter()
+                    .any(|model| model.replace('/', "--") == paths::model_folder_name(&id)),
+            variant: id
+                .split_once(':')
+                .map(|(_, variant)| variant.to_string())
+                .filter(|variant| !variant.is_empty()),
+            quant: quant_token(&name).or_else(|| quant_token(&id)),
+            repo: id.clone(),
+            id,
+            engine: "splash".into(),
+            name,
+            detail,
+            memory_gb: min_memory,
+            size_gb: size,
+        };
+        let replace = best
+            .get(&entry.name)
+            .map(|current| entry.memory_gb > current.memory_gb)
+            .unwrap_or(true);
+        if replace {
+            best.insert(entry.name.clone(), entry);
+        }
+    }
+    let mut rows: Vec<Recommendation> = best.into_values().collect();
+    rows.sort_by(|left, right| {
+        right
+            .memory_gb
+            .cmp(&left.memory_gb)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    rows
+}
+
+fn mtplx_recommendations(paths: &Paths, pack: &InstalledPack) -> Vec<Recommendation> {
+    let catalog_path = pack
+        .root
+        .join("python/lib/python3.13/site-packages/mtplx/model_catalog.py");
+    let Ok(text) = std::fs::read_to_string(catalog_path) else {
+        return Vec::new();
+    };
+    let hw = hardware();
+    let memory_gib = hw.memory_bytes as f64 / 1_073_741_824.0;
+    let tier = chip_tier(&hw.chip);
+    let installed = installed_model_ids(paths, "mtplx", ModelLayout::Flat);
+    let mut rows = Vec::new();
+    for block in text.split("CatalogModel(").skip(1) {
+        let block = block.split("\n    ),").next().unwrap_or(block);
+        let Some(id) = py_string(block, "id") else {
+            continue;
+        };
+        let Some(hf_model_id) = py_string(block, "hf_model_id") else {
+            continue;
+        };
+        let Some(peak) = py_number(block, "peak_memory_gib") else {
+            continue;
+        };
+        if peak * 1.5 + 5.0 > memory_gib {
+            continue;
+        }
+        let tier_constant = match tier {
+            "modern" => "MODERN_TIER",
+            "legacy" => "LEGACY_TIER",
+            "intel" => "INTEL_TIER",
+            _ => "",
+        };
+        if !tier_constant.is_empty() && !block.contains(tier_constant) {
+            continue;
+        }
+        let display_name = py_string(block, "display_name").unwrap_or_else(|| id.clone());
+        let detail = py_string(block, "detail").unwrap_or_default();
+        let quant = detail
+            .split_whitespace()
+            .next()
+            .filter(|value| value.contains("bit"))
+            .map(str::to_string);
+        let size_bytes = py_number(block, "size_bytes").unwrap_or(0.0);
+        let folder = paths::model_folder_name(&hf_model_id);
+        rows.push(Recommendation {
+            id: folder.clone(),
+            engine: "mtplx".into(),
+            name: display_name,
+            detail,
+            memory_gb: peak.ceil() as u32,
+            size_gb: (size_bytes / 1_073_741_824.0).ceil() as u32,
+            installed: installed.iter().any(|model| model == &folder),
+            repo: hf_model_id.clone(),
+            variant: None,
+            quant,
+        });
+    }
+    rows.sort_by_key(|left| left.memory_gb);
+    rows
+}
+
+fn chip_tier(chip: &str) -> &'static str {
+    let upper = chip.to_ascii_uppercase();
+    if upper.contains("M3") || upper.contains("M4") || upper.contains("M5") {
+        "modern"
+    } else if upper.contains("M1") || upper.contains("M2") {
+        "legacy"
+    } else if upper.contains("INTEL") {
+        "intel"
+    } else {
+        "modern"
+    }
+}
+
+fn py_string(block: &str, key: &str) -> Option<String> {
+    let needle = format!("{key}=\"");
+    let start = block.find(&needle)? + needle.len();
+    let rest = &block[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+fn py_number(block: &str, key: &str) -> Option<f64> {
+    let needle = format!("{key}=");
+    let start = block.find(&needle)? + needle.len();
+    let rest = &block[start..];
+    let end = rest
+        .find(|ch: char| !(ch.is_ascii_digit() || ch == '.' || ch == '_'))
+        .unwrap_or(rest.len());
+    rest[..end].replace('_', "").parse().ok()
+}
+
+/// The prepared Splash assembly for a hub id, if the pack already installed it.
+pub fn resolved_assembly(paths: &Paths, model: &str) -> Option<std::path::PathBuf> {
+    for root in [paths.models_dir("splash"), paths.splash_models_dir()] {
+        for folder in [".resolved", ".selections"] {
+            let dir = root.join(folder);
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(path.join("model.json")) else {
+                    continue;
+                };
+                let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+                    continue;
+                };
+                if value.get("model").and_then(serde_json::Value::as_str) == Some(model) {
+                    return Some(path);
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn path_within_models(paths: &Paths, target: &Path) -> bool {
+    paths::contains(target, &paths.models_root())
+        || paths::contains(target, &paths.splash_models_dir())
+}
+
+pub fn remove_model(paths: &Paths, engine: &str, model: &str) -> Result<(), String> {
+    let pack_layout = pack_layout(paths, engine);
+    let path = crate::engine::store::model_path(paths, engine, pack_layout, model);
+    if !path_within_models(paths, &path) || !path.exists() {
+        return Err("模型路径不在模型目录内".into());
+    }
+    let shared = crate::sharing::is_shared_link(&path, &paths.shared_models_dir());
+    if shared {
+        // Never touch the shared copy when unlinking an engine: remove this
+        // engine's link, then drop only its authorization.
+        std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+        crate::sharing::revoke(paths, model, engine)?;
+        return Ok(());
+    }
+    if paths::contains(&path, &paths.shared_models_dir()) {
+        return Err("这是共享副本，请在共享模型里删除".into());
+    }
+    std::fs::remove_dir_all(&path).map_err(|error| error.to_string())
+}
+
+pub fn pack_layout(paths: &Paths, engine: &str) -> ModelLayout {
+    let packs = crate::engine::store::InstalledPacks::scan(paths);
+    packs
+        .latest(engine)
+        .map(|pack| pack.descriptor().model_layout)
+        .unwrap_or_else(|| crate::engine::descriptor::descriptor(engine).model_layout)
+}
+
+/// Find which engine owns a model id. The active engine is preferred so a
+/// model installed in two layouts still routes to the one serving requests.
+pub fn resolve_engine(
+    paths: &Paths,
+    model: &str,
+    active: Option<&str>,
+) -> Option<(String, ModelLayout)> {
+    let packs = crate::engine::store::InstalledPacks::scan(paths);
+    let mut candidates: Vec<String> = packs.by_engine.keys().cloned().collect();
+    if let Some(active) = active {
+        candidates.sort_by_key(|id| if id == active { 0 } else { 1 });
+    }
+    for id in candidates {
+        let layout = packs
+            .latest(&id)
+            .map(|pack| pack.descriptor().model_layout)
+            .unwrap_or(ModelLayout::Flat);
+        let path = crate::engine::store::model_path(paths, &id, layout, model);
+        if path.exists() {
+            return Some((id, layout));
+        }
+        let ids = installed_model_ids(paths, &id, layout);
+        if ids.iter().any(|item| item == model) {
+            return Some((id, layout));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quant_tokens_are_recognized() {
+        assert_eq!(
+            quant_token("Qwen3.8-27B-GGUF:UD-Q4_K_M").as_deref(),
+            Some("UD-Q4_K_M")
+        );
+        assert_eq!(quant_token("Qwen3.8-27B-4bit").as_deref(), Some("4-bit"));
+    }
+
+    fn temp_paths() -> (PathBuf, Paths) {
+        let root = std::env::temp_dir().join(format!("flashcat-draft-{}", uuid::Uuid::new_v4()));
+        let support = root.join("support");
+        std::fs::create_dir_all(&support).unwrap();
+        let paths = Paths {
+            home: root.clone(),
+            support,
+            logs: root.join("logs"),
+        };
+        (root, paths)
+    }
+
+    fn write_draft(path: &Path) {
+        std::fs::create_dir_all(path).unwrap();
+        std::fs::write(path.join("config.json"), br#"{"model_type":"dflash2"}"#).unwrap();
+        std::fs::write(path.join("model.safetensors"), b"draft").unwrap();
+    }
+
+    #[test]
+    fn draft_choice_understands_aliases_and_explicit_off() {
+        let mut assignments = BTreeMap::new();
+        assignments.insert("acme--main".into(), "/tmp/draft".into());
+        assert_eq!(
+            draft_choice(Some(&assignments), "acme/main"),
+            DraftChoice::Custom("/tmp/draft".into())
+        );
+
+        assignments.insert("acme/main".into(), String::new());
+        assert_eq!(
+            draft_choice(Some(&assignments), "acme/main"),
+            DraftChoice::Off
+        );
+
+        let mut stored = Some(assignments);
+        apply_draft_choice(&mut stored, "acme/main", &DraftChoice::Auto);
+        assert!(stored.is_none());
+    }
+
+    #[test]
+    fn draft_rows_are_hidden_but_offered_as_draft_options() {
+        let (root, paths) = temp_paths();
+        let main = paths.models_dir("splash").join("acme/main");
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::write(main.join("model.gguf"), b"main").unwrap();
+        write_draft(&main.join("draft"));
+        let standalone = paths.models_dir("splash").join("acme/DFlash2-Draft");
+        write_draft(&standalone);
+
+        let all = installed_models_with_drafts(&paths, "splash", ModelLayout::Nested);
+        assert_eq!(all.len(), 2);
+        let visible = installed_models(&paths, "splash", ModelLayout::Nested);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].id, "acme/main");
+
+        let options = draft_options(&paths, "splash", "acme/main", None, None);
+        assert!(options.editable);
+        assert_eq!(options.current, "auto");
+        assert_eq!(
+            options.automatic.as_ref().map(|option| option.path.clone()),
+            Some(main.join("draft").display().to_string())
+        );
+        assert!(options.options.iter().any(|option| {
+            option.path == standalone.display().to_string() && option.kind == "installed"
+        }));
+
+        let mut assignments = None;
+        apply_draft_choice(&mut assignments, "acme/main", &DraftChoice::Off);
+        let off = draft_options(&paths, "splash", "acme/main", assignments.as_ref(), None);
+        assert_eq!(off.current, "off");
+
+        apply_draft_choice(
+            &mut assignments,
+            "acme/main",
+            &DraftChoice::Custom(standalone.display().to_string()),
+        );
+        let custom = draft_options(&paths, "splash", "acme/main", assignments.as_ref(), None);
+        assert_eq!(custom.current, "custom");
+        assert_eq!(
+            custom.selected_path.as_deref(),
+            Some(standalone.display().to_string().as_str())
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn splash_arguments_respect_auto_off_and_custom_draft() {
+        let (root, paths) = temp_paths();
+        let main = paths.models_dir("splash").join("acme/main");
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::write(main.join("model.gguf"), b"main").unwrap();
+        std::fs::write(main.join("mmproj-model.gguf"), b"vision").unwrap();
+        write_draft(&main.join("draft"));
+        let standalone = paths.models_dir("splash").join("acme/DFlash2-Draft");
+        write_draft(&standalone);
+
+        let files = splash_launch_files(&main).unwrap();
+        let (args, _) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &files,
+            &DraftChoice::Auto,
+            None,
+            true,
+            false,
+        );
+        assert!(args.iter().any(|arg| arg == "--target"));
+        assert!(args.iter().any(|arg| arg == "--mmproj"));
+        assert!(args.contains(&main.join("draft").display().to_string()));
+
+        let (args, _) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &files,
+            &DraftChoice::Off,
+            Some("/ignored"),
+            true,
+            false,
+        );
+        assert!(!args.iter().any(|arg| arg == "--draft"));
+
+        let (args, warning) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &files,
+            &DraftChoice::Custom(standalone.display().to_string()),
+            None,
+            true,
+            false,
+        );
+        assert!(warning.is_none());
+        assert!(args.contains(&standalone.display().to_string()));
+
+        let (args, _) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &files,
+            &DraftChoice::Auto,
+            None,
+            false,
+            false,
+        );
+        assert!(!args.iter().any(|arg| arg == "--draft"));
+
+        let (args, _) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &files,
+            &DraftChoice::Auto,
+            None,
+            true,
+            true,
+        );
+        assert!(!args.iter().any(|arg| arg == "--mmproj"));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn missing_custom_draft_falls_back_to_the_model_draft() {
+        let (root, paths) = temp_paths();
+        let main = paths.models_dir("splash").join("acme/main");
+        std::fs::create_dir_all(&main).unwrap();
+        write_draft(&main.join("draft"));
+        let files = splash_launch_files(&main).unwrap();
+        let (draft, warning) = resolve_draft_choice(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            &DraftChoice::Custom("/missing".into()),
+            None,
+            files.draft.clone(),
+        );
+        assert_eq!(draft, files.draft);
+        assert!(warning.is_some());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn assembly_draft_can_be_overridden_through_its_target() {
+        let (root, paths) = temp_paths();
+        let assembly = paths.models_dir("splash").join(".resolved/hash");
+        std::fs::create_dir_all(assembly.join("target")).unwrap();
+        std::fs::write(assembly.join("target/model.gguf"), b"main").unwrap();
+        std::fs::write(assembly.join("model.json"), r#"{"model":"acme/assembly"}"#).unwrap();
+        write_draft(&assembly.join("draft"));
+
+        let options = draft_options(&paths, "splash", "acme/assembly", None, None);
+        assert!(options.editable);
+        assert!(options.note.is_some());
+        assert_eq!(
+            options.automatic.as_ref().map(|option| option.path.clone()),
+            Some(assembly.join("draft").display().to_string())
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

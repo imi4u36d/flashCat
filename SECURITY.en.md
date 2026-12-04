@@ -8,50 +8,54 @@ Please do not open a public issue. Use GitHub's
 [Private vulnerability reporting](https://github.com/imi4u36d/flashCat/security/advisories/new),
 or email the maintainer (see the repository commits).
 
-In your report, state the affected version, reproduction steps, and impact (can it read
-local files / execute commands / crash the app?).
+Include the affected version, reproduction steps, and impact (can it read local
+files, execute commands, or crash the app?).
 
-You will get a first reply within 48 hours. Please do not disclose details publicly
-before a fix ships.
+You will get an initial reply within 48 hours. Please keep details private until a
+fix is released.
 
 ## Security model
 
-Knowing these four points prevents a lot of false reports:
+A few design decisions explain most "findings":
 
-1. **The gateway authenticates nothing, and only listens on loopback.** `127.0.0.1:9000`
-   is bound through `requiredLocalEndpoint`
-   (`native/Sources/FlashCatKit/Gateway/GatewayHTTPServer.swift:152`), and any API key is
-   accepted. **This is not a vulnerability, it is the design.** Any process able to reach
-   the loopback interface could run its own inference server anyway. If you need to serve
-   other machines, add your own reverse proxy.
-2. **Engine runtimes are third-party binaries.** Packs download from addresses declared
-   in `pack-index.json` and are SHA-256 verified before unpacking
-   (`native/Sources/FlashCatKit/EngineInstaller.swift:398`). The app launches them
-   strictly according to `manifest.json` and interprets no other file.
-3. **There is no web layer.** The interface is native SwiftUI — no `WKWebView`, no
-   embedded HTML/JS, no script bridge. Remote content (Hugging Face model cards) is
-   converted to Markdown with every HTML tag stripped in
-   `native/Sources/FlashCat/UI/Features/Models/ModelCardText.swift` and then rendered as plain styled
-   text: no scripts run, and no remote image is loaded.
-4. **The control interface is token-gated.** It binds loopback only, requires a token
-   generated fresh on every launch
-   (`native/Sources/FlashCat/ControlServer.swift:37`), accepts it as
-   `Authorization: Bearer` or `x-flashcat-token`, and keeps `control.json` at mode `0600`
-   (`native/Sources/FlashCat/ControlServer.swift:36`).
+1. **The gateway is unauthenticated and loopback-only.** It binds
+   `TcpListener::bind(("127.0.0.1", …))` (`src-tauri/src/gateway.rs:42`), and any
+   API key is accepted. **This is intentional, not a vulnerability.** A process that
+   can reach loopback can already run its own inference server. Add a reverse proxy
+   if you need remote access.
+2. **Engine runtimes are third-party binaries.** Packs are downloaded from the URL
+   declared in `pack-index.json` and verified with sha256 before unpacking
+   (`src-tauri/src/packs.rs`). The app starts them from `manifest.json` and does not
+   interpret other files.
+3. **The control API uses a token.** It listens on loopback only, regenerates the
+   token on every launch (`src-tauri/src/control.rs:31`), accepts
+   `Authorization: Bearer`, and writes `control.json` with mode 0600
+   (`src-tauri/src/control.rs:124`).
+4. **The UI is a Tauri WebView, not a browser.** It loads only frontend assets
+   bundled with the app; there are no remote pages. Remote metadata such as model
+   cards is rendered as Markdown text without executing inline HTML. Local images go
+   through the asset protocol, scoped to the flashCat support and temporary
+   directories. The frontend can call only the Tauri commands registered in
+   `commands.rs`.
+5. **File tools are fenced and approved.** Paths must stay inside the current
+   workspace (`src-tauri/src/workspaces.rs`), and writes or deletions show a diff and
+   wait for confirmation (`src/components/ToolApproval.tsx`).
 
-## Known attack surface (reports against these are welcome)
+## Known attack surface (reports welcome)
 
-- **The control interface is a command surface.** Whoever holds the token can change
-  settings, start and stop engines, download models, and read logs. Token leakage, a
-  file-permission mistake, a listener bound beyond loopback, or a way around the 401 are
-  all valid findings.
-- **Model cards and other Hugging Face metadata are untrusted input.** All of it is
-  escaped or stripped before rendering; any path that executes remote markup, or loads
-  a remote resource while rendering it, is a valid vulnerability.
-- **Downloaded packs and models are untrusted data.** SHA-256 proves transport
-  integrity; it says nothing about the intent of whoever built a pack or a model.
-  Memory-safety bugs in an engine parsing model files belong upstream, but a flaw in
-  how flashCat filters, installs, or launches those artifacts is ours.
-- **Engine logs are untrusted input.** Log lines come from engine stdout, appear on the
-  Logs page, and are parsed for status. They must never be executed or interpolated into
-  a shell command.
+- **The control API is a command surface.** A token holder can change settings,
+  start or stop engines, download models, and read logs. Token leakage, wrong
+  permissions, a binding beyond loopback, or a 401 bypass are all valid findings.
+- **Model cards, repository metadata, and file names are untrusted input.** They
+  reach the UI and participate in path construction. Any path that executes remote
+  markup, loads remote scripts, or escapes the workspace fence is a valid finding.
+- **Downloaded packs and models are untrusted data.** sha256 proves transport
+  integrity, not the intentions of the packager or model author. Memory-safety bugs
+  in an engine parsing model files belong upstream; flashCat's filtering,
+  installation, and launch logic belong to us.
+- **Engine logs are untrusted input.** They come from engine stdout, appear in the
+  log page, and feed status parsing. They must never be executed as commands or
+  interpolated into a shell.
+- **WebView and IPC boundary.** Anything that lets the frontend execute unbundled
+  script, bypass command argument validation, or read outside the asset-protocol
+  scope through it is a valid finding.

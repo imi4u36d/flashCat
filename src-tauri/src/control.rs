@@ -896,9 +896,20 @@ async fn delete_model(
     let Some(engine) = engine else {
         return error(StatusCode::NOT_FOUND, "not_found", "这个模型没有安装");
     };
-    match crate::models::remove_model(&state.app.paths, &engine, &body.model) {
-        Ok(()) => status(State(state), headers).await,
-        Err(message) => error(StatusCode::BAD_REQUEST, "bad_request", &message),
+    let paths = state.app.paths.clone();
+    let model = body.model.clone();
+    let removed = tauri::async_runtime::spawn_blocking(move || {
+        crate::models::remove_model(&paths, &engine, &model)
+    })
+    .await;
+    match removed {
+        Ok(Ok(())) => status(State(state), headers).await,
+        Ok(Err(message)) => error(StatusCode::BAD_REQUEST, "bad_request", &message),
+        Err(join_error) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            &join_error.to_string(),
+        ),
     }
 }
 

@@ -130,8 +130,11 @@ pub fn cancel_pack_install(state: Shared<'_>, id: String) {
 }
 
 #[tauri::command]
-pub fn remove_pack(state: Shared<'_>, engine: String, version: String) -> Result<(), String> {
-    crate::packs::remove_pack(&state, &engine, &version)
+pub async fn remove_pack(state: Shared<'_>, engine: String, version: String) -> Result<(), String> {
+    let app = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || crate::packs::remove_pack(&app, &engine, &version))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -262,8 +265,15 @@ pub fn all_models(state: Shared<'_>) -> Vec<ModelRow> {
 }
 
 #[tauri::command]
-pub fn delete_model(state: Shared<'_>, engine: String, model: String) -> Result<(), String> {
-    crate::models::remove_model(&state.paths, &engine, &model)?;
+pub async fn delete_model(state: Shared<'_>, engine: String, model: String) -> Result<(), String> {
+    let paths = state.paths.clone();
+    let engine_for_delete = engine.clone();
+    let model_for_delete = model.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::models::remove_model(&paths, &engine_for_delete, &model_for_delete)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     state.log_line("app", "info", &format!("删除模型 {engine}/{model}"));
     state.emit("models://changed", json!({"engine": engine}));
     Ok(())
@@ -388,8 +398,14 @@ pub fn download_shared_model(
 }
 
 #[tauri::command]
-pub fn delete_shared_model(state: Shared<'_>, repo: String) -> Result<(), String> {
-    crate::sharing::delete_shared(state.inner(), &repo)?;
+pub async fn delete_shared_model(state: Shared<'_>, repo: String) -> Result<(), String> {
+    let app = state.inner().clone();
+    let repo_for_delete = repo.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::sharing::delete_shared(&app, &repo_for_delete)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     state.log_line("app", "info", &format!("删除共享模型 {repo}"));
     state.emit("models://changed", json!({}));
     Ok(())
@@ -455,8 +471,10 @@ pub fn cancel_download(state: Shared<'_>, id: String) {
 }
 
 #[tauri::command]
-pub fn remove_download(state: Shared<'_>, id: String) -> Result<(), String> {
-    state.downloads.remove(&id)
+pub async fn remove_download(state: Shared<'_>, id: String) -> Result<(), String> {
+    state.downloads.remove(&id).await?;
+    state.downloads.emit_all(&state);
+    Ok(())
 }
 
 #[tauri::command]

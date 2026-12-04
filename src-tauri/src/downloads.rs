@@ -118,13 +118,21 @@ impl DownloadManager {
         self.persist();
     }
 
-    pub fn remove(&self, id: &str) -> Result<(), String> {
+    pub async fn remove(&self, id: &str) -> Result<(), String> {
         let runtime = self.tasks.lock().remove(id);
         if let Some(runtime) = runtime {
             runtime.cancel.cancel();
             let destination = PathBuf::from(&runtime.task.destination);
             if destination.exists() && runtime.task.state != "done" {
-                let _ = std::fs::remove_dir_all(&destination);
+                // A multi-GB model directory must never be deleted on the IPC
+                // thread: remove_dir_all can stall long enough to freeze the
+                // whole window while the user is cleaning up a cancelled task.
+                tauri::async_runtime::spawn_blocking(move || {
+                    std::fs::remove_dir_all(&destination)
+                        .map_err(|error| format!("删除下载目录失败：{error}"))
+                })
+                .await
+                .map_err(|error| error.to_string())??;
             }
         }
         self.persist();

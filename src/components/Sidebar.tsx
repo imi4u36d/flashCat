@@ -39,7 +39,7 @@ import {
 
 const PREVIEW_LIMIT = 4;
 
-const primaryNavItems: Array<{
+const navItems: Array<{
   id: PageId;
   label: string;
   icon: IconName;
@@ -48,14 +48,6 @@ const primaryNavItems: Array<{
   { id: "chat", label: "对话", icon: "chat", shortcut: "⌘1" },
   { id: "gallery", label: "画廊", icon: "image", shortcut: "⌘2" },
   { id: "memory", label: "记忆", icon: "brain", shortcut: "⌘7" },
-];
-
-const dockNavItems: Array<{
-  id: PageId;
-  label: string;
-  icon: IconName;
-  shortcut: string;
-}> = [
   { id: "overview", label: "概览", icon: "overview", shortcut: "⌘3" },
   { id: "models", label: "模型", icon: "models", shortcut: "⌘4" },
   { id: "engines", label: "引擎", icon: "engines", shortcut: "⌘5" },
@@ -448,84 +440,58 @@ export function Sidebar() {
             </button>
           </div>
 
-          <nav className="flex shrink-0 flex-col gap-1 px-2.5">
-            <div className="grid grid-cols-3 gap-1">
-              {primaryNavItems.map((item) => {
-                const active = page === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={`${item.label}  ${item.shortcut}`}
-                    onClick={() => setPage(item.id)}
+          <nav className="flex shrink-0 flex-col gap-px px-2.5">
+            {navItems.map((item) => {
+              const active = page === item.id;
+              const engineDotClass =
+                item.id === "engines" && enginePhase !== "stopped"
+                  ? enginePhase === "ready"
+                    ? "bg-good"
+                    : enginePhase === "starting"
+                      ? "bg-warn breathing-dot"
+                      : "bg-bad"
+                  : null;
+              const downloadDot = item.id === "models" && hasActiveDownload;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={`${item.label}  ${item.shortcut}`}
+                  onClick={() => setPage(item.id)}
+                  className={cx(
+                    "flex h-[30px] w-full items-center gap-2 rounded-[8px] px-2 text-left text-[12.5px] transition-colors duration-150 tactile",
+                    active
+                      ? "bg-black/[0.065] font-medium text-ink dark:bg-white/[0.09]"
+                      : "font-normal text-ink2 hover:bg-black/[0.04] hover:text-ink dark:hover:bg-white/[0.05]",
+                  )}
+                >
+                  <Icon
+                    name={item.icon}
+                    size={14}
                     className={cx(
-                      "flex h-[30px] items-center justify-center gap-1.5 rounded-[8px] px-2 text-[12.5px] transition-colors duration-150 tactile",
-                      active
-                        ? "bg-black/[0.065] font-medium text-ink dark:bg-white/[0.09]"
-                        : "font-normal text-ink2 hover:bg-black/[0.04] hover:text-ink dark:hover:bg-white/[0.05]",
+                      "shrink-0 transition-colors duration-150",
+                      active ? "text-accent" : "text-ink3",
                     )}
-                  >
-                    <Icon
-                      name={item.icon}
-                      size={14}
-                      className={cx("shrink-0 transition-colors duration-150", active ? "text-accent" : "text-ink2")}
-                    />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="grid grid-cols-4 gap-0.5">
-              {dockNavItems.map((item) => {
-                const active = page === item.id;
-                const engineDotClass =
-                  item.id === "engines" && enginePhase !== "stopped"
-                    ? enginePhase === "ready"
-                      ? "bg-good"
-                      : enginePhase === "starting"
-                        ? "bg-warn breathing-dot"
-                        : "bg-bad"
-                    : null;
-                const downloadDot = item.id === "models" && hasActiveDownload;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={`${item.label}  ${item.shortcut}`}
-                    onClick={() => setPage(item.id)}
-                    className={cx(
-                      "flex h-[40px] flex-col items-center justify-center gap-[3px] rounded-[8px] transition-colors duration-150 tactile",
-                      active
-                        ? "bg-black/[0.065] font-medium text-ink dark:bg-white/[0.09]"
-                        : "font-normal text-ink2 hover:bg-black/[0.04] hover:text-ink dark:hover:bg-white/[0.05]",
-                    )}
-                  >
-                    <span className="relative inline-flex items-center justify-center">
-                      <Icon
-                        name={item.icon}
-                        size={14.5}
+                  />
+                  <span className="truncate">{item.label}</span>
+                  <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                    {engineDotClass ? (
+                      <span
                         className={cx(
-                          "transition-colors duration-150",
-                          active ? "text-accent" : "text-current",
+                          "h-[5px] w-[5px] rounded-full",
+                          engineDotClass,
                         )}
                       />
-                      {engineDotClass ? (
-                        <span
-                          className={cx(
-                            "absolute -right-1.5 -top-0.5 h-[5px] w-[5px] rounded-full ring-[1.5px] ring-sidebar",
-                            engineDotClass,
-                          )}
-                        />
-                      ) : downloadDot ? (
-                        <span className="breathing-dot absolute -right-1.5 -top-0.5 h-[5px] w-[5px] rounded-full bg-accent ring-[1.5px] ring-sidebar" />
-                      ) : null}
-                    </span>
-                    <span className="text-[10.5px] leading-none">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+                    ) : downloadDot ? (
+                      <span className="breathing-dot h-[5px] w-[5px] rounded-full bg-accent" />
+                    ) : null}
+                    <kbd className="font-mono text-[10px] font-normal text-ink3">
+                      {item.shortcut}
+                    </kbd>
+                  </span>
+                </button>
+              );
+            })}
           </nav>
 
           <div className="mx-3 mt-2.5 mb-1 h-px shrink-0 bg-line" />

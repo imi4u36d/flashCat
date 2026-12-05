@@ -1,0 +1,421 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT — 侧边栏单列改版效果图（仅设计稿，不参与构建） -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>flashCat · 侧边栏单列改版效果图</title>
+<style>
+  :root {
+    --canvas: #ffffff; --sidebar: #f7f7f7; --well: #f4f4f4;
+    --line: rgba(0,0,0,0.08); --line-strong: rgba(0,0,0,0.15);
+    --ink: #171717; --ink2: #525252; --ink3: #8a8a8a;
+    --accent: #c2410c; --accent-fill: #d94e0f; --accent-soft: rgba(217,78,15,0.13);
+    --accent-line: rgba(194,65,12,0.34); --on-accent: #ffffff;
+    --good: #16a34a; --warn: #d97706;
+    --page-bg: #e9e9e7;
+    --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --canvas: #181818; --sidebar: #121212; --well: #222222;
+      --line: rgba(255,255,255,0.08); --line-strong: rgba(255,255,255,0.15);
+      --ink: #f2f2f2; --ink2: #b3b3b3; --ink3: #7c7c7c;
+      --accent: #fb923c; --accent-fill: #f97316; --accent-soft: rgba(249,115,22,0.16);
+      --accent-line: rgba(251,146,60,0.4); --on-accent: #1a1a1a;
+      --good: #22c55e; --warn: #f59e0b;
+      --page-bg: #0c0c0c;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: var(--page-bg); }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    color: var(--ink);
+    padding: 36px 40px 48px;
+    -webkit-font-smoothing: antialiased;
+  }
+  svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+  .page-title { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+  .page-sub { margin-top: 4px; font-size: 12.5px; color: var(--ink3); }
+
+  .frames { display: flex; gap: 36px; margin-top: 24px; flex-wrap: wrap; }
+  .frame { display: flex; flex-direction: column; gap: 10px; }
+  .frame-label { font-size: 12.5px; font-weight: 600; color: var(--ink2); display: flex; align-items: baseline; gap: 8px; }
+  .frame-label small { font-weight: 400; color: var(--ink3); }
+
+  /* 窗口 */
+  .window {
+    width: 880px; height: 620px; border-radius: 12px; overflow: hidden;
+    display: flex; background: var(--canvas);
+    border: 1px solid var(--line);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.05), 0 16px 48px -16px rgba(0,0,0,0.22);
+    position: relative;
+  }
+  .traffic { position: absolute; top: 13px; left: 14px; display: flex; gap: 8px; z-index: 5; }
+  .traffic span { width: 12px; height: 12px; border-radius: 50%; }
+  .traffic .r { background: #ff5f57; } .traffic .y { background: #febc2e; } .traffic .g { background: #28c840; }
+
+  /* 侧栏 */
+  aside {
+    width: 240px; flex-shrink: 0; background: var(--sidebar);
+    border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .drag { height: 52px; flex-shrink: 0; }
+  .inner { display: flex; flex-direction: column; height: 100%; flex: 1; min-height: 0; }
+
+  .newchat-row { display: flex; gap: 6px; padding: 2px 10px 8px; flex-shrink: 0; }
+  .newchat {
+    flex: 1; height: 32px; display: flex; align-items: center; gap: 8px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--canvas);
+    padding: 0 8px; font-size: 12.5px; font-weight: 500; color: var(--ink); cursor: pointer;
+    font-family: inherit;
+  }
+  .newchat:hover { border-color: var(--line-strong); background: rgba(0,0,0,0.03); }
+  .newchat .badge {
+    width: 20px; height: 20px; border-radius: 5px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--accent-fill); color: var(--on-accent);
+  }
+  .newchat kbd { margin-left: auto; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 10px; color: var(--ink3); font-weight: 400; }
+  .sq {
+    width: 32px; height: 32px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); color: var(--ink2); cursor: pointer;
+  }
+
+  /* ===== 导航（两种排法） ===== */
+  .nav { flex-shrink: 0; padding: 0 10px; display: flex; flex-direction: column; gap: 4px; }
+  /* 现款：3 列 + 4 列网格 */
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .grid3 button {
+    height: 30px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+    font-size: 12.5px; font-family: inherit; color: var(--ink2);
+  }
+  .grid3 button.on { background: rgba(0,0,0,0.065); color: var(--ink); font-weight: 500; }
+  .grid3 button.on svg { color: var(--accent); }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+  .grid4 button {
+    height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+    font-size: 10.5px; font-family: inherit; color: var(--ink2);
+  }
+  .grid4 button.on { background: rgba(0,0,0,0.065); color: var(--ink); font-weight: 500; }
+  .grid4 button.on svg { color: var(--accent); }
+  .dotwrap { position: relative; display: inline-flex; }
+  .dot { position: absolute; right: -6px; top: -2px; width: 5px; height: 5px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 1.5px var(--sidebar); }
+
+  /* 单列：整行导航 */
+  .nav-row {
+    height: 30px; width: 100%; display: flex; align-items: center; gap: 8px;
+    border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+    font-size: 12.5px; font-family: inherit; color: var(--ink2); padding: 0 8px; text-align: left;
+  }
+  .nav-row:hover { background: rgba(0,0,0,0.04); color: var(--ink); }
+  .nav-row.on { background: rgba(0,0,0,0.065); color: var(--ink); font-weight: 500; }
+  .nav-row.on svg { color: var(--accent); }
+  .nav-row svg { flex-shrink: 0; color: var(--ink3); }
+  .nav-row.on svg { color: var(--accent); }
+  .nav-row .kbd { margin-left: auto; font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 10px; color: var(--ink3); }
+  .nav-row .dot { position: static; margin-left: 4px; box-shadow: 0 0 0 1.5px var(--sidebar); }
+  .nav-row .tail { margin-left: auto; display: flex; align-items: center; gap: 5px; }
+  .nav-sep { height: 1px; background: var(--line); margin: 8px 12px 6px; flex-shrink: 0; }
+
+  .divider { height: 1px; background: var(--line); margin: 10px 12px 4px; flex-shrink: 0; }
+
+  /* 会话区 */
+  .section-head {
+    height: 30px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+    padding-left: 12px; padding-right: 8px;
+  }
+  .section-head .left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .section-head .title { font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink3); }
+  .count {
+    font-size: 10px; color: var(--ink3); border-radius: 5px; padding: 1px 6px;
+    background: color-mix(in oklab, var(--ink) 5.5%, transparent);
+  }
+  .iconbtn {
+    width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
+    border: 0; border-radius: 6px; background: transparent; color: var(--ink3); cursor: pointer;
+  }
+  .iconbtn:hover { background: var(--well); color: var(--ink); }
+
+  .list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 12px; }
+  .group-label { height: 24px; display: flex; align-items: center; padding-left: 10px; font-size: 11px; font-weight: 500; color: var(--ink3); letter-spacing: 0.02em; }
+  .thread {
+    height: 31px; width: 100%; display: flex; align-items: center; gap: 6px;
+    border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+    font-size: 12.5px; font-family: inherit; color: var(--ink2); padding: 0 8px; text-align: left;
+    position: relative;
+  }
+  .thread:hover { background: rgba(0,0,0,0.04); color: var(--ink); }
+  .thread.on { background: rgba(0,0,0,0.06); color: var(--ink); font-weight: 500; }
+  .thread.on::before {
+    content: ""; position: absolute; left: 4px; top: 50%; transform: translateY(-50%);
+    width: 3px; height: 14px; border-radius: 99px; background: var(--accent);
+  }
+  .thread .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .thread .time { font-size: 10.5px; color: var(--ink3); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .thread .more { opacity: 0; }
+  .thread:hover .more { opacity: 60; }
+  .stream { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+  /* 项目（插件）视图 */
+  .project {
+    height: 30px; width: 100%; display: flex; align-items: center; gap: 7px;
+    border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+    font-size: 12.5px; font-family: inherit; color: var(--ink2); padding: 0 8px; text-align: left;
+  }
+  .project:hover { background: color-mix(in oklab, var(--ink) 4.5%, transparent); }
+  .project.on { font-weight: 500; color: var(--ink); }
+  .project .chev { color: var(--ink3); transition: transform 0.2s var(--ease-spring); }
+  .project.open .chev { transform: rotate(90deg); }
+  .project svg.shrink { flex-shrink: 0; }
+  .project .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .project .actions { display: flex; gap: 2px; opacity: 0; flex-shrink: 0; }
+  .project:hover .actions { opacity: 1; }
+  .children { margin-left: 13px; border-left: 1px solid color-mix(in oklab, var(--line) 70%, transparent); padding-left: 6px; }
+  .showmore { height: 26px; width: 100%; border: 0; background: transparent; cursor: pointer; text-align: left; padding: 0 10px; font-size: 11.5px; font-weight: 300; color: var(--ink3); font-family: inherit; }
+
+  /* 底部 */
+  .bottom {
+    flex-shrink: 0; display: flex; align-items: center; gap: 4px;
+    border-top: 1px solid color-mix(in oklab, var(--line) 70%, transparent);
+    padding: 6px 8px;
+  }
+  .engine {
+    flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; gap: 8px;
+    border: 0; border-radius: 9px; background: transparent; cursor: pointer;
+    padding: 0 8px; font-family: inherit; font-size: 12px; text-align: left;
+  }
+  .engine:hover { background: color-mix(in oklab, var(--ink) 4.5%, transparent); }
+  .engine .status { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .engine .status.ready { background: var(--good); animation: breathe 2.4s ease-in-out infinite; }
+  .engine .name { color: var(--ink2); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bottom .ghost {
+    width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+    border: 0; border-radius: 7px; background: transparent; color: var(--ink2); cursor: pointer; flex-shrink: 0;
+  }
+  .bottom .ghost:hover { background: rgba(0,0,0,0.05); color: var(--ink); }
+
+  /* 主区（示意） */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--canvas); }
+  .chat-head { height: 52px; flex-shrink: 0; display: flex; align-items: center; padding: 0 20px; gap: 8px; }
+  .chat-head .name { font-size: 13px; font-weight: 600; color: var(--ink); }
+  .chat-head .model { font-size: 11px; color: var(--ink3); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; }
+  .chat-body { flex: 1; padding: 8px 28px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+  .msg { max-width: 72%; border-radius: 14px; padding: 10px 14px; font-size: 12.5px; line-height: 1.55; }
+  .msg.user { align-self: flex-end; background: var(--well); color: var(--ink); border-bottom-right-radius: 5px; }
+  .msg.ai { align-self: flex-start; color: var(--ink2); border: 1px solid var(--line); border-radius: 14px; border-bottom-left-radius: 5px; }
+  .composer {
+    margin: 0 24px 18px; height: 88px; border: 1px solid var(--line); border-radius: 14px;
+    background: var(--canvas); display: flex; flex-direction: column; justify-content: space-between; padding: 12px 14px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  }
+  .composer .ph { font-size: 12.5px; color: var(--ink3); }
+  .composer .tools { display: flex; align-items: center; gap: 6px; color: var(--ink3); }
+  .composer .send {
+    margin-left: auto; width: 26px; height: 26px; border-radius: 7px; border: 0; cursor: pointer;
+    background: var(--accent-fill); color: var(--on-accent); display: flex; align-items: center; justify-content: center;
+  }
+
+  .note { margin-top: 18px; font-size: 12px; line-height: 1.7; color: var(--ink2); max-width: 880px; }
+  .note b { color: var(--ink); font-weight: 600; }
+  .note li { margin-left: 18px; }
+</style>
+</head>
+<body>
+
+<div class="page-title">侧边栏单列改版 · 效果图</div>
+<div class="page-sub">左右对照，跟随系统亮/暗色。单列版把「对话 / 画廊 / 记忆 / 概览 / 模型 / 引擎 / 日志」排成一列整行。</div>
+
+<div class="frames">
+
+  <!-- ============ 现款 ============ -->
+  <div class="frame">
+    <div class="frame-label">现款 <small>3 列 + 4 列网格</small></div>
+    <div class="window">
+      <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+      <aside>
+        <div class="drag"></div>
+        <div class="inner">
+          <div class="newchat-row">
+            <button class="newchat">
+              <span class="badge"><svg width="11.5" height="11.5" viewBox="0 0 24 24"><path d="M12.5 5.5H6.6c-1 0-1.8.8-1.8 1.8v10c0 1 .8 1.8 1.8 1.8h10c1 0 1.8-.8 1.8-1.8v-5.9"/><path d="m10.2 13.8.6-2.6L17.2 5a1.7 1.7 0 0 1 2.4 2.4l-6.4 6.4-3 .9Z"/></svg></span>
+              新对话 <kbd>⌘N</kbd>
+            </button>
+            <button class="sq"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.2"/><path d="m15.4 15.4 4.1 4.1"/></svg></button>
+          </div>
+
+          <nav class="nav">
+            <div class="grid3">
+              <button class="on"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M20 12.2c0 3.6-3.6 6.5-8 6.5-1 0-2-.15-2.9-.42L4.5 20l1.2-3.5A6.2 6.2 0 0 1 4 12.2C4 8.6 7.6 5.7 12 5.7s8 2.9 8 6.5Z"/></svg>对话</button>
+              <button><svg width="14" height="14" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><circle cx="8.6" cy="9.5" r="1.4"/><path d="m4.5 17 4.7-4.7 3.3 3.3 2.6-2.6 4.4 4.4"/></svg>画廊</button>
+              <button><svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 3.2c.4 4.4 2.4 6.4 6.8 6.8-4.4.4-6.4 2.4-6.8 6.8-.4-4.4-2.4-6.4-6.8-6.8 4.4-.4 6.4-2.4 6.8-6.8Z" fill="currentColor" stroke="none"/></svg>记忆</button>
+            </div>
+            <div class="grid4">
+              <button><svg width="14.5" height="14.5" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="14" width="6.5" height="6.5" rx="1.6"/></svg>概览</button>
+              <button><svg width="14.5" height="14.5" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.4 7.7 7.6 4.4 7.6-4.4M12 12.1V21"/></svg>模型</button>
+              <button><span class="dotwrap"><svg width="14.5" height="14.5" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.2"/><path d="M9.5 9.5h5v5h-5zM9 2.8v3.2M15 2.8v3.2M9 18v3.2M15 18v3.2M2.8 9h3.2M2.8 15h3.2M18 9h3.2M18 15h3.2"/></svg><span class="dot"></span></span>引擎</button>
+              <button><svg width="14.5" height="14.5" viewBox="0 0 24 24"><path d="M8 6.5h12M8 12h12M8 17.5h12"/><circle cx="4" cy="6.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="0.9" fill="currentColor" stroke="none"/><circle cx="4" cy="17.5" r="0.9" fill="currentColor" stroke="none"/></svg>日志</button>
+            </div>
+          </nav>
+
+          <div class="divider"></div>
+
+          <div class="section-head">
+            <div class="left"><span class="title">最近对话</span><span class="count">8</span></div>
+            <button class="iconbtn"><svg width="13" height="13" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.2"/><path d="m15.4 15.4 4.1 4.1"/></svg></button>
+          </div>
+          <div class="list">
+            <div class="group-label">今天</div>
+            <button class="thread on"><span class="t">引擎启动失败排查</span><span class="time">14:32</span></button>
+            <button class="thread"><span class="t">模型对比测试</span><span class="time">13:05</span></button>
+            <button class="thread"><span class="t">翻译脚本</span><span class="stream"></span></button>
+            <div class="group-label">昨天</div>
+            <button class="thread"><span class="t">侧边栏改版讨论</span><span class="time">昨天</span></button>
+            <button class="thread"><span class="t">Qwen3 部署</span><span class="time">昨天</span></button>
+            <div class="group-label">最近 7 天</div>
+            <button class="thread"><span class="t">Prompt 调优</span><span class="time">3天</span></button>
+            <button class="thread"><span class="t">周报整理</span><span class="time">5天</span></button>
+            <button class="thread"><span class="t">图片批量压缩</span><span class="time">6天</span></button>
+          </div>
+
+          <div class="bottom">
+            <button class="engine">
+              <span class="status ready"></span>
+              <span class="name">llama.cpp</span>
+            </button>
+            <button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M9.5 4.2c0-1 .8-1.7 1.8-1.7s1.7.7 1.7 1.7v1.3h3.2c.7 0 1.2.5 1.2 1.2v3.1H19c1 0 1.7.8 1.7 1.8s-.7 1.7-1.7 1.7h-1.6v3.2c0 .7-.5 1.2-1.2 1.2H13v-1.6c0-1-.8-1.7-1.8-1.7s-1.7.7-1.7 1.7v1.6H6.3c-.7 0-1.2-.5-1.2-1.2v-3.2H3.6c-1 0-1.7-.8-1.7-1.8s.7-1.7 1.7-1.7h1.5V7.9c0-.7.5-1.2 1.2-1.2h3.2V4.2Z"/></svg></button>
+            <button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M19.2 12c0-.5.3-1 .6-1.4l1.1-1.1-1.8-3.1-1.5.5c-.4.2-.9.1-1.3-.1-.4-.3-.7-.6-.8-1.1L15.2 4h-3.6l-.3 1.7c-.1.5-.4.8-.8 1.1-.4.2-.9.3-1.3.1l-1.5-.5-1.8 3.1 1.1 1.1c.3.4.6.9.6 1.4s-.3 1-.6 1.4l-1.1 1.1 1.8 3.1 1.5-.5c.4-.2.9-.1 1.3.1.4.3.7.6.8 1.1l.3 1.7h3.6l.3-1.7c.1-.5.4-.8.8-1.1.4-.2.9-.3 1.3-.1l1.5.5 1.8-3.1-1.1-1.1c-.3-.4-.6-.9-.6-1.4Z"/></svg></button>
+          </div>
+        </div>
+      </aside>
+      <div class="main">
+        <div class="chat-head"><span class="name">引擎启动失败排查</span><span class="model">Qwen3-8B</span></div>
+        <div class="chat-body">
+          <div class="msg user">引擎启动失败了,日志里只有 CUDA out of memory。</div>
+          <div class="msg ai">显存不足。可以先检查是否有残留进程占用,或者把上下文长度调小一些试试。</div>
+          <div class="msg user">调小之后可以启动了,谢谢。</div>
+        </div>
+        <div class="composer">
+          <div class="ph">输入消息…</div>
+          <div class="tools">
+            <svg width="14" height="14" viewBox="0 0 24 24"><path d="M12.5 5.5H6.6c-1 0-1.8.8-1.8 1.8v10c0 1 .8 1.8 1.8 1.8h10c1 0 1.8-.8 1.8-1.8v-5.9"/><path d="m10.2 13.8.6-2.6L17.2 5a1.7 1.7 0 0 1 2.4 2.4l-6.4 6.4-3 .9Z"/></svg>
+            <button class="send"><svg width="13" height="13" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 单列 ============ -->
+  <div class="frame">
+    <div class="frame-label">单列 <small>整行导航,文字完整显示</small></div>
+    <div class="window">
+      <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+      <aside>
+        <div class="drag"></div>
+        <div class="inner">
+          <div class="newchat-row">
+            <button class="newchat">
+              <span class="badge"><svg width="11.5" height="11.5" viewBox="0 0 24 24"><path d="M12.5 5.5H6.6c-1 0-1.8.8-1.8 1.8v10c0 1 .8 1.8 1.8 1.8h10c1 0 1.8-.8 1.8-1.8v-5.9"/><path d="m10.2 13.8.6-2.6L17.2 5a1.7 1.7 0 0 1 2.4 2.4l-6.4 6.4-3 .9Z"/></svg></span>
+              新对话 <kbd>⌘N</kbd>
+            </button>
+            <button class="sq"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.2"/><path d="m15.4 15.4 4.1 4.1"/></svg></button>
+          </div>
+
+          <nav class="nav" style="gap:1px">
+            <button class="nav-row on">
+              <svg width="14" height="14" viewBox="0 0 24 24"><path d="M20 12.2c0 3.6-3.6 6.5-8 6.5-1 0-2-.15-2.9-.42L4.5 20l1.2-3.5A6.2 6.2 0 0 1 4 12.2C4 8.6 7.6 5.7 12 5.7s8 2.9 8 6.5Z"/></svg>
+              对话 <span class="kbd">⌘1</span>
+            </button>
+            <button class="nav-row">
+              <svg width="14" height="14" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><circle cx="8.6" cy="9.5" r="1.4"/><path d="m4.5 17 4.7-4.7 3.3 3.3 2.6-2.6 4.4 4.4"/></svg>
+              画廊 <span class="kbd">⌘2</span>
+            </button>
+            <button class="nav-row">
+              <svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 3.2c.4 4.4 2.4 6.4 6.8 6.8-4.4.4-6.4 2.4-6.8 6.8-.4-4.4-2.4-6.4-6.8-6.8 4.4-.4 6.4-2.4 6.8-6.8Z" fill="currentColor" stroke="none"/></svg>
+              记忆 <span class="kbd">⌘7</span>
+            </button>
+            <button class="nav-row">
+              <svg width="14" height="14" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="14" width="6.5" height="6.5" rx="1.6"/></svg>
+              概览 <span class="kbd">⌘3</span>
+            </button>
+            <button class="nav-row">
+              <svg width="14" height="14" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.4 7.7 7.6 4.4 7.6-4.4M12 12.1V21"/></svg>
+              模型 <span class="tail"><span class="dot" style="background:var(--accent-fill)"></span><span class="kbd">⌘4</span></span>
+            </button>
+            <button class="nav-row">
+              <svg width="14" height="14" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.2"/><path d="M9.5 9.5h5v5h-5zM9 2.8v3.2M15 2.8v3.2M9 18v3.2M15 18v3.2M2.8 9h3.2M2.8 15h3.2M18 9h3.2M18 15h3.2"/></svg>
+              引擎 <span class="tail"><span class="dot"></span><span class="kbd">⌘5</span></span>
+            </button>
+            <button class="nav-row">
+              <svg width="14" height="14" viewBox="0 0 24 24"><path d="M8 6.5h12M8 12h12M8 17.5h12"/><circle cx="4" cy="6.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="0.9" fill="currentColor" stroke="none"/><circle cx="4" cy="17.5" r="0.9" fill="currentColor" stroke="none"/></svg>
+              日志 <span class="kbd">⌘6</span>
+            </button>
+          </nav>
+
+          <div class="divider"></div>
+
+          <div class="section-head">
+            <div class="left"><span class="title">最近对话</span><span class="count">8</span></div>
+            <button class="iconbtn"><svg width="13" height="13" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.2"/><path d="m15.4 15.4 4.1 4.1"/></svg></button>
+          </div>
+          <div class="list">
+            <div class="group-label">今天</div>
+            <button class="thread on"><span class="t">引擎启动失败排查</span><span class="time">14:32</span></button>
+            <button class="thread"><span class="t">模型对比测试</span><span class="time">13:05</span></button>
+            <button class="thread"><span class="t">翻译脚本</span><span class="stream"></span></button>
+            <div class="group-label">昨天</div>
+            <button class="thread"><span class="t">侧边栏改版讨论</span><span class="time">昨天</span></button>
+            <button class="thread"><span class="t">Qwen3 部署</span><span class="time">昨天</span></button>
+            <div class="group-label">最近 7 天</div>
+            <button class="thread"><span class="t">Prompt 调优</span><span class="time">3天</span></button>
+            <button class="thread"><span class="t">周报整理</span><span class="time">5天</span></button>
+          </div>
+
+          <div class="bottom">
+            <button class="engine">
+              <span class="status ready"></span>
+              <span class="name">llama.cpp</span>
+            </button>
+            <button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M9.5 4.2c0-1 .8-1.7 1.8-1.7s1.7.7 1.7 1.7v1.3h3.2c.7 0 1.2.5 1.2 1.2v3.1H19c1 0 1.7.8 1.7 1.8s-.7 1.7-1.7 1.7h-1.6v3.2c0 .7-.5 1.2-1.2 1.2H13v-1.6c0-1-.8-1.7-1.8-1.7s-1.7.7-1.7 1.7v1.6H6.3c-.7 0-1.2-.5-1.2-1.2v-3.2H3.6c-1 0-1.7-.8-1.7-1.8s.7-1.7 1.7-1.7h1.5V7.9c0-.7.5-1.2 1.2-1.2h3.2V4.2Z"/></svg></button>
+            <button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M19.2 12c0-.5.3-1 .6-1.4l1.1-1.1-1.8-3.1-1.5.5c-.4.2-.9.1-1.3-.1-.4-.3-.7-.6-.8-1.1L15.2 4h-3.6l-.3 1.7c-.1.5-.4.8-.8 1.1-.4.2-.9.3-1.3.1l-1.5-.5-1.8 3.1 1.1 1.1c.3.4.6.9.6 1.4s-.3 1-.6 1.4l-1.1 1.1 1.8 3.1 1.5-.5c.4-.2.9-.1 1.3.1.4.3.7.6.8 1.1l.3 1.7h3.6l.3-1.7c.1-.5.4-.8.8-1.1.4-.2.9-.3 1.3-.1l1.5.5 1.8-3.1-1.1-1.1c-.3-.4-.6-.9-.6-1.4Z"/></svg></button>
+          </div>
+        </div>
+      </aside>
+      <div class="main">
+        <div class="chat-head"><span class="name">引擎启动失败排查</span><span class="model">Qwen3-8B</span></div>
+        <div class="chat-body">
+          <div class="msg user">引擎启动失败了,日志里只有 CUDA out of memory。</div>
+          <div class="msg ai">显存不足。可以先检查是否有残留进程占用,或者把上下文长度调小一些试试。</div>
+          <div class="msg user">调小之后可以启动了,谢谢。</div>
+        </div>
+        <div class="composer">
+          <div class="ph">输入消息…</div>
+          <div class="tools">
+            <svg width="14" height="14" viewBox="0 0 24 24"><path d="M12.5 5.5H6.6c-1 0-1.8.8-1.8 1.8v10c0 1 .8 1.8 1.8 1.8h10c1 0 1.8-.8 1.8-1.8v-5.9"/><path d="m10.2 13.8.6-2.6L17.2 5a1.7 1.7 0 0 1 2.4 2.4l-6.4 6.4-3 .9Z"/></svg>
+            <button class="send"><svg width="13" height="13" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="note">
+  <b>单列版要点</b>
+  <ul>
+    <li>7 个页面统一为整行导航(30px 高),图标 + 文字 + 右侧快捷键,不再有 3+4 两种尺寸混排;</li>
+    <li>「对话/画廊/记忆」与「概览/模型/引擎/日志」之间不再需要分隔线,顺序即权重;</li>
+    <li>引擎运行状态点、模型下载中状态点直接跟在文字行右侧,不用再缩小图标;</li>
+    <li>代价:导航区从约 110px 增至约 226px,会话列表可见条数减少约 4 条。</li>
+  </ul>
+</div>
+
+</body>
+</html>

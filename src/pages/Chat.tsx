@@ -20,7 +20,18 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { FamilyMark } from "../components/FamilyMark";
 import { Icon, type IconName } from "../components/Icon";
 import { MarkdownView } from "../components/Markdown";
+import { MissionLiveBar } from "../components/MissionLiveBar";
+import { MissionPanel } from "../components/MissionPanel";
 import { ModelPicker } from "../components/ModelPicker";
+import {
+  PersonaEditorModal,
+  resolvePersonaIcon,
+} from "../components/PersonaEditorModal";
+import {
+  FullPermissionModal,
+  PermissionPicker,
+  useCompactPermission,
+} from "../components/PermissionPicker";
 import { ThinkingSlider } from "../components/ThinkingSlider";
 import { TypedTextarea } from "../components/TypedTextarea";
 import {
@@ -32,18 +43,28 @@ import {
   LocalImage,
   Modal,
   Pill,
+  Popover,
   PulseDot,
   Segmented,
   Slider,
   Spinner,
+  Switch,
   Tag,
   Textarea,
   cx,
+  useClickOutside,
   usePresence,
 } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
-import { copyText, duration, greeting, shortModel, stateLabel } from "../lib/format";
-import type { ChatMessage, EngineView, Settings, SkillView } from "../lib/types";
+import { copyText, duration, greeting, maskToolMarkup, shortModel, stateLabel } from "../lib/format";
+import type {
+  ChatMessage,
+  EngineView,
+  PermissionMode,
+  Persona,
+  Settings,
+  SkillView,
+} from "../lib/types";
 import { useApp, type StreamState } from "../store";
 
 /// 输入框一次最多几张附件：与原生版的视觉输入上限一致。
@@ -71,6 +92,8 @@ export function ChatPage() {
   const chat = useApp((state) => state.snapshot?.chat);
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
   const skillRows = useApp((state) => state.snapshot?.skills) ?? [];
+  const memories = useApp((state) => state.snapshot?.memories) ?? [];
+  const personas = useApp((state) => state.snapshot?.personas) ?? [];
   const workspaces = useApp((state) => state.snapshot?.workspaces) ?? [];
   const activeEngineId = useApp((state) => state.snapshot?.activeEngine);
   const settings = useApp((state) => state.snapshot?.settings);
@@ -79,14 +102,16 @@ export function ChatPage() {
   const switchModel = useApp((state) => state.switchModel);
   const switchingModel = useApp((state) => state.switchingModel);
   const setPage = useApp((state) => state.setPage);
+  const applyChat = useApp((state) => state.applyChat);
   const send = useApp((state) => state.send);
-  const generateImage = useApp((state) => state.generateImage);
   const generateVideo = useApp((state) => state.generateVideo);
   const stop = useApp((state) => state.stop);
   const toast = useApp((state) => state.toast);
   const draft = useApp((state) => state.composerDraft);
   const setDraft = useApp((state) => state.setComposerDraft);
   const phase = useApp((state) => state.chatPhase);
+  const missionPanelOpen = useApp((state) => state.missionPanelOpen);
+  const setMissionPanelOpen = useApp((state) => state.setMissionPanelOpen);
 
   const conversation = chat?.conversation ?? [];
   const activeThreadId = chat?.activeThreadId ?? null;
@@ -116,14 +141,55 @@ export function ChatPage() {
   const [images, setImages] = useState<string[]>([]);
   const [jumpVisible, setJumpVisible] = useState(false);
   const selectedRow = engine?.models.find((row) => row.id === model);
-  const imageCapable = Boolean(
-    engine?.capabilities.includes("image") &&
-      selectedRow?.capabilities.includes("image"),
-  );
+  // Drawing is an app-level capability: the text model decides when a picture
+  // is needed and calls `generate_images`; there is no draw mode in the UI.
   const supportsChat = selectedRow?.capabilities.includes("chat") ?? true;
   const videoCapable = Boolean(selectedRow?.capabilities.includes("video"));
-  const [imageMode, setImageMode] = useState(false);
   const [videoMode, setVideoMode] = useState(false);
+  // Voice replies are a per-conversation switch, not a one-shot mode: every
+  // assistant turn in this thread speaks its final answer while it is on.
+  const [voiceMode, setVoiceMode] = useState(() => Boolean(activeThread?.voiceReplies));
+  const voiceCapable = useMemo(
+    () =>
+      engines.some((row) =>
+        row.models.some((model) =>
+          model.capabilities.some(
+            (capability) => capability === "speech" || capability === "audio",
+          ),
+        ),
+      ),
+    [engines],
+  );
+  useEffect(() => {
+    setVoiceMode(Boolean(activeThread?.voiceReplies));
+  }, [activeThreadId, activeThread?.voiceReplies]);
+  useEffect(() => {
+    if (!voiceCapable) setVoiceMode(false);
+  }, [voiceCapable]);
+  const [extractingMemory, setExtractingMemory] = useState(false);
+  const [chatMemoryEnabled, setChatMemoryEnabled] = useState(
+    () => activeThread?.memoryEnabled ?? true,
+  );
+  useEffect(() => {
+    setChatMemoryEnabled(activeThread?.memoryEnabled ?? true);
+  }, [activeThreadId, activeThread?.memoryEnabled]);
+  // The permission mode is per conversation too: it decides which tool calls
+  // pause for an approval dialog in this thread.
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>(
+    () => activeThread?.permissionMode ?? "default",
+  );
+  useEffect(() => {
+    setPermissionMode(activeThread?.permissionMode ?? "default");
+  }, [activeThreadId, activeThread?.permissionMode]);
+  const [permissionConfirm, setPermissionConfirm] = useState(false);
+  const [draftPersonaId, setDraftPersonaId] = useState<string | null>(
+    () => activeThread?.personaId ?? settings?.defaultPersonaId ?? null,
+  );
+  const [personaEditor, setPersonaEditor] = useState<{
+    open: boolean;
+    target: Persona | null;
+    selectOnCreate: boolean;
+  }>({ open: false, target: null, selectOnCreate: false });
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -134,21 +200,24 @@ export function ChatPage() {
   const pasteEventAt = useRef(0);
 
   useEffect(() => {
-    if (!imageCapable) {
-      setImageMode(false);
-    } else if (!supportsChat && !videoCapable) {
-      setImageMode(true);
-    }
+    // Video is still a mode: only video-only models enter it automatically.
     if (!videoCapable) {
       setVideoMode(false);
-    } else if (!supportsChat && !imageCapable) {
+    } else if (!supportsChat) {
       setVideoMode(true);
+    } else {
+      setVideoMode(false);
     }
-  }, [imageCapable, videoCapable, supportsChat, engine?.id, model]);
+    // Never carry a media mode into another conversation (or a fresh one).
+  }, [videoCapable, supportsChat, engine?.id, model, activeThreadId]);
 
   const visibleMessages = useMemo(
     () => conversation.filter((message) => message.role !== "tool"),
     [conversation],
+  );
+  const enabledMemoryCount = useMemo(
+    () => memories.filter((item) => item.enabled).length,
+    [memories],
   );
 
   // Global skills plus this thread's project skills; a project skill wins over
@@ -192,6 +261,32 @@ export function ChatPage() {
   };
 
   useEffect(() => {
+    if (!activeThread || activeThread.messages.length === 0) {
+      setDraftPersonaId(activeThread?.personaId ?? settings?.defaultPersonaId ?? null);
+    }
+  }, [
+    activeThreadId,
+    activeThread?.personaId,
+    activeThread?.messages.length,
+    settings?.defaultPersonaId,
+  ]);
+
+  // 语音 / 记忆 / 人格这些开关都存在会话上。如果进入对话页时还没有会话，
+  // 先落一个草稿会话，否则这些开关没有地方存，切页后就会被重置。
+  const ensuringDraftRef = useRef(false);
+  useEffect(() => {
+    if (!chat || activeThreadId || ensuringDraftRef.current) return;
+    ensuringDraftRef.current = true;
+    void api
+      .newChat(null)
+      .then((next) => applyChat(next))
+      .catch((error) => toast("error", errorMessage(error)))
+      .finally(() => {
+        ensuringDraftRef.current = false;
+      });
+  }, [chat, activeThreadId, applyChat, toast]);
+
+  useEffect(() => {
     if (stickRef.current) scrollToBottom(scrollRef);
   }, [visibleMessages.length, activeThreadId]);
 
@@ -213,8 +308,102 @@ export function ChatPage() {
     }
   };
 
+  const effectiveMemory = Boolean(settings?.memoryEnabled && chatMemoryEnabled);
+  const activePersonaId =
+    activeThread && activeThread.messages.length > 0
+      ? (activeThread.personaId ?? null)
+      : draftPersonaId;
+  const activePersona = useMemo(
+    () => personas.find((item) => item.id === activePersonaId) ?? null,
+    [personas, activePersonaId],
+  );
+
+  const handleSelectPersona = async (personaId: string | null) => {
+    if (activeThread && activeThread.messages.length > 0) {
+      try {
+        const next = await api.setChatPersona(activeThread.id, personaId);
+        applyChat(next);
+      } catch (error) {
+        toast("error", errorMessage(error));
+      }
+      return;
+    }
+    setDraftPersonaId(personaId);
+    if (activeThread) {
+      try {
+        const next = await api.setChatPersona(activeThread.id, personaId);
+        applyChat(next);
+      } catch (error) {
+        toast("error", errorMessage(error));
+      }
+    }
+    await useApp.getState().updateSettings({ defaultPersonaId: personaId });
+  };
+
+  const toggleVoiceMode = async () => {
+    if (!voiceCapable) {
+      toast("warning", "先安装一个语音模型");
+      return;
+    }
+    const next = !voiceMode;
+    setVoiceMode(next);
+    if (!activeThread) return;
+    try {
+      const nextChat = await api.setChatVoice(activeThread.id, next);
+      applyChat(nextChat);
+    } catch (error) {
+      setVoiceMode(!next);
+      toast("error", errorMessage(error));
+    }
+  };
+
+  const toggleChatMemory = async () => {
+    const next = !chatMemoryEnabled;
+    setChatMemoryEnabled(next);
+    if (!activeThread) return;
+    try {
+      const nextChat = await api.setChatMemory(activeThread.id, next);
+      applyChat(nextChat);
+    } catch (error) {
+      setChatMemoryEnabled(!next);
+      toast("error", errorMessage(error));
+    }
+  };
+
+  const applyPermissionMode = async (mode: PermissionMode) => {
+    const previous = permissionMode;
+    setPermissionMode(mode);
+    if (!activeThread) return;
+    try {
+      const next = await api.setChatPermission(activeThread.id, mode);
+      applyChat(next);
+    } catch (error) {
+      setPermissionMode(previous);
+      toast("error", errorMessage(error));
+    }
+  };
+
+  // Full permission goes through its own confirmation first; everything else
+  // switches immediately. Without an active conversation the pick only lives in
+  // the composer and rides along with the first message.
+  const selectPermissionMode = (mode: PermissionMode) => {
+    if (mode === permissionMode) return;
+    if (mode === "full") {
+      setPermissionConfirm(true);
+      return;
+    }
+    void applyPermissionMode(mode);
+  };
+
   const doSend = async (text: string, attachments: string[]) => {
-    const ok = await send(text, attachments);
+    const ok = await send(
+      text,
+      attachments,
+      effectiveMemory,
+      activePersonaId,
+      voiceMode,
+      permissionMode,
+    );
     if (ok) {
       setDraft("");
       setImages([]);
@@ -226,10 +415,6 @@ export function ChatPage() {
   const submit = async () => {
     const text = draft.trim();
     if (!text && images.length === 0) return;
-    if (!engine || !model) {
-      toast("warning", "先下载并选择一个模型");
-      return;
-    }
     if (streaming) return;
     if (videoMode && videoCapable) {
       const ok = await generateVideo(text, images);
@@ -237,16 +422,14 @@ export function ChatPage() {
         setDraft("");
         setImages([]);
         stickRef.current = true;
+        // One-shot intent: when a chat model is selected, hand the next
+        // message back to it instead of keeping every turn on the video model.
+        if (supportsChat) setVideoMode(false);
       }
       return;
     }
-    if (imageMode && imageCapable) {
-      const ok = await generateImage(text, images);
-      if (ok) {
-        setDraft("");
-        setImages([]);
-        stickRef.current = true;
-      }
+    if (!engine || !model) {
+      toast("warning", "先下载并选择一个模型");
       return;
     }
     const activeRuntime = engines.find((row) => row.active)?.runtime;
@@ -271,6 +454,45 @@ export function ChatPage() {
       return;
     }
     await doSend(text, images);
+  };
+
+  const quickAddMemory = async (content: string) => {
+    const trimmed = content.trim();
+    if (!trimmed) return false;
+    try {
+      const next = await api.addMemory({
+        content: trimmed,
+        category: "moment",
+        threadId: activeThreadId,
+      });
+      const current = useApp.getState().snapshot;
+      if (current) {
+        useApp.setState({ snapshot: { ...current, memories: next } });
+      }
+      return true;
+    } catch (error) {
+      toast("error", errorMessage(error));
+      return false;
+    }
+  };
+
+  const extractThreadMemories = async () => {
+    if (!activeThreadId || !engine || !model || extractingMemory) return;
+    setExtractingMemory(true);
+    try {
+      const added = await api.extractThreadMemories({
+        engine: engine.id,
+        model,
+        threadId: activeThreadId,
+      });
+      if (added.length === 0) {
+        toast("info", "这段对话里暂时没有需要长期记住的新信息");
+      }
+    } catch (error) {
+      toast("error", errorMessage(error));
+    } finally {
+      setExtractingMemory(false);
+    }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -397,7 +619,7 @@ export function ChatPage() {
   return (
     <div
       className={cx(
-        "flex h-full min-h-0 flex-col bg-canvas chat-stage-bg",
+        "relative flex h-full min-h-0 flex-col bg-canvas chat-stage-bg",
         isEmpty && "chat-stage-bg-empty",
       )}
     >
@@ -435,12 +657,27 @@ export function ChatPage() {
           </div>
         ) : (
           <div className="chat-column pb-6 pt-3">
-            {workspaceName ? (
-              <div className="mb-3 flex justify-center">
-                <span className="inline-flex h-[22px] items-center gap-1.5 rounded-full border border-line/70 bg-well/80 px-2.5 text-[11px] font-medium text-ink3">
-                  <Icon name="folder" size={11} />
-                  {workspaceName}
-                </span>
+            {workspaceName || activePersona ? (
+              <div className="mb-3 flex flex-wrap items-center justify-center gap-1.5">
+                {workspaceName ? (
+                  <span className="inline-flex h-[22px] items-center gap-1.5 rounded-full border border-line/70 bg-well/80 px-2.5 text-[11px] font-medium text-ink3">
+                    <Icon name="folder" size={11} />
+                    {workspaceName}
+                  </span>
+                ) : null}
+                {activePersona ? (
+                  <span className="inline-flex h-[22px] items-center gap-1.5 rounded-full border border-accent-line/55 bg-accent-soft/80 px-2.5 text-[11px] font-medium text-accent">
+                    {activePersona.identity?.referenceImages?.[0] ? (
+                      <LocalImage
+                        path={activePersona.identity.referenceImages[0]}
+                        className="h-3.5 w-3.5 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <Icon name={resolvePersonaIcon(activePersona.icon)} size={11} />
+                    )}
+                    {activePersona.name}
+                  </span>
+                ) : null}
               </div>
             ) : null}
             {visibleMessages.map((message) =>
@@ -452,7 +689,14 @@ export function ChatPage() {
                   message={message}
                   turnId={message.id}
                   engine={engine}
+                  voiceMode={voiceMode}
                   stage={message.id === activeTurnId ? (livePhase ?? inferPhase(runtime)) : null}
+                  activePersonaId={activePersona?.id ?? null}
+                  activeIdentityName={
+                    activePersona
+                      ? activePersona.identity?.name || activePersona.name
+                      : settings.assistantIdentity?.name || "默认助手"
+                  }
                   scrollRef={scrollRef}
                   stickRef={stickRef}
                 />
@@ -483,6 +727,7 @@ export function ChatPage() {
         ) : null}
 
         <div className={cx("composer-column", isEmpty && "composer-column-compact")}>
+          <MissionLiveBar />
           <div className="relative">
             {slashSkills.length ? (
               <SlashMenu
@@ -509,33 +754,97 @@ export function ChatPage() {
               onOpenParams={() => setParamsOpen(true)}
               textareaRef={textareaRef}
               onKeyDown={onKeyDown}
-              thinkingMode={settings.thinkingMode}
-              reasoningEffort={settings.reasoningEffort}
-              imageMode={imageMode}
-              imageCapable={imageCapable}
+              thinkingMode={activePersona?.thinkingMode ?? settings.thinkingMode}
+              reasoningEffort={activePersona?.reasoningEffort ?? settings.reasoningEffort}
               videoMode={videoMode}
               videoCapable={videoCapable}
               supportsChat={supportsChat}
-              skillCount={skills.length}
-              slashActive={slashQuery !== null}
-              onToggleImageMode={() => {
-                setImageMode((value) => !value);
-                setVideoMode(false);
-              }}
-              onToggleVideoMode={() => {
-                setVideoMode((value) => !value);
-                setImageMode(false);
-              }}
-              onExitMediaMode={() => {
-                setImageMode(false);
-                setVideoMode(false);
-              }}
-              onThinkingChange={(mode, effort) =>
+              onToggleVideoMode={() => setVideoMode((value) => !value)}
+              onExitMediaMode={() => setVideoMode(false)}
+              voiceMode={voiceMode}
+              voiceCapable={voiceCapable}
+              onToggleVoiceMode={() => void toggleVoiceMode()}
+              permissionMode={permissionMode}
+              onSelectPermissionMode={selectPermissionMode}
+              onThinkingChange={(mode, effort) => {
+                if (activePersona && activePersona.thinkingMode !== null) {
+                  void api
+                    .updatePersona(activePersona.id, {
+                      name: activePersona.name,
+                      tagline: activePersona.tagline,
+                      icon: activePersona.icon,
+                      systemPrompt: activePersona.systemPrompt,
+                      temperature: activePersona.temperature,
+                      topP: activePersona.topP,
+                      topK: activePersona.topK,
+                      minP: activePersona.minP,
+                      presencePenalty: activePersona.presencePenalty,
+                      repetitionPenalty: activePersona.repetitionPenalty,
+                      thinkingMode: mode,
+                      reasoningEffort:
+                        mode === "on"
+                          ? (effort ?? activePersona.reasoningEffort ?? settings.reasoningEffort)
+                          : null,
+                      identity: activePersona.identity,
+                    })
+                    .then((list) => {
+                      const current = useApp.getState().snapshot;
+                      if (current) {
+                        useApp.setState({ snapshot: { ...current, personas: list } });
+                      }
+                    })
+                    .catch((error) => toast("error", errorMessage(error)));
+                  return;
+                }
                 void useApp.getState().updateSettings({
                   thinkingMode: mode,
                   ...(effort ? { reasoningEffort: effort } : {}),
-                })
+                });
+              }}
+              personas={personas}
+              activePersona={activePersona}
+              defaultPersonaId={settings.defaultPersonaId}
+              onSelectPersona={(personaId) => void handleSelectPersona(personaId)}
+              onCreatePersona={() =>
+                setPersonaEditor({ open: true, target: null, selectOnCreate: true })
               }
+              onEditPersona={(persona) =>
+                setPersonaEditor({ open: true, target: persona, selectOnCreate: false })
+              }
+              onOpenPersonaSettings={() => {
+                useApp.getState().setSettingsSection("personas");
+                setPage("settings");
+              }}
+              memoryGlobalEnabled={settings.memoryEnabled}
+              memoryActive={effectiveMemory}
+              memoryAutoExtract={settings.memoryAutoExtract}
+              memoryCaptureMode={settings.memoryCaptureMode}
+              memoryCount={enabledMemoryCount}
+              canExtractMemory={Boolean(
+                activeThreadId &&
+                  visibleMessages.length > 0 &&
+                  engine &&
+                  model &&
+                  !streaming,
+              )}
+              extractingMemory={extractingMemory}
+              onToggleChatMemory={() => void toggleChatMemory()}
+              onToggleMemoryEnabled={(enabled) =>
+                void useApp.getState().updateSettings({ memoryEnabled: enabled })
+              }
+              onToggleMemoryAutoExtract={(enabled) =>
+                void useApp.getState().updateSettings({ memoryAutoExtract: enabled })
+              }
+              onChangeMemoryCaptureMode={(mode) =>
+                void useApp.getState().updateSettings({ memoryCaptureMode: mode })
+              }
+              onQuickAddMemory={quickAddMemory}
+              onExtractMemory={extractThreadMemories}
+              onOpenMemoryPage={() => setPage("memory")}
+              onOpenMemorySettings={() => {
+                useApp.getState().setSettingsSection("memory");
+                setPage("settings");
+              }}
             />
           </div>
           {isEmpty ? (
@@ -594,12 +903,54 @@ export function ChatPage() {
         </div>
       </Modal>
 
+      <FullPermissionModal
+        open={permissionConfirm}
+        onCancel={() => setPermissionConfirm(false)}
+        onConfirm={() => {
+          setPermissionConfirm(false);
+          void applyPermissionMode("full");
+        }}
+      />
+
       <ParamsModal
         open={paramsOpen}
         onClose={() => setParamsOpen(false)}
         settings={settings}
+        activePersona={activePersona}
+        onEditPersona={(persona) => {
+          setParamsOpen(false);
+          setPersonaEditor({ open: true, target: persona, selectOnCreate: false });
+        }}
         onSave={(patch) => void useApp.getState().updateSettings(patch)}
       />
+
+      <PersonaEditorModal
+        open={personaEditor.open}
+        onClose={() =>
+          setPersonaEditor({ open: false, target: null, selectOnCreate: false })
+        }
+        persona={personaEditor.target}
+        settings={settings}
+        onSaved={(_list, savedId) => {
+          if (personaEditor.selectOnCreate && savedId) {
+            void handleSelectPersona(savedId);
+          }
+        }}
+      />
+
+      {missionPanelOpen ? (
+        <>
+          {/* Covers only the chat column: the native browser on the right keeps
+              showing the page the AI is reading while this panel is open. */}
+          <div
+            className="absolute inset-0 z-30 bg-[color-mix(in_oklab,var(--ink)_5%,transparent)] animate-fade-in"
+            onClick={() => setMissionPanelOpen(false)}
+          />
+          <div className="absolute bottom-3 right-3 top-3 z-40 w-[min(420px,calc(100%-24px))] overflow-hidden rounded-[16px] border border-line bg-canvas shadow-[0_22px_60px_-18px_rgba(0,0,0,0.45)] animate-pop-in">
+            <MissionPanel onClose={() => setMissionPanelOpen(false)} />
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -819,25 +1170,38 @@ const AssistantMessage = memo(function AssistantMessage({
   message,
   turnId,
   engine,
+  voiceMode,
   stage,
+  activePersonaId,
+  activeIdentityName,
   scrollRef,
   stickRef,
 }: {
   message: ChatMessage;
   turnId: string;
   engine: EngineView | null;
+  /** 语音模式下只留语音与正文：思考和工具调用不上屏。 */
+  voiceMode: boolean;
   /** 启动 / 准备阶段（与原生 chatStartupStage 对齐）；有工作步骤后不再显示。 */
   stage: string | null;
+  activePersonaId: string | null;
+  activeIdentityName: string;
   scrollRef: RefObject<HTMLDivElement | null>;
   stickRef: RefObject<boolean>;
 }) {
   const stream = useApp((state) => state.streaming[turnId]);
-  const content = stream?.content ?? message.content;
+  // Also mask persisted messages: a round whose wire text slipped past the
+  // backend parser (an unclosed `<tool_call>`, an echoed `tool_response`) must
+  // not stay visible in history.
+  const content = maskToolMarkup(stream ? stream.content : message.content);
   const reasoning = stream?.reasoning || message.reasoning || "";
   const streaming = Boolean(stream);
   /// 正文还没开始：思考仍是活尾巴；正文开始后这段思考就定型了。
   const liveReasoning = streaming && !content;
   const [reasoningOpen, setReasoningOpen] = useState(false);
+  /// 工具行与思考行一样默认收起；状态放在消息层，流式结束换成 ToolCalls
+  /// 时不至于把用户手动展开的内容又收回去。
+  const [toolsOpen, setToolsOpen] = useState(false);
   const wasStreamingRef = useRef(streaming);
 
   const handleStreamRender = useCallback(() => {
@@ -857,7 +1221,29 @@ const AssistantMessage = memo(function AssistantMessage({
       return;
     }
     scrollToBottomNow(scrollRef);
-  }, [stream?.reasoning, stream?.tools.length, streaming, scrollRef, stickRef]);
+  }, [
+    stream?.reasoning,
+    stream?.tools.length,
+    stream?.speech.length,
+    streaming,
+    scrollRef,
+    stickRef,
+  ]);
+
+  /// 语音回复边生成边合成：流式期间逐段出现，原生播放器按顺序连播；
+  /// 结束后换成消息上持久化的同一组路径（key 相同，气泡不会重挂载）。
+  const speechChunks = stream?.speech?.length
+    ? stream.speech
+    : message.speechPaths?.length
+      ? message.speechPaths.map((path) => ({
+          path,
+          // One note (the last segment's length) is misleading for a chunked
+          // reply; each bubble shows its own clip length instead.
+          note: message.speechPaths.length === 1 ? message.speechNote : null,
+        }))
+      : message.speechPath
+        ? [{ path: message.speechPath, note: message.speechNote }]
+        : [];
 
   const tokens = message.completionTokens ?? 0;
   const details = stream
@@ -899,7 +1285,7 @@ const AssistantMessage = memo(function AssistantMessage({
         ) : null}
       </div>
 
-      {reasoning ? (
+      {!voiceMode && reasoning ? (
         <ReasoningRow
           text={reasoning}
           live={liveReasoning}
@@ -909,13 +1295,34 @@ const AssistantMessage = memo(function AssistantMessage({
         />
       ) : null}
 
-      {stream?.tools.length ? (
-        <StreamingToolList tools={stream.tools} />
-      ) : message.toolCalls.length ? (
-        <ToolCalls calls={message.toolCalls} results={message.toolResults} />
+      {!voiceMode && stream?.tools.length ? (
+        <StreamingToolList
+          tools={stream.tools}
+          open={toolsOpen}
+          onToggle={() => setToolsOpen((value) => !value)}
+        />
+      ) : !voiceMode && message.toolCalls.length ? (
+        <ToolCalls
+          calls={message.toolCalls}
+          results={message.toolResults}
+          open={toolsOpen}
+          onToggle={() => setToolsOpen((value) => !value)}
+        />
       ) : null}
 
-      <MessageMedia message={message} />
+      <MessageMedia
+        message={message}
+        activePersonaId={activePersonaId}
+        activeIdentityName={activeIdentityName}
+      />
+
+      {speechChunks.length ? (
+        <div className="mb-2 space-y-1.5">
+          {speechChunks.map((chunk) => (
+            <AudioBubble key={chunk.path} path={chunk.path} note={chunk.note} />
+          ))}
+        </div>
+      ) : null}
 
       {content ? (
         <MarkdownView
@@ -941,6 +1348,9 @@ const AssistantMessage = memo(function AssistantMessage({
       ) : (
         <div className="mt-2 flex h-[24px] items-center gap-1.5 text-[11px] text-ink3">
           {content || message.error ? <CopyButtonIcon text={content} label="复制回答" /> : null}
+          {content && !message.speechPath && !(message.speechPaths?.length) ? (
+            <SpeakButton text={content} />
+          ) : null}
           {message.finishReason === "length" ? (
             <Pill tone="warn" className="h-[17px] px-1.5 text-[8.5px]">
               达到输出上限
@@ -1055,26 +1465,82 @@ function ReasoningRow({
   );
 }
 
-function MessageMedia({ message }: { message: ChatMessage }) {
+function MessageMedia({
+  message,
+  activePersonaId,
+  activeIdentityName,
+}: {
+  message: ChatMessage;
+  activePersonaId: string | null;
+  activeIdentityName: string;
+}) {
   const toast = useApp((state) => state.toast);
+  const [lockingPath, setLockingPath] = useState<string | null>(null);
   const paths = message.imagePaths.length
     ? message.imagePaths
     : message.imagePath
       ? [message.imagePath]
       : [];
+  // A recalled sticker is sent with an "表情包" caption; give it a small
+  // bubble and keep the "set as portrait" affordance away from it.
+  const sticker = (message.imageNote ?? "").startsWith("表情包");
   if (!paths.length && !message.videoPath) return null;
   const open = (path: string) => {
     void api.openPath(path).catch((error) => toast("error", errorMessage(error)));
   };
+  const lockPortrait = async (path: string) => {
+    setLockingPath(path);
+    try {
+      const res = await api.setIdentityReference({
+        personaId: activePersonaId,
+        path,
+        seed: message.imageSeed ?? null,
+        model: message.imageModel ?? null,
+        setPrimary: true,
+      });
+      const current = useApp.getState().snapshot;
+      if (current) {
+        if (res.personaId) {
+          useApp.setState({
+            snapshot: {
+              ...current,
+              personas: current.personas.map((item) =>
+                item.id === res.personaId ? { ...item, identity: res.identity } : item,
+              ),
+            },
+          });
+        } else {
+          useApp.setState({
+            snapshot: {
+              ...current,
+              settings: { ...current.settings, assistantIdentity: res.identity },
+            },
+          });
+        }
+      }
+      const seedHint = res.identity.imageSeed ? `（seed ${res.identity.imageSeed}）` : "";
+      toast("success", `已设为「${activeIdentityName}」的形象照${seedHint}`);
+    } catch (error) {
+      toast("error", errorMessage(error));
+    } finally {
+      setLockingPath(null);
+    }
+  };
   return (
     <div className="mb-2">
       {paths.length ? (
-        <div className={paths.length === 1 ? "max-w-[440px]" : "flex flex-wrap gap-1.5"}>
+        <div
+          className={
+            paths.length === 1
+              ? sticker
+                ? "max-w-[180px]"
+                : "max-w-[440px]"
+              : "flex flex-wrap gap-1.5"
+          }
+        >
           {paths.map((path, index) => (
-            <button
+            <div
               key={path}
-              type="button"
-              onClick={() => open(path)}
               className="group relative overflow-hidden rounded-[12px] border border-line bg-well"
               style={
                 paths.length === 1
@@ -1082,20 +1548,43 @@ function MessageMedia({ message }: { message: ChatMessage }) {
                   : { width: 164, height: 164 }
               }
             >
-              <LocalImage
-                path={path}
-                className={
-                  paths.length === 1
-                    ? "max-h-[440px] w-full object-contain"
-                    : "h-full w-full object-cover"
-                }
-              />
+              <button
+                type="button"
+                onClick={() => open(path)}
+                className="block h-full w-full"
+              >
+                <LocalImage
+                  path={path}
+                  className={
+                    paths.length === 1
+                      ? sticker
+                        ? "max-h-[180px] w-full object-contain"
+                        : "max-h-[440px] w-full object-contain"
+                      : "h-full w-full object-cover"
+                  }
+                />
+              </button>
               {paths.length > 1 ? (
-                <span className="absolute left-1.5 top-1.5 rounded-full bg-black/45 px-1.5 py-px font-mono text-[9px] text-white">
+                <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-full bg-black/45 px-1.5 py-px font-mono text-[9px] text-white">
                   {index + 1}
                 </span>
               ) : null}
-            </button>
+              {!sticker ? (
+                <button
+                  type="button"
+                  disabled={lockingPath === path}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void lockPortrait(path);
+                  }}
+                  title={`将这张照片与 seed 设为「${activeIdentityName}」的形象照证据`}
+                  className="absolute bottom-2 right-2 inline-flex h-[24px] items-center gap-1 rounded-full bg-black/60 px-2.5 text-[10.5px] font-medium text-white opacity-0 backdrop-blur-sm transition-opacity duration-150 hover:bg-black/80 group-hover:opacity-100 disabled:opacity-60"
+                >
+                  <Icon name="persona" size={11} />
+                  <span>{lockingPath === path ? "保存中…" : "设为形象照"}</span>
+                </button>
+              ) : null}
+            </div>
           ))}
         </div>
       ) : null}
@@ -1131,30 +1620,137 @@ function MessageMedia({ message }: { message: ChatMessage }) {
   );
 }
 
-function StreamingToolList({ tools }: { tools: StreamState["tools"] }) {
-  const [open, setOpen] = useState(true);
+/// A WeChat-style voice message: one compact bubble whose width follows the
+/// clip length, a speaker with live sound bars while it plays, and the duration
+/// inside the bubble. Playback itself is native (see `audio.rs`), so the bubble
+/// only mirrors `speech://state` and never has to fight the webview autoplay
+/// policy.
+function AudioBubble({ path, note }: { path: string; note?: string | null }) {
+  const toast = useApp((state) => state.toast);
+  const playback = useApp((state) => state.speechPlayback);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [duration, setDuration] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const playing = Boolean(playback?.playing && playback.path === path);
+
+  const toggle = async () => {
+    if (failed || busy) return;
+    setBusy(true);
+    try {
+      if (playing) {
+        await api.stopSpeech();
+      } else {
+        await api.playSpeech(path);
+      }
+    } catch (error) {
+      setFailed(true);
+      toast("error", errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const seconds = duration > 0 ? Math.max(1, Math.round(duration)) : 0;
+  // WeChat stretches the bubble with the clip; cap it so a long answer does not
+  // become a full-width bar.
+  const width = Math.min(280, Math.max(132, 112 + seconds * 4));
+
+  return (
+    <div className="flex items-end gap-2">
+      <button
+        type="button"
+        onClick={() => void toggle()}
+        disabled={busy || failed}
+        title={note ?? "语音消息"}
+        aria-label={
+          failed ? "语音无法播放" : playing ? "停止播放语音" : "播放语音"
+        }
+        aria-pressed={playing}
+        className={cx(
+          "flex h-[38px] items-center gap-2 rounded-[11px] border px-3 text-left transition-[width,background-color,border-color,color] duration-200 ease-[var(--ease-spring-out)] tactile",
+          playing
+            ? "border-accent-line bg-accent-soft text-accent"
+            : "border-line bg-[var(--surface-grad)] text-ink2 hover:border-accent-line/60 hover:text-ink",
+          failed && "opacity-55",
+        )}
+        style={{ width }}
+      >
+        <Icon name="speaker" size={15} className="shrink-0" />
+        <span className="flex h-[14px] items-center gap-[2.5px]">
+          {[0, 1, 2].map((index) => (
+            <span
+              key={index}
+              className={cx(
+                "w-[2px] rounded-full bg-current",
+                playing && "voice-bar-live",
+              )}
+              style={{
+                height: 12,
+                transform: playing ? undefined : `scaleY(${[0.35, 0.7, 0.5][index]})`,
+                animationDelay: `${index * 130}ms`,
+              }}
+            />
+          ))}
+        </span>
+        <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums">
+          {failed ? "无法播放" : seconds ? `${seconds}″` : "…"}
+        </span>
+      </button>
+      <audio
+        ref={audioRef}
+        src={convertFileSrc(path)}
+        preload="metadata"
+        className="hidden"
+        onLoadedMetadata={(event) => {
+          const value = event.currentTarget.duration;
+          if (Number.isFinite(value)) setDuration(value);
+        }}
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
+}
+
+function StreamingToolList({
+  tools,
+  open,
+  onToggle,
+}: {
+  tools: StreamState["tools"];
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const active = tools.find((tool) => tool.status === "running");
+  const latest = active ?? tools[tools.length - 1];
+  const tail = latest ? toolDisplayName(latest.name) : "";
   return (
     <div className="mb-2.5">
       <button
         type="button"
-        onClick={() => setOpen((value) => !value)}
-        className="flex h-[26px] w-full items-center gap-2 text-left text-ink2 transition-colors hover:text-ink"
+        onClick={onToggle}
+        className="flex h-[24px] w-full items-center gap-1.5 text-left transition-colors hover:text-ink"
       >
-        <Icon name="tool" size={12} className="text-ink3" />
-        <span className="text-[12px] font-medium">
-          工具调用 {tools.length} 项
-        </span>
-        <span className="ml-auto flex items-center gap-1 text-[11px] text-ink3">
-          {open ? "收起" : "展开"}
-          <Icon
-            name="chevronRight"
-            size={10}
-            className={cx(
-              "transition-transform duration-200 ease-[var(--ease-spring)]",
-              open && "rotate-90",
-            )}
-          />
-        </span>
+        <Icon name="tool" size={11.5} className="shrink-0 text-ink3" />
+        {active ? (
+          <span className="shimmer-label shrink-0 text-[12.5px] font-medium">正在调用</span>
+        ) : (
+          <span className="shrink-0 text-[12.5px] font-medium text-ink2">工具调用</span>
+        )}
+        <span className="shrink-0 font-mono text-[11px] text-ink3">{tools.length} 项</span>
+        {tail ? (
+          <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3">{tail}</span>
+        ) : (
+          <span className="flex-1" />
+        )}
+        <Icon
+          name="chevronRight"
+          size={10}
+          className={cx(
+            "shrink-0 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
+            open && "rotate-90",
+          )}
+        />
       </button>
       <Collapsible open={open}>
         <div className="mt-1.5 space-y-2 border-l-2 border-line pl-3">
@@ -1168,7 +1764,9 @@ function StreamingToolList({ tools }: { tools: StreamState["tools"] }) {
                     <Icon name="check" size={11} className="text-good" />
                   </span>
                 )}
-                <Tag>{tool.name}</Tag>
+                <span title={tool.name}>
+                  <Tag>{toolDisplayName(tool.name)}</Tag>
+                </span>
                 <span className="truncate font-mono text-[11px] text-ink3">
                   {tool.arguments}
                 </span>
@@ -1189,39 +1787,46 @@ function StreamingToolList({ tools }: { tools: StreamState["tools"] }) {
 function ToolCalls({
   calls,
   results = [],
+  open,
+  onToggle,
 }: {
   calls: ChatMessage["toolCalls"];
   results?: ChatMessage["toolResults"];
+  open: boolean;
+  onToggle: () => void;
 }) {
-  const [open, setOpen] = useState(calls.length <= 2);
   if (!calls.length) return null;
+  const summary = [...new Set(calls.map((call) => toolDisplayName(call.name || "tool")))].join(
+    " · ",
+  );
   return (
     <div className="mb-2.5">
       <button
         type="button"
-        onClick={() => setOpen((value) => !value)}
-        className="flex h-[26px] w-full items-center gap-2 text-left text-ink2 transition-colors hover:text-ink"
+        onClick={onToggle}
+        className="flex h-[24px] w-full items-center gap-1.5 text-left transition-colors hover:text-ink"
       >
-        <Icon name="tool" size={12} className="text-ink3" />
-        <span className="text-[12px] font-medium">工具调用 {calls.length} 项</span>
-        <span className="ml-auto flex items-center gap-1 text-[11px] text-ink3">
-          {open ? "收起" : "展开"}
-          <Icon
-            name="chevronRight"
-            size={10}
-            className={cx(
-              "transition-transform duration-200 ease-[var(--ease-spring)]",
-              open && "rotate-90",
-            )}
-          />
-        </span>
+        <Icon name="tool" size={11.5} className="shrink-0 text-ink3" />
+        <span className="shrink-0 text-[12.5px] font-medium text-ink2">工具调用</span>
+        <span className="shrink-0 font-mono text-[11px] text-ink3">{calls.length} 项</span>
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3">{summary}</span>
+        <Icon
+          name="chevronRight"
+          size={10}
+          className={cx(
+            "shrink-0 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
+            open && "rotate-90",
+          )}
+        />
       </button>
       <Collapsible open={open}>
         <div className="mt-1.5 space-y-2.5 border-l-2 border-line pl-3">
           {calls.map((call) => (
             <div key={call.id || call.name} className="py-0.5">
               <div className="flex items-center gap-2">
-                <Tag>{call.name || "tool"}</Tag>
+                <span title={call.name || "tool"}>
+                  <Tag>{toolDisplayName(call.name || "tool")}</Tag>
+                </span>
                 <span className="truncate font-mono text-[11px] text-ink3">{call.id}</span>
               </div>
               <pre className="selectable mt-1.5 max-h-[120px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[11px] leading-[1.55] text-ink2">
@@ -1265,6 +1870,55 @@ function CopyButtonIcon({ text, label }: { text: string; label: string }) {
       ) : (
         <Icon name="copy" size={11} />
       )}
+    </button>
+  );
+}
+
+/// Fallback for replies that were written before a speech model existed, or
+/// when the model chose not to call `generate_speech`. The first click
+/// synthesizes through the same helper; later clicks start or stop native
+/// playback.
+function SpeakButton({ text }: { text: string }) {
+  const toast = useApp((state) => state.toast);
+  const playback = useApp((state) => state.speechPlayback);
+  const [busy, setBusy] = useState(false);
+  const [path, setPath] = useState<string | null>(null);
+  const playing = Boolean(path && playback?.playing && playback.path === path);
+
+  const toggle = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (playing) {
+        await api.stopSpeech();
+      } else if (path) {
+        await api.playSpeech(path);
+      } else {
+        const next = await api.synthesizeSpeech({ text });
+        setPath(next);
+        await api.playSpeech(next);
+      }
+    } catch (error) {
+      toast("error", errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      title={playing ? "停止朗读" : "用语音朗读这条回复"}
+      aria-label={playing ? "停止朗读这条回复" : "用语音朗读这条回复"}
+      aria-pressed={playing}
+      onClick={() => void toggle()}
+      disabled={busy}
+      className={cx(
+        "flex h-[20px] w-[20px] items-center justify-center rounded-[5px] text-ink3 transition-colors hover:bg-well hover:text-ink tactile disabled:opacity-50",
+        playing && "text-accent",
+      )}
+    >
+      {busy ? <Spinner size={11} /> : <Icon name="speaker" size={11} />}
     </button>
   );
 }
@@ -1349,17 +2003,39 @@ function Composer({
   onKeyDown,
   thinkingMode,
   reasoningEffort,
-  imageMode,
-  imageCapable,
   videoMode,
   videoCapable,
   supportsChat,
-  skillCount,
-  slashActive,
-  onToggleImageMode,
   onToggleVideoMode,
   onExitMediaMode,
+  voiceMode,
+  voiceCapable,
+  onToggleVoiceMode,
+  permissionMode,
+  onSelectPermissionMode,
   onThinkingChange,
+  personas,
+  activePersona,
+  defaultPersonaId,
+  onSelectPersona,
+  onCreatePersona,
+  onEditPersona,
+  onOpenPersonaSettings,
+  memoryGlobalEnabled,
+  memoryActive,
+  memoryAutoExtract,
+  memoryCaptureMode,
+  memoryCount,
+  canExtractMemory,
+  extractingMemory,
+  onToggleChatMemory,
+  onToggleMemoryEnabled,
+  onToggleMemoryAutoExtract,
+  onChangeMemoryCaptureMode,
+  onQuickAddMemory,
+  onExtractMemory,
+  onOpenMemoryPage,
+  onOpenMemorySettings,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -1380,24 +2056,63 @@ function Composer({
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   thinkingMode: Settings["thinkingMode"];
   reasoningEffort: Settings["reasoningEffort"];
-  imageMode: boolean;
-  imageCapable: boolean;
   videoMode: boolean;
   videoCapable: boolean;
   supportsChat: boolean;
-  skillCount: number;
-  slashActive: boolean;
-  onToggleImageMode: () => void;
   onToggleVideoMode: () => void;
   onExitMediaMode: () => void;
+  voiceMode: boolean;
+  voiceCapable: boolean;
+  onToggleVoiceMode: () => void;
+  permissionMode: PermissionMode;
+  onSelectPermissionMode: (mode: PermissionMode) => void;
   onThinkingChange: (mode: Settings["thinkingMode"], effort?: Settings["reasoningEffort"]) => void;
+  personas: Persona[];
+  activePersona: Persona | null;
+  defaultPersonaId: string | null;
+  onSelectPersona: (personaId: string | null) => void;
+  onCreatePersona: () => void;
+  onEditPersona: (persona: Persona) => void;
+  onOpenPersonaSettings: () => void;
+  memoryGlobalEnabled: boolean;
+  memoryActive: boolean;
+  memoryAutoExtract: boolean;
+  memoryCaptureMode: Settings["memoryCaptureMode"];
+  memoryCount: number;
+  canExtractMemory: boolean;
+  extractingMemory: boolean;
+  onToggleChatMemory: () => void;
+  onToggleMemoryEnabled: (enabled: boolean) => void;
+  onToggleMemoryAutoExtract: (enabled: boolean) => void;
+  onChangeMemoryCaptureMode: (mode: Settings["memoryCaptureMode"]) => void;
+  onQuickAddMemory: (content: string) => Promise<boolean>;
+  onExtractMemory: () => Promise<void>;
+  onOpenMemoryPage: () => void;
+  onOpenMemorySettings: () => void;
 }) {
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [personaOpen, setPersonaOpen] = useState(false);
+  const assistantIdentity = useApp((state) => state.snapshot?.settings.assistantIdentity);
+  const [quickNote, setQuickNote] = useState("");
+  const [quickSaving, setQuickSaving] = useState(false);
+  const closeMemory = useCallback(() => setMemoryOpen(false), []);
+  const closePersona = useCallback(() => setPersonaOpen(false), []);
+  const memoryRef = useClickOutside<HTMLDivElement>(closeMemory);
+  const personaRef = useClickOutside<HTMLDivElement>(closePersona);
   const canSend = value.trim().length > 0 || images.length > 0;
   const startingEngine =
     !streaming &&
     (switchingModel ||
       (runtime && (runtime.state === "starting" || runtime.state === "loading")));
-  const showBanner = !streaming && (videoMode || imageMode || startingEngine);
+  // Full permission keeps a line above the composer while the conversation is
+  // idle: it is the only mode where a delete no longer stops to ask.
+  const showBanner =
+    !streaming &&
+    (videoMode || voiceMode || permissionMode === "full" || startingEngine);
+  // Measured on the bottom row below: the permission label yields first when
+  // the row gets too narrow, ahead of the model and thinking tray.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const compactPermission = useCompactPermission(rowRef);
 
   return (
     <div
@@ -1426,21 +2141,33 @@ function Composer({
                 </button>
               ) : null}
             </>
-          ) : imageMode ? (
+          ) : voiceMode ? (
             <>
-              <Icon name="image" size={12.5} className="shrink-0 text-accent" />
+              <Icon name="speaker" size={12.5} className="shrink-0 text-accent" />
               <span className="min-w-0 flex-1 truncate">
-                图像生成 · 1024×1024 · 发送后生成画面
+                语音回复 · 每条回答都会发语音，动作/旁白自动跳过
               </span>
-              {supportsChat ? (
-                <button
-                  type="button"
-                  onClick={onExitMediaMode}
-                  className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
-                >
-                  退出
-                </button>
-              ) : null}
+              <button
+                type="button"
+                onClick={onToggleVoiceMode}
+                className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
+              >
+                关闭
+              </button>
+            </>
+          ) : permissionMode === "full" ? (
+            <>
+              <Icon name="warning" size={12.5} className="shrink-0 text-warn" />
+              <span className="min-w-0 flex-1 truncate text-ink">
+                完全权限 · 写入和删除都直接执行，不再询问
+              </span>
+              <button
+                type="button"
+                onClick={() => onSelectPermissionMode("default")}
+                className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
+              >
+                恢复默认
+              </button>
             </>
           ) : startingEngine ? (
             <>
@@ -1490,17 +2217,15 @@ function Composer({
           placeholder={
             videoMode
               ? "描述想生成的视频…"
-              : imageMode
-                ? "描述想生成的画面…"
-                : skillCount
-                  ? "问问 FlashCat，或输入 / 使用技能"
-                  : "问问 FlashCat"
+              : voiceMode
+                ? "想让她用语音回答什么？"
+                : ""
           }
           textareaRef={textareaRef}
         />
       </div>
 
-      <div className="flex items-center gap-2 px-2 pb-2 pt-0.5">
+      <div ref={rowRef} className="flex items-center gap-2 px-2 pb-2 pt-0.5">
         <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
@@ -1511,45 +2236,11 @@ function Composer({
           >
             <Icon name="plus" size={15} strokeWidth={1.8} />
           </button>
-          {skillCount ? (
-            <button
-              type="button"
-              onClick={() => {
-                onChange("/");
-                window.requestAnimationFrame(() => textareaRef.current?.focus());
-              }}
-              title="使用技能  /"
-              className={cx(
-                "flex h-[30px] w-[30px] items-center justify-center rounded-full transition-colors duration-150 tactile",
-                slashActive
-                  ? "bg-accent-soft text-accent"
-                  : "text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink",
-              )}
-            >
-              <Icon name="slash" size={14.5} strokeWidth={1.65} />
-            </button>
-          ) : null}
-          {imageCapable ? (
-            <button
-              type="button"
-              onClick={onToggleImageMode}
-              title={imageMode ? "切换到对话模式" : "切换到画图模式"}
-              className={cx(
-                "inline-flex h-[28px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 tactile",
-                imageMode
-                  ? "border-accent-line/60 bg-accent-soft text-accent"
-                  : "border-transparent text-ink3 hover:bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)] hover:text-ink2",
-              )}
-            >
-              <Icon name="image" size={12.5} />
-              画图
-            </button>
-          ) : null}
           {videoCapable ? (
             <button
               type="button"
               onClick={onToggleVideoMode}
-              title={videoMode ? "切换到对话模式" : "切换到视频模式"}
+              title={videoMode ? "切换到对话模式" : "切换到视频模式（只生成下一段）"}
               className={cx(
                 "inline-flex h-[28px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 tactile",
                 videoMode
@@ -1561,6 +2252,419 @@ function Composer({
               视频
             </button>
           ) : null}
+          {voiceCapable && !videoMode ? (
+            <button
+              type="button"
+              onClick={onToggleVoiceMode}
+              title={
+                voiceMode
+                  ? "本对话语音回复已开启，点击关闭"
+                  : "语音回复：本对话每条回答都用语音发给你，动作/旁白会自动跳过"
+              }
+              className={cx(
+                "inline-flex h-[28px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 tactile",
+                voiceMode
+                  ? "border-accent-line/60 bg-accent-soft text-accent"
+                  : "border-transparent text-ink3 hover:bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)] hover:text-ink2",
+              )}
+            >
+              <Icon name="speaker" size={12.5} />
+              语音
+            </button>
+          ) : null}
+          <div className="relative" ref={memoryRef}>
+            {memoryGlobalEnabled ? (
+              <div
+                className={cx(
+                  "inline-flex h-[28px] items-center rounded-full border transition-colors duration-150",
+                  memoryActive
+                    ? "border-accent-line/55 bg-accent-soft/85 text-accent"
+                    : "border-transparent text-ink3 hover:bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)] hover:text-ink2",
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={onToggleChatMemory}
+                  title={
+                    memoryActive
+                      ? `本对话记忆已开启（${memoryCount} 条），点击暂停本次记忆`
+                      : "本对话记忆已暂停，点击重新开启"
+                  }
+                  className="inline-flex h-full items-center gap-1.5 rounded-l-full pl-2.5 pr-1.5 text-[12px] font-medium tactile"
+                >
+                  <Icon name="brain" size={12.5} />
+                  <span>记忆</span>
+                  {memoryActive && memoryCount > 0 ? (
+                    <span className="num text-[10.5px] opacity-80">{memoryCount}</span>
+                  ) : null}
+                </button>
+                <span
+                  aria-hidden="true"
+                  className={cx(
+                    "h-3 w-px",
+                    memoryActive ? "bg-accent-line/50" : "bg-line",
+                  )}
+                />
+                <button
+                  type="button"
+                  onClick={() => setMemoryOpen((open) => !open)}
+                  aria-label="记忆选项"
+                  aria-expanded={memoryOpen}
+                  title="记忆选项"
+                  className="inline-flex h-full items-center justify-center rounded-r-full pl-1 pr-2 opacity-75 transition-opacity hover:opacity-100 tactile"
+                >
+                  <Icon
+                    name="chevronDown"
+                    size={10}
+                    className={cx(
+                      "transition-transform duration-150",
+                      memoryOpen && "rotate-180",
+                    )}
+                  />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setMemoryOpen((open) => !open)}
+                title="全局记忆已在设置中关闭"
+                className="inline-flex h-[28px] items-center gap-1.5 rounded-full border border-transparent px-2.5 text-[12px] font-medium text-ink3/80 transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)] hover:text-ink2 tactile"
+              >
+                <Icon name="brain" size={12.5} className="opacity-70" />
+                <span>记忆</span>
+              </button>
+            )}
+
+            <Popover
+              open={memoryOpen}
+              direction="up"
+              className="absolute bottom-[calc(100%+10px)] left-0 z-30 w-[290px] p-2.5"
+            >
+              {memoryGlobalEnabled ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <div>
+                      <div className="text-[12.5px] font-medium text-ink">本对话使用记忆</div>
+                      <div className="text-[10.5px] text-ink3">
+                        默认开启，跨对话记住你的喜好与点滴
+                      </div>
+                    </div>
+                    <Switch
+                      checked={memoryActive}
+                      onChange={() => onToggleChatMemory()}
+                      label="本对话使用记忆"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <span className="text-[12px] text-ink2">对话后自动记住</span>
+                    <Switch
+                      checked={memoryAutoExtract}
+                      disabled={!memoryActive}
+                      onChange={onToggleMemoryAutoExtract}
+                      label="对话后自动记住"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <span className="text-[12px] text-ink2">记录方式</span>
+                    <Segmented
+                      size="sm"
+                      value={memoryCaptureMode}
+                      onChange={onChangeMemoryCaptureMode}
+                      options={[
+                        { value: "rich", label: "点点滴滴" },
+                        { value: "key", label: "仅关键" },
+                      ]}
+                    />
+                  </div>
+
+                  <div className="h-px bg-line" />
+
+                  <form
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      if (!quickNote.trim() || quickSaving) return;
+                      setQuickSaving(true);
+                      const ok = await onQuickAddMemory(quickNote);
+                      setQuickSaving(false);
+                      if (ok) {
+                        setQuickNote("");
+                      }
+                    }}
+                  >
+                    <Input
+                      value={quickNote}
+                      disabled={quickSaving}
+                      placeholder="快速记下一条…（Enter 保存）"
+                      onChange={(event) => setQuickNote(event.target.value)}
+                      className="h-[30px] text-[12px]"
+                    />
+                  </form>
+
+                  {canExtractMemory ? (
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      icon="spark"
+                      loading={extractingMemory}
+                      className="w-full"
+                      onClick={() => void onExtractMemory()}
+                    >
+                      从当前对话提取记忆
+                    </Button>
+                  ) : null}
+
+                  <div className="flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMemoryOpen(false);
+                        onOpenMemoryPage();
+                      }}
+                      className="flex h-[28px] flex-1 items-center justify-between rounded-[7px] px-2 text-[11.5px] font-medium text-accent transition-colors hover:bg-accent-soft"
+                    >
+                      <span>查看全部记忆（{memoryCount}）</span>
+                      <Icon name="chevronRight" size={11} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMemoryOpen(false);
+                        onOpenMemorySettings();
+                      }}
+                      title="打开记忆设置"
+                      className="flex h-[28px] items-center rounded-[7px] px-2 text-[11.5px] text-ink3 transition-colors hover:bg-well hover:text-ink"
+                    >
+                      设置
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2.5 p-0.5">
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <div>
+                      <div className="text-[12.5px] font-medium text-ink">全局记忆已关闭</div>
+                      <div className="text-[10.5px] text-ink3">
+                        开启后，对话左下角的记忆按钮将默认启用
+                      </div>
+                    </div>
+                    <Switch
+                      checked={false}
+                      onChange={() => onToggleMemoryEnabled(true)}
+                      label="开启全局记忆"
+                    />
+                  </div>
+
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    icon="settings"
+                    className="w-full"
+                    onClick={() => {
+                      setMemoryOpen(false);
+                      onOpenMemorySettings();
+                    }}
+                  >
+                    打开记忆设置
+                  </Button>
+                </div>
+              )}
+            </Popover>
+          </div>
+
+          <div className="relative" ref={personaRef}>
+            <button
+              type="button"
+              onClick={() => setPersonaOpen((open) => !open)}
+              aria-label="切换人格预设"
+              aria-expanded={personaOpen}
+              title={
+                activePersona
+                  ? `当前人格：${activePersona.name}${activePersona.tagline ? ` · ${activePersona.tagline}` : ""}`
+                  : "选择人格预设（当前为默认助手）"
+              }
+              className={cx(
+                "inline-flex h-[28px] max-w-[136px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 tactile",
+                activePersona
+                  ? "border-accent-line/55 bg-accent-soft/85 text-accent"
+                  : "border-transparent text-ink3 hover:bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)] hover:text-ink2",
+              )}
+            >
+              {activePersona?.identity?.referenceImages?.[0] ? (
+                <LocalImage
+                  path={activePersona.identity.referenceImages[0]}
+                  className="h-3.5 w-3.5 shrink-0 rounded-full object-cover"
+                />
+              ) : (
+                <Icon
+                  name={activePersona ? resolvePersonaIcon(activePersona.icon) : "persona"}
+                  size={12.5}
+                  className="shrink-0"
+                />
+              )}
+              <span className="truncate">{activePersona ? activePersona.name : "人格"}</span>
+              <Icon
+                name="chevronDown"
+                size={10}
+                className={cx(
+                  "shrink-0 opacity-75 transition-transform duration-150",
+                  personaOpen && "rotate-180",
+                )}
+              />
+            </button>
+
+            <Popover
+              open={personaOpen}
+              direction="up"
+              className="absolute bottom-[calc(100%+10px)] left-0 z-30 w-[304px] p-2"
+            >
+              <div className="max-h-[320px] space-y-0.5 overflow-y-auto pr-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectPersona(null);
+                    setPersonaOpen(false);
+                  }}
+                  className={cx(
+                    "flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-left transition-colors",
+                    !activePersona
+                      ? "bg-accent-soft/75 text-ink"
+                      : "hover:bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]",
+                  )}
+                >
+                  <span
+                    className={cx(
+                      "flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-[8px]",
+                      !activePersona ? "bg-surface text-accent" : "bg-well text-ink3",
+                    )}
+                  >
+                    {assistantIdentity?.referenceImages?.[0] ? (
+                      <LocalImage
+                        path={assistantIdentity.referenceImages[0]}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <Icon name="persona" size={13.5} />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
+                      <span>默认助手</span>
+                      {defaultPersonaId === null ? (
+                        <Tag className="text-[10px]">默认</Tag>
+                      ) : null}
+                    </span>
+                    <span className="block truncate text-[11px] text-ink3">
+                      不使用人格预设，沿用全局对话参数
+                    </span>
+                  </span>
+                  {!activePersona ? (
+                    <Icon name="check" size={13} className="shrink-0 text-accent" />
+                  ) : null}
+                </button>
+
+                {personas.map((item) => {
+                  const selected = activePersona?.id === item.id;
+                  const isDefault = defaultPersonaId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={cx(
+                        "group/item flex items-center gap-1.5 rounded-[9px] pr-1 transition-colors",
+                        selected
+                          ? "bg-accent-soft/75"
+                          : "hover:bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectPersona(item.id);
+                          setPersonaOpen(false);
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-left"
+                      >
+                        <span
+                          className={cx(
+                            "flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-[8px]",
+                            selected ? "bg-surface text-accent" : "bg-well text-ink3",
+                          )}
+                        >
+                          {item.identity?.referenceImages?.[0] ? (
+                            <LocalImage
+                              path={item.identity.referenceImages[0]}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <Icon name={resolvePersonaIcon(item.icon)} size={13.5} />
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
+                            <span className="truncate">{item.name}</span>
+                            {isDefault ? <Tag className="text-[10px]">默认</Tag> : null}
+                            {item.thinkingMode === "off" ? (
+                              <Tag className="text-[10px]">思考关</Tag>
+                            ) : null}
+                          </span>
+                          <span className="block truncate text-[11px] text-ink3">
+                            {item.tagline || "自定义人格预设"}
+                          </span>
+                        </span>
+                        {selected ? (
+                          <Icon name="check" size={13} className="shrink-0 text-accent" />
+                        ) : null}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setPersonaOpen(false);
+                          onEditPersona(item);
+                        }}
+                        title={`编辑「${item.name}」`}
+                        aria-label={`编辑 ${item.name}`}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink3 opacity-0 transition-[opacity,background-color,color] hover:bg-surface hover:text-ink group-hover/item:opacity-100"
+                      >
+                        <Icon name="sliders" size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-1.5 flex items-center justify-between gap-1 border-t border-line pt-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPersonaOpen(false);
+                    onCreatePersona();
+                  }}
+                  className="flex h-[28px] flex-1 items-center gap-1.5 rounded-[7px] px-2 text-[11.5px] font-medium text-accent transition-colors hover:bg-accent-soft"
+                >
+                  <Icon name="plus" size={12} />
+                  <span>新建人格</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPersonaOpen(false);
+                    onOpenPersonaSettings();
+                  }}
+                  className="flex h-[28px] items-center rounded-[7px] px-2 text-[11.5px] text-ink3 transition-colors hover:bg-well hover:text-ink"
+                >
+                  管理预设
+                </button>
+              </div>
+            </Popover>
+          </div>
+
+          <PermissionPicker
+            mode={permissionMode}
+            onChange={onSelectPermissionMode}
+            compact={compactPermission}
+          />
         </div>
 
         <div className="ml-auto flex min-w-0 items-center gap-1.5">
@@ -1626,11 +2730,15 @@ function ParamsModal({
   open,
   onClose,
   settings,
+  activePersona,
+  onEditPersona,
   onSave,
 }: {
   open: boolean;
   onClose: () => void;
   settings: Settings;
+  activePersona: Persona | null;
+  onEditPersona: (persona: Persona) => void;
   onSave: (patch: Partial<Settings>) => void;
 }) {
   const [draft, setDraft] = useState(settings);
@@ -1641,6 +2749,10 @@ function ParamsModal({
     onSave({
       temperature: draft.temperature,
       topP: draft.topP,
+      topK: draft.topK,
+      minP: draft.minP,
+      presencePenalty: draft.presencePenalty,
+      repetitionPenalty: draft.repetitionPenalty,
       maxTokens: draft.maxTokens,
       thinkingMode: draft.thinkingMode,
       reasoningEffort: draft.reasoningEffort,
@@ -1666,6 +2778,26 @@ function ParamsModal({
       }
     >
       <div className="space-y-4">
+        {activePersona ? (
+          <div className="flex items-center justify-between gap-3 rounded-[10px] border border-accent-line/60 bg-accent-soft/65 px-3 py-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[12px] font-medium text-accent">
+                <Icon name={resolvePersonaIcon(activePersona.icon)} size={13} />
+                <span className="truncate">当前使用人格：{activePersona.name}</span>
+              </div>
+              <div className="mt-0.5 text-[11px] text-ink2">
+                当前会话将优先应用该人格的系统提示与已配置的覆盖参数
+              </div>
+            </div>
+            <Button
+              size="xs"
+              variant="secondary"
+              onClick={() => onEditPersona(activePersona)}
+            >
+              编辑人格
+            </Button>
+          </div>
+        ) : null}
         <div className="grid grid-cols-2 gap-4">
           <label className="block">
             <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-ink2">
@@ -1685,12 +2817,72 @@ function ParamsModal({
               Top P <span className="font-mono text-[11px] text-ink3">{draft.topP.toFixed(2)}</span>
             </span>
             <Slider
-              min={0}
+              min={0.01}
               max={1}
               step={0.01}
               value={draft.topP}
               label="Top P"
               onChange={(topP) => setDraft({ ...draft, topP })}
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">
+          <label className="block">
+            <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-ink2">
+              Top K
+              <span className="font-mono text-[11px] text-ink3">
+                {draft.topK === 0 ? "不限制" : draft.topK}
+              </span>
+            </span>
+            <Slider
+              min={0}
+              max={100}
+              step={1}
+              value={draft.topK}
+              label="Top K"
+              onChange={(topK) => setDraft({ ...draft, topK })}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-ink2">
+              Min P <span className="font-mono text-[11px] text-ink3">{draft.minP.toFixed(2)}</span>
+            </span>
+            <Slider
+              min={0}
+              max={1}
+              step={0.01}
+              value={draft.minP}
+              label="Min P"
+              onChange={(minP) => setDraft({ ...draft, minP })}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-ink2">
+              存在惩罚{" "}
+              <span className="font-mono text-[11px] text-ink3">{draft.presencePenalty.toFixed(2)}</span>
+            </span>
+            <Slider
+              min={-2}
+              max={2}
+              step={0.05}
+              value={draft.presencePenalty}
+              label="存在惩罚"
+              onChange={(presencePenalty) => setDraft({ ...draft, presencePenalty })}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-ink2">
+              重复惩罚{" "}
+              <span className="font-mono text-[11px] text-ink3">{draft.repetitionPenalty.toFixed(2)}</span>
+            </span>
+            <Slider
+              min={0.5}
+              max={2}
+              step={0.01}
+              value={draft.repetitionPenalty}
+              label="重复惩罚"
+              onChange={(repetitionPenalty) => setDraft({ ...draft, repetitionPenalty })}
             />
           </label>
         </div>
@@ -1748,4 +2940,45 @@ function ParamsModal({
       </div>
     </Modal>
   );
+}
+
+function toolDisplayName(name: string): string {
+  switch (name) {
+    case "memory.save":
+      return "记住点滴";
+    case "memory.update":
+      return "更新记忆";
+    case "memory.delete":
+      return "忘记记忆";
+    case "memory.search":
+      return "回忆搜索";
+    case "persona.list":
+      return "查看人格预设";
+    case "persona.create":
+      return "创建人格预设";
+    case "persona.update":
+      return "修改人格预设";
+    case "persona.switch":
+      return "切换人格预设";
+    case "voice.list":
+      return "查看音色预设";
+    case "voice.create":
+      return "创建音色预设";
+    case "voice.update":
+      return "修改音色预设";
+    case "voice.switch":
+      return "切换音色预设";
+    case "voice.preview":
+      return "试听音色";
+    case "skill.read":
+      return "读取技能";
+    case "web.search":
+      return "联网搜索";
+    case "web.fetch":
+      return "读取网页";
+    case "generate_speech":
+      return "发送语音";
+    default:
+      return name;
+  }
 }

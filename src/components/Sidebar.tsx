@@ -47,6 +47,7 @@ const primaryNavItems: Array<{
 }> = [
   { id: "chat", label: "对话", icon: "chat", shortcut: "⌘1" },
   { id: "gallery", label: "画廊", icon: "image", shortcut: "⌘2" },
+  { id: "memory", label: "记忆", icon: "brain", shortcut: "⌘7" },
 ];
 
 const dockNavItems: Array<{
@@ -448,7 +449,7 @@ export function Sidebar() {
           </div>
 
           <nav className="flex shrink-0 flex-col gap-1 px-2.5">
-            <div className="grid grid-cols-2 gap-1">
+            <div className="grid grid-cols-3 gap-1">
               {primaryNavItems.map((item) => {
                 const active = page === item.id;
                 return (

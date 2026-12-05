@@ -7,7 +7,7 @@ Tauri 命令与事件通信，没有本地 HTTP 回环以外的进程间协议�
 
 | 层 | 位置 | 职责 |
 | --- | --- | --- |
-| 界面 | `src/` | 设计系统、侧栏、九个页面、主题与本地交互状态 |
+| 界面 | `src/` | 设计系统、侧栏、九个页面、右侧浏览器侧栏、主题与本地交互状态 |
 | 外壳 | `src-tauri/src/lib.rs`、`main.rs` | 窗口、菜单栏、登录项、命令注册、事件总线 |
 | 状态 | `src-tauri/src/state.rs` | 进程内共享状态与快照 |
 | 核心 | `src-tauri/src/*.rs`、`engine/` | 引擎、pack、模型、对话、网关、控制接口、插件、技能 |
@@ -20,7 +20,7 @@ Tauri 命令与事件通信，没有本地 HTTP 回环以外的进程间协议�
 
 ```
 src/
-  components/   Icon、按钮/卡片/抽屉、标题栏、侧栏、Markdown、模型选择、曲线
+  components/   Icon、按钮/卡片/抽屉、标题栏、侧栏、浏览器侧栏、Markdown、模型选择、曲线
   pages/        对话、画廊、概览、模型、引擎、日志、插件、技能、设置
   lib/          Tauri 桥、类型、格式化、主题色推导
   store.ts      zustand：快照、事件、流式增量与提示
@@ -30,6 +30,7 @@ src-tauri/
     paths.rs    支持目录、日志目录、模型目录、pack 发现
     settings.rs 设置持久化与兼容旧版的偏好迁移
     chat.rs     线程、SSE 解析、思考/工具增量、落盘
+    browser.rs  内置浏览器子 webview、页面代理脚本与 browser.* 工具
     gateway.rs  OpenAI + Anthropic 双方言网关
     control.rs  本机控制接口
     downloads.rs 直接下载、共享下载与 Splash 安装器三种通道
@@ -56,6 +57,12 @@ scripts/        pack 构建、版本与安装脚本
    前端；思考、工具调用与用量在同一流里解析。
 4. 引擎是独立进程组。停止时先 SIGTERM，超时再 SIGKILL，并清理 launcher 换 pid
    后残留的监听进程。
+5. 内置浏览器是右侧浏览器侧栏里的第二个 WKWebView（Tauri child webview），由
+   `BrowserDock` 把 DOM 占位框换算成逻辑坐标后定位。页面代理脚本给可交互元素打
+   `ref`，模型通过 `browser.*` 读取和操作；写操作复用工具审批队列，读操作直接执行。
+6. 生图是跨引擎的能力：`generate_images` 对任何对话模型开放，调用时在
+   `mlx-serve#image` 辅助槽位按需启动独立的 mlx-serve 进程，使用自己的端口与
+   前缀缓存。该进程常驻，前台文本引擎换模型或换引擎时不会被停掉。
 
 ## 磁盘布局
 
@@ -83,9 +90,16 @@ scripts/        pack 构建、版本与安装脚本
   以 `0600` 写入。
 - 引擎、模型与下载的 pack 都视为不可信数据：pack 解包前校验 sha256，模型文件
   只交给引擎解析，日志内容不会被当作命令执行。
-- 文件工具只接受工作目录围栏内的路径；写入与删除必须经界面审批。
+- 文件工具只接受工作目录围栏内的路径；写入与删除必须经界面审批。审批按会话的权限模式
+  放行（`src-tauri/src/permissions.rs`）：默认模式逐次确认，自主模式只对删除确认，完全权限
+  模式全部放行；围栏与只读工具不随模式变化。
 - 前端按 Tauri 的 asset 协议读取本地图片，作用域限定在 flashCat 支持目录与临时
   目录；远程模型卡等文本经 Markdown 渲染，不执行内联 HTML。
+- 浏览器侧栏只加载 http(s) 远程页面，使用独立子 webview，不注入 Tauri IPC，因此
+  远程页面拿不到任何应用命令；应用事件只发给主 webview（`emit_to`），聊天内容不会
+  被广播进正在浏览的网页。点击、输入、按键与脚本执行复用 `tool://approval` 审批；
+  站点信任表存在设置里，控制接口 `/v1/browser/tool` 使用同一套审批。会话处于自主或
+  完全权限模式时，这些写操作不再进入审批队列。
 
 ## 构建与验证
 

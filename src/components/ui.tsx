@@ -413,6 +413,7 @@ export const Popover = forwardRef<
   return (
     <div
       ref={ref}
+      data-native-overlay=""
       className={cx(
         "glass-panel overflow-hidden rounded-[12px] p-1",
         state === "closing" ? "animate-popover-out pointer-events-none" : enterAnim,

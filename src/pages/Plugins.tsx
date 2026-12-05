@@ -42,6 +42,7 @@ const iconMap: Record<string, IconName> = {
   folder: "folder",
   bolt: "bolt",
   sparkles: "spark",
+  globe: "globe",
 };
 
 export function PluginsPage() {
@@ -477,7 +478,7 @@ function PluginDetail({
       <p className="text-[11.5px] leading-5 text-ink2">{plugin.summary}</p>
 
       <div>
-        <SectionHeader title="权限" detail="写盘与删除默认需要确认或直接拒绝" />
+        <SectionHeader title="权限" detail="按插件声明展示；写盘与删除默认需要确认" />
         <div className="space-y-1.5">
           {plugin.permissions.map((permission) => (
             <div

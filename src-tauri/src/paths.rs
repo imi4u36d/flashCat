@@ -106,6 +106,25 @@ impl Paths {
         self.support.join("desktop-settings.json")
     }
 
+    pub fn memories_file(&self) -> PathBuf {
+        self.support.join("memories.json")
+    }
+
+    /// Autonomous browsing missions. Kept separate from chat history: a mission
+    /// outlives a turn and is resumed after a restart instead of being replayed
+    /// into the model as ordinary conversation.
+    pub fn missions_file(&self) -> PathBuf {
+        self.support.join("missions.json")
+    }
+
+    pub fn personas_file(&self) -> PathBuf {
+        self.support.join("personas.json")
+    }
+
+    pub fn voices_file(&self) -> PathBuf {
+        self.support.join("voices.json")
+    }
+
     pub fn download_tasks_file(&self) -> PathBuf {
         self.support.join("model-downloads.json")
     }
@@ -135,6 +154,17 @@ impl Paths {
         self.support.join("pasted-images")
     }
 
+    pub fn identity_images_dir(&self) -> PathBuf {
+        self.support.join("identity-images")
+    }
+
+    /// Images, stickers and videos the agent saved while browsing. Files are
+    /// named `learn-*` so memory deletion can recognize its own files and
+    /// never touch something a user imported from elsewhere.
+    pub fn learned_media_dir(&self) -> PathBuf {
+        self.support.join("learned-media")
+    }
+
     pub fn ensure(&self) -> std::io::Result<()> {
         for dir in [
             &self.support,
@@ -144,6 +174,7 @@ impl Paths {
             &self.shared_models_dir(),
             &self.plugin_data_dir(),
             &self.pasted_images_dir(),
+            &self.identity_images_dir(),
             &self.skills_dir(),
         ] {
             std::fs::create_dir_all(dir)?;

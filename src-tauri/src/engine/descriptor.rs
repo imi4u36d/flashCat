@@ -210,6 +210,7 @@ pub fn catalog() -> Vec<EngineDescriptor> {
                 "vision",
                 "reasoning",
                 "image",
+                "speech",
                 "multi-model",
                 "hot-load",
                 "hot-unload",

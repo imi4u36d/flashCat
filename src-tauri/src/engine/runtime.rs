@@ -2,12 +2,13 @@
 // Copyright (c) 2026 wangzhuo
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
@@ -30,6 +31,9 @@ pub struct EngineRuntimeView {
     pub started_at: Option<f64>,
     pub error: Option<String>,
     pub version: Option<String>,
+    /// True for a background helper slot such as the image runtime. It shares
+    /// the engine's pack and models but owns a separate process and port.
+    pub auxiliary: bool,
     pub loaded_models: Vec<String>,
     pub active_requests: Option<u64>,
     pub waiting_requests: Option<u64>,
@@ -66,6 +70,96 @@ struct Runtime {
     view: EngineRuntimeView,
 }
 
+/// Written next to the logs on every successful launch. `pid` alone was enough
+/// for a graceful stop, but a restarted app needs the port and model too if it
+/// wants to attach to an engine that outlived its parent.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PidRecord {
+    pid: u32,
+    #[serde(default)]
+    port: Option<u16>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    pack: Option<String>,
+}
+
+fn read_pid_record(paths: &crate::paths::Paths, slot: &str) -> Option<PidRecord> {
+    let text = std::fs::read_to_string(paths.pid_file(slot)).ok()?;
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.starts_with('{') {
+        return serde_json::from_str(text).ok();
+    }
+    // Older builds wrote a bare pid; keep adopting those after an upgrade.
+    text.parse::<u32>()
+        .ok()
+        .filter(|pid| *pid > 0)
+        .map(|pid| PidRecord {
+            pid,
+            port: None,
+            model: None,
+            pack: None,
+        })
+}
+
+fn write_pid_record(paths: &crate::paths::Paths, slot: &str, record: &PidRecord) {
+    if let Ok(text) = serde_json::to_string(record) {
+        let _ = std::fs::write(paths.pid_file(slot), format!("{text}\n"));
+    }
+}
+
+/// Background helper instances share an engine's pack but must not share its
+/// process. The slot is also the key for logs, pid files and cached ports.
+const AUXILIARY_SUFFIXES: &[&str] = &["#image", "#tts"];
+
+/// The drawing helper. Kept as a named function because image callers and the
+/// engine card predate the second helper slot.
+pub fn auxiliary_slot(engine: &str) -> String {
+    format!("{engine}#image")
+}
+
+/// The speech helper. It owns its own process/port so spoken replies never
+/// unload the foreground chat model.
+pub fn tts_slot(engine: &str) -> String {
+    format!("{engine}#tts")
+}
+
+/// Foreground + every background helper slot for one engine.
+pub fn helper_slots(engine: &str) -> Vec<String> {
+    vec![engine.to_string(), auxiliary_slot(engine), tts_slot(engine)]
+}
+
+fn is_auxiliary_slot(slot: &str) -> bool {
+    AUXILIARY_SUFFIXES
+        .iter()
+        .any(|suffix| slot.ends_with(suffix))
+}
+
+fn engine_of_slot(slot: &str) -> &str {
+    for suffix in AUXILIARY_SUFFIXES {
+        if let Some(engine) = slot.strip_suffix(suffix) {
+            return engine;
+        }
+    }
+    slot
+}
+
+fn helper_label(slot: &str) -> &'static str {
+    if is_tts_slot(slot) {
+        " · 语音能力"
+    } else {
+        " · 图像能力"
+    }
+}
+
+fn is_tts_slot(slot: &str) -> bool {
+    slot.ends_with("#tts")
+}
+
 #[derive(Default)]
 pub struct RuntimeManager {
     inner: Mutex<HashMap<String, Runtime>>,
@@ -76,6 +170,234 @@ pub struct RuntimeManager {
 impl RuntimeManager {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Engines run in their own process group, so they outlive a flashCat that
+    /// was killed instead of quit. Without this the next launch silently starts
+    /// a second copy on the next free port while the old one keeps its weights
+    /// in memory. Adopt the healthy leftover that still matches the installed
+    /// pack; stop every other process that came from our packs.
+    pub fn reconcile(self: &Arc<Self>, state: &Arc<AppState>) {
+        let installed: Vec<InstalledPack> = state.packs.read().all().cloned().collect();
+        let mut latest: HashMap<String, InstalledPack> = HashMap::new();
+        for id in crate::engine::descriptor::catalog_ids() {
+            if let Some(pack) = state.packs.read().latest(id) {
+                latest.insert(id.to_string(), pack.clone());
+            }
+        }
+        let engines_root = state.paths.engines_dir();
+
+        let mut records: HashMap<String, PidRecord> = HashMap::new();
+        for id in crate::engine::descriptor::catalog_ids() {
+            for slot in helper_slots(id) {
+                match read_pid_record(&state.paths, &slot) {
+                    Some(record) => {
+                        records.insert(slot, record);
+                    }
+                    None => {
+                        let _ = std::fs::remove_file(state.paths.pid_file(&slot));
+                    }
+                }
+            }
+        }
+        if records.is_empty() && installed.is_empty() {
+            return;
+        }
+
+        let preferred = {
+            let config = state.config.read();
+            config.active_id().or_else(|| config.default_id())
+        };
+        let mut slots: Vec<String> = records.keys().cloned().collect();
+        slots.sort_by_key(|slot| {
+            (
+                is_auxiliary_slot(slot),
+                if Some(slot.clone()) == preferred {
+                    0
+                } else {
+                    1
+                },
+            )
+        });
+
+        let mut adopted: HashMap<u32, String> = HashMap::new();
+        let mut adopted_foreground = false;
+        for slot in &slots {
+            let engine = engine_of_slot(slot);
+            let record = &records[slot];
+            let pid = record.pid;
+            if !process_alive(pid) {
+                let _ = std::fs::remove_file(state.paths.pid_file(slot));
+                continue;
+            }
+            let auxiliary = is_auxiliary_slot(slot);
+            // Foreground engines are exclusive: adopt the active one, let the
+            // sweep below stop anything else.
+            if !auxiliary && adopted_foreground {
+                continue;
+            }
+            let Some(pack) = latest.get(engine) else {
+                continue;
+            };
+            let Some(owner) = pack_for_process(pid, &installed, &engines_root) else {
+                // The pid now belongs to an unrelated process; keep it and
+                // forget the stale pointer.
+                let _ = std::fs::remove_file(state.paths.pid_file(slot));
+                continue;
+            };
+            if owner != pack.root {
+                continue;
+            }
+            let Some(port) = listening_port_of(pid) else {
+                continue;
+            };
+            let status = probe_status(port, pack.manifest.health_path());
+            let ready = status == Some(pack.manifest.health_ready_status());
+            let loading = status.is_some() && status == pack.manifest.health_loading_status();
+            if !ready && !loading {
+                continue;
+            }
+
+            let generation = self.next_generation();
+            let view = EngineRuntimeView {
+                state: if ready { "ready" } else { "loading" }.into(),
+                phase: if ready {
+                    None
+                } else {
+                    Some("加载模型".into())
+                },
+                pid: Some(pid),
+                port: Some(port),
+                model: record
+                    .model
+                    .clone()
+                    .or_else(|| state.config.read().config(slot).last_model.clone()),
+                started_at: Some(now_seconds()),
+                version: Some(pack.version.clone()),
+                auxiliary,
+                ..EngineRuntimeView::default()
+            };
+            {
+                let mut map = self.inner.lock();
+                map.insert(
+                    slot.clone(),
+                    Runtime {
+                        generation,
+                        pack_root: pack.root.clone(),
+                        manifest: pack.manifest.clone(),
+                        view: view.clone(),
+                    },
+                );
+            }
+            write_pid_record(
+                &state.paths,
+                slot,
+                &PidRecord {
+                    pid,
+                    port: Some(port),
+                    model: view.model.clone(),
+                    pack: Some(pack.version.clone()),
+                },
+            );
+            {
+                let mut config = state.config.write();
+                let mut entry = config.config(slot);
+                entry.last_model = view.model.clone();
+                entry.enabled = true;
+                entry.port = Some(port);
+                let _ = config.set(slot, &entry);
+                if !auxiliary {
+                    let _ = config.set_active(engine);
+                }
+            }
+            state.log_line(
+                engine,
+                "info",
+                &format!("接管仍在运行的上次引擎 · pid={pid} · port={port}"),
+            );
+            self.emit_view(state, slot, view);
+            self.spawn_poller(state.clone(), engine.to_string(), slot.clone(), generation);
+            adopted.insert(pid, slot.clone());
+            if !auxiliary {
+                adopted_foreground = true;
+            }
+        }
+
+        // Anything else that came from our engine packs is a leftover from a
+        // parent that never stopped it, including copies with no pid file.
+        let mut leftovers: HashMap<u32, String> = HashMap::new();
+        let mut system = sysinfo::System::new();
+        system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::All,
+            true,
+            sysinfo::ProcessRefreshKind::nothing()
+                .with_exe(sysinfo::UpdateKind::OnlyIfNotSet)
+                .with_cwd(sysinfo::UpdateKind::OnlyIfNotSet),
+        );
+        let parents: HashMap<u32, u32> = system
+            .processes()
+            .iter()
+            .filter_map(|(pid, process)| Some((pid.as_u32(), process.parent()?.as_u32())))
+            .collect();
+        for (pid, process) in system.processes() {
+            let pid = pid.as_u32();
+            // Workers of an adopted engine also run from the pack; they must
+            // not be mistaken for a second server.
+            if adopted.contains_key(&pid) || descends_from(pid, &adopted, &parents) {
+                continue;
+            }
+            let engine = [process.exe(), process.cwd()]
+                .into_iter()
+                .flatten()
+                .find_map(|path| {
+                    installed_pack_for(path, &installed)
+                        .map(|pack| pack.id.clone())
+                        .or_else(|| engine_id_from_path(&engines_root, path))
+                });
+            if let Some(engine) = engine {
+                leftovers.insert(pid, engine);
+            }
+        }
+        for (slot, record) in &records {
+            if adopted.contains_key(&record.pid) || leftovers.contains_key(&record.pid) {
+                continue;
+            }
+            if !process_alive(record.pid) {
+                continue;
+            }
+            // A recorded pid that is still alive but did not match sysinfo
+            // (older packs removed from disk, permission quirks) still has to
+            // be identified by its working directory before we touch it.
+            if pack_for_process(record.pid, &installed, &engines_root).is_some() {
+                leftovers.insert(record.pid, engine_of_slot(slot).to_string());
+            }
+        }
+        if !leftovers.is_empty() {
+            let mut rows: Vec<(u32, String)> = leftovers.into_iter().collect();
+            rows.sort_by_key(|(pid, _)| *pid);
+            for (pid, engine) in &rows {
+                state.log_line(
+                    engine,
+                    "warning",
+                    &format!("停止上次遗留的引擎进程 pid={pid}"),
+                );
+                kill_group(*pid, false);
+            }
+            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            let mut alive: Vec<u32> = rows.iter().map(|(pid, _)| *pid).collect();
+            while !alive.is_empty() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(120));
+                alive.retain(|pid| process_alive(*pid));
+            }
+            for pid in &alive {
+                kill_group(*pid, true);
+            }
+        }
+        for (slot, record) in &records {
+            if !adopted.contains_key(&record.pid) {
+                let _ = std::fs::remove_file(state.paths.pid_file(slot));
+            }
+        }
     }
 
     pub fn snapshot(&self) -> BTreeMap<String, EngineRuntimeView> {
@@ -93,29 +415,120 @@ impl RuntimeManager {
             .map(|runtime| runtime.view.clone())
     }
 
-    pub fn kill_all_now(&self) {
-        let rows: Vec<(u32, u16, PathBuf)> = self
+    /// The background image runtime for an engine, if it was started.
+    pub fn auxiliary_view(&self, engine: &str) -> Option<EngineRuntimeView> {
+        self.view(&auxiliary_slot(engine))
+    }
+
+    /// The background speech runtime for an engine, if it was started.
+    pub fn tts_view(&self, engine: &str) -> Option<EngineRuntimeView> {
+        self.view(&tts_slot(engine))
+    }
+
+    /// The view worth showing for an engine: a running foreground process
+    /// first, then a running image helper, then whichever slot was recorded
+    /// last. The speech helper is deliberately excluded: its model is not a
+    /// chat weight, and surfacing it would make the composer fall back to the
+    /// TTS checkpoint when no chat model is selected.
+    pub fn preferred_view(&self, engine: &str) -> EngineRuntimeView {
+        let foreground = self.view(engine);
+        let image = self.auxiliary_view(engine);
+        foreground
+            .as_ref()
+            .filter(|view| view.is_running())
+            .cloned()
+            .or_else(|| image.as_ref().filter(|view| view.is_running()).cloned())
+            .or(foreground)
+            .or(image)
+            .unwrap_or_else(EngineRuntimeView::stopped)
+    }
+
+    /// Whether any process for this engine is serving, foreground or helper.
+    pub fn engine_running(&self, engine: &str) -> bool {
+        self.view(engine)
+            .map(|view| view.is_running())
+            .unwrap_or(false)
+            || self
+                .auxiliary_view(engine)
+                .map(|view| view.is_running())
+                .unwrap_or(false)
+            || self
+                .tts_view(engine)
+                .map(|view| view.is_running())
+                .unwrap_or(false)
+    }
+
+    /// Emit a status event under the engine id whenever the helper is the only
+    /// live instance, so the engine card reflects reality without knowing the
+    /// internal slot name. When a foreground runtime exists its view wins.
+    fn emit_view(&self, state: &AppState, slot: &str, view: EngineRuntimeView) {
+        // Speech is an internal capability helper. Publishing it under the
+        // engine id would replace the engine's chat model in the UI with the
+        // TTS checkpoint; the voice bubble already proves the helper is alive.
+        if is_tts_slot(slot) {
+            return;
+        }
+        let engine = engine_of_slot(slot);
+        let id = if is_auxiliary_slot(slot)
+            && self
+                .view(engine)
+                .map(|foreground| !foreground.is_running())
+                .unwrap_or(true)
+        {
+            engine
+        } else {
+            slot
+        };
+        state.emit("engine://status", json!({"engineId": id, "runtime": view}));
+    }
+
+    /// Stop every managed process right now, from exit paths that cannot await
+    /// (tray quit, ⌘Q, SIGTERM — the red close button only hides the window).
+    /// Engines live in their own process group and otherwise survive their
+    /// parent, so this also waits for them to go away and clears their pid
+    /// files instead of leaving the next launch a duplicate.
+    pub fn kill_all_now(&self, state: &AppState) {
+        let rows: Vec<(String, u32, Option<u16>, PathBuf)> = self
             .inner
             .lock()
-            .values()
-            .filter_map(|runtime| {
+            .iter()
+            .filter_map(|(slot, runtime)| {
                 Some((
+                    slot.clone(),
                     runtime.view.pid?,
-                    runtime.view.port?,
+                    runtime.view.port,
                     runtime.pack_root.clone(),
                 ))
             })
             .collect();
-        for (pid, port, root) in rows {
-            kill_group(pid, false);
-            for listener in port_listeners(port) {
-                if process_belongs_to(listener, &root) {
-                    unsafe {
-                        libc::kill(listener as i32, libc::SIGTERM);
+        if rows.is_empty() {
+            return;
+        }
+        for (_, pid, port, root) in &rows {
+            kill_group(*pid, false);
+            if let Some(port) = port {
+                for listener in port_listeners(*port) {
+                    if process_belongs_to(listener, root) {
+                        unsafe {
+                            libc::kill(listener as i32, libc::SIGTERM);
+                        }
                     }
                 }
             }
         }
+        let deadline = std::time::Instant::now() + Duration::from_millis(2500);
+        let mut alive: Vec<u32> = rows.iter().map(|(_, pid, _, _)| *pid).collect();
+        while !alive.is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+            alive.retain(|pid| process_alive(*pid));
+        }
+        for pid in &alive {
+            kill_group(*pid, true);
+        }
+        for (slot, _, _, _) in &rows {
+            let _ = std::fs::remove_file(state.paths.pid_file(slot));
+        }
+        self.inner.lock().clear();
     }
 
     fn next_generation(&self) -> u64 {
@@ -146,21 +559,26 @@ impl RuntimeManager {
         requested_model: Option<String>,
     ) -> Result<EngineRuntimeView, String> {
         let _guard = self.prepare.lock().await;
-        self.start_locked(state, id, requested_model).await
+        self.start_locked(state, id, id, requested_model, false)
+            .await
     }
 
+    /// Background helper instances use `start_locked(..., auxiliary = true)`
+    /// through `prepare_image_model`; there is no toolbar entry for them.
     async fn start_locked(
         self: &Arc<Self>,
         state: &Arc<AppState>,
-        id: &str,
+        engine: &str,
+        slot: &str,
         requested_model: Option<String>,
+        auxiliary: bool,
     ) -> Result<EngineRuntimeView, String> {
         let pack = {
             let packs = state.packs.read();
             packs
-                .latest(id)
+                .latest(engine)
                 .cloned()
-                .ok_or_else(|| format!("{id} 还没有安装运行时 pack"))?
+                .ok_or_else(|| format!("{engine} 还没有安装运行时 pack"))?
         };
         let descriptor = pack.descriptor();
         if !descriptor.enabled_in(&pack) {
@@ -170,19 +588,23 @@ impl RuntimeManager {
             ));
         }
 
-        let others: Vec<String> = self
-            .inner
-            .lock()
-            .iter()
-            .filter(|(engine, runtime)| engine.as_str() != id && runtime.view.is_running())
-            .map(|(engine, _)| engine.clone())
-            .collect();
-        for other in others {
-            self.stop_locked(state, &other).await?;
+        if !auxiliary {
+            let others: Vec<String> = self
+                .inner
+                .lock()
+                .iter()
+                .filter(|(key, runtime)| {
+                    key.as_str() != slot && !is_auxiliary_slot(key) && runtime.view.is_running()
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            for other in others {
+                self.stop_slot_locked(state, &other).await?;
+            }
         }
 
-        let config = state.config.read().config(id);
-        let existing = self.view(id);
+        let config = state.config.read().config(slot);
+        let existing = self.view(slot);
         if let Some(view) = existing.as_ref() {
             if view.is_running() {
                 let same_model = match (&requested_model, &view.model) {
@@ -193,7 +615,7 @@ impl RuntimeManager {
                 if same_model {
                     return Ok(view.clone());
                 }
-                self.stop_locked(state, id).await?;
+                self.stop_slot_locked(state, slot).await?;
             }
         }
 
@@ -202,7 +624,7 @@ impl RuntimeManager {
             .or_else(|| config.last_model.clone())
             .or_else(|| {
                 let layout = pack.descriptor().model_layout;
-                crate::models::installed_model_ids(&state.paths, id, layout)
+                crate::models::installed_model_ids(&state.paths, engine, layout)
                     .into_iter()
                     .next()
             });
@@ -213,23 +635,24 @@ impl RuntimeManager {
             ));
         }
 
-        let port = allocate_port(state, id, &descriptor)?;
-        let cache_dir = state.paths.support.join("prefix-cache").join(id);
+        let port = allocate_port(state, slot, &descriptor)?;
+        let cache_dir = state.paths.support.join("prefix-cache").join(slot);
         let _ = std::fs::create_dir_all(&cache_dir);
-        let models_dir = state.paths.models_dir(id);
+        let models_dir = state.paths.models_dir(engine);
         let _ = std::fs::create_dir_all(&models_dir);
 
-        let plan = build_launch_plan(state, &pack, &descriptor, model.as_deref(), port)?;
+        let plan = build_launch_plan(state, &pack, &descriptor, model.as_deref(), port, slot)?;
         state.log_line(
-            id,
+            engine,
             "info",
             &format!(
-                "启动 {} {} · profile={} · port={} · model={}",
+                "启动 {} {} · profile={} · port={} · model={}{}",
                 descriptor.display_name,
                 pack.version,
                 plan.profile,
                 port,
-                model.as_deref().unwrap_or("-")
+                model.as_deref().unwrap_or("-"),
+                if auxiliary { helper_label(slot) } else { "" }
             ),
         );
 
@@ -258,12 +681,13 @@ impl RuntimeManager {
             model: model.clone(),
             started_at: Some(started),
             version: Some(pack.version.clone()),
+            auxiliary,
             ..EngineRuntimeView::default()
         };
         {
             let mut map = self.inner.lock();
             map.insert(
-                id.to_string(),
+                slot.to_string(),
                 Runtime {
                     generation,
                     pack_root: pack.root.clone(),
@@ -272,59 +696,76 @@ impl RuntimeManager {
                 },
             );
         }
-        let _ = std::fs::write(state.paths.pid_file(id), format!("{pid}\n"));
-        state.emit("engine://status", json!({"engineId": id, "runtime": view}));
+        write_pid_record(
+            &state.paths,
+            slot,
+            &PidRecord {
+                pid,
+                port: Some(port),
+                model: model.clone(),
+                pack: Some(pack.version.clone()),
+            },
+        );
+        self.emit_view(state, slot, view);
 
         if let Some(stdout) = child.stdout.take() {
-            spawn_log_pump(state.clone(), id.to_string(), stdout);
+            spawn_log_pump(state.clone(), engine.to_string(), stdout);
         }
         if let Some(stderr) = child.stderr.take() {
-            spawn_log_pump(state.clone(), id.to_string(), stderr);
+            spawn_log_pump(state.clone(), engine.to_string(), stderr);
         }
         spawn_reaper(
             state.clone(),
             Arc::clone(self),
-            id.to_string(),
+            engine.to_string(),
+            slot.to_string(),
             generation,
             pid,
             child,
         );
 
         let ready = self
-            .wait_until_ready(state, id, generation, &descriptor)
+            .wait_until_ready(state, slot, generation, &descriptor)
             .await;
         match ready {
             Ok(()) => {
                 if descriptor.adapter == Adapter::Omlx {
                     if let Some(model) = model.as_deref().filter(|model| !model.is_empty()) {
-                        sync_omlx_trust_remote_code(state, id, port, model).await;
+                        sync_omlx_trust_remote_code(state, engine, port, model).await;
                     }
                 }
                 {
                     let mut config = state.config.write();
-                    let mut entry = config.config(id);
+                    let mut entry = config.config(slot);
                     entry.last_model = model.clone();
                     entry.enabled = true;
                     entry.port = Some(port);
-                    let _ = config.set(id, &entry);
-                    let _ = config.set_active(id);
+                    let _ = config.set(slot, &entry);
+                    if !auxiliary {
+                        let _ = config.set_active(engine);
+                    }
                 }
-                state.log_line(id, "info", "引擎就绪");
-                if let Some(view) = self.view(id) {
-                    state.emit("engine://status", json!({"engineId": id, "runtime": view}));
+                state.log_line(engine, "info", "引擎就绪");
+                if let Some(view) = self.view(slot) {
+                    self.emit_view(state, slot, view);
                 }
-                self.spawn_poller(state.clone(), id.to_string(), generation);
-                Ok(self.view(id).unwrap_or_default())
+                self.spawn_poller(
+                    state.clone(),
+                    engine.to_string(),
+                    slot.to_string(),
+                    generation,
+                );
+                Ok(self.view(slot).unwrap_or_default())
             }
             Err(error) => {
-                let _ = self.stop_locked(state, id).await;
-                if let Some(view) = self.update_view(id, generation, |runtime| {
+                let _ = self.stop_slot_locked(state, slot).await;
+                if let Some(view) = self.update_view(slot, generation, |runtime| {
                     runtime.view.state = "failed".into();
                     runtime.view.phase = None;
                     runtime.view.error = Some(error.clone());
                     runtime.view.pid = None;
                 }) {
-                    state.emit("engine://status", json!({"engineId": id, "runtime": view}));
+                    self.emit_view(state, slot, view);
                 }
                 Err(error)
             }
@@ -364,7 +805,7 @@ impl RuntimeManager {
                 return Err("引擎进程已退出".into());
             };
             if !process_alive(pid) {
-                let tail = state.log_tail(id, 12);
+                let tail = state.log_tail(engine_of_slot(id), 12);
                 let detail = tail
                     .last()
                     .map(|line| line.text.clone())
@@ -392,7 +833,7 @@ impl RuntimeManager {
                             runtime.view.error = None;
                         });
                         if let Some(view) = updated {
-                            state.emit("engine://status", json!({"engineId": id, "runtime": view}));
+                            self.emit_view(state, id, view);
                         }
                         return Ok(());
                     }
@@ -404,10 +845,7 @@ impl RuntimeManager {
                                 runtime.view.phase = Some("加载模型".into());
                             });
                             if let Some(view) = updated {
-                                state.emit(
-                                    "engine://status",
-                                    json!({"engineId": id, "runtime": view}),
-                                );
+                                self.emit_view(state, id, view);
                             }
                         }
                     } else if status >= 500 && !loading {
@@ -416,7 +854,7 @@ impl RuntimeManager {
                             runtime.view.phase = Some("预热".into());
                         });
                         if let Some(view) = updated {
-                            state.emit("engine://status", json!({"engineId": id, "runtime": view}));
+                            self.emit_view(state, id, view);
                         }
                     }
                 }
@@ -445,26 +883,45 @@ impl RuntimeManager {
 
     pub async fn stop(self: &Arc<Self>, state: &Arc<AppState>, id: &str) -> Result<(), String> {
         let _guard = self.prepare.lock().await;
-        self.stop_locked(state, id).await
+        self.stop_engine_locked(state, id).await
     }
 
-    async fn stop_locked(self: &Arc<Self>, state: &Arc<AppState>, id: &str) -> Result<(), String> {
-        let Some(runtime) = self.inner.lock().remove(id) else {
+    /// Explicit user stop: stop the foreground engine and its helper slots.
+    async fn stop_engine_locked(
+        self: &Arc<Self>,
+        state: &Arc<AppState>,
+        id: &str,
+    ) -> Result<(), String> {
+        self.stop_slot_locked(state, id).await?;
+        for slot in [auxiliary_slot(id), tts_slot(id)] {
+            if slot != id {
+                self.stop_slot_locked(state, &slot).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn stop_slot_locked(
+        self: &Arc<Self>,
+        state: &Arc<AppState>,
+        slot: &str,
+    ) -> Result<(), String> {
+        let Some(runtime) = self.inner.lock().remove(slot) else {
             return Ok(());
         };
+        let engine = engine_of_slot(slot);
         let pid = runtime.view.pid;
-        let generation = runtime.generation;
         let port = runtime.view.port;
         let root = runtime.pack_root.clone();
         if let Some(pid) = pid {
-            state.log_line(id, "info", &format!("停止引擎 pid={pid}"));
+            state.log_line(engine, "info", &format!("停止引擎 pid={pid}"));
             kill_group(pid, false);
             let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
             while process_alive(pid) && tokio::time::Instant::now() < deadline {
                 tokio::time::sleep(Duration::from_millis(150)).await;
             }
             if process_alive(pid) {
-                state.log_line(id, "warning", "进程没有按时退出，发送 SIGKILL");
+                state.log_line(engine, "warning", "进程没有按时退出，发送 SIGKILL");
                 kill_group(pid, true);
             }
         }
@@ -500,15 +957,12 @@ impl RuntimeManager {
                 tokio::time::sleep(Duration::from_millis(350)).await;
             }
         }
-        let _ = std::fs::remove_file(state.paths.pid_file(id));
+        let _ = std::fs::remove_file(state.paths.pid_file(slot));
         let mut stopped = EngineRuntimeView::stopped();
         stopped.version = runtime.view.version.clone();
         stopped.model = runtime.view.model.clone();
-        let _ = generation;
-        state.emit(
-            "engine://status",
-            json!({"engineId": id, "runtime": stopped}),
-        );
+        stopped.auxiliary = runtime.view.auxiliary;
+        self.emit_view(state, slot, stopped);
         Ok(())
     }
 
@@ -519,9 +973,9 @@ impl RuntimeManager {
         model: Option<String>,
     ) -> Result<EngineRuntimeView, String> {
         let _guard = self.prepare.lock().await;
-        self.stop_locked(state, id).await?;
+        self.stop_engine_locked(state, id).await?;
         let model = model.or_else(|| state.config.read().config(id).last_model.clone());
-        self.start_locked(state, id, model).await
+        self.start_locked(state, id, id, model, false).await
     }
 
     /// Switch the weights a running engine serves. Hot engines unload/load in
@@ -534,21 +988,67 @@ impl RuntimeManager {
         model: &str,
     ) -> Result<EngineRuntimeView, String> {
         let _guard = self.prepare.lock().await;
+        self.prepare_model_locked(state, id, id, model).await
+    }
+
+    /// Make sure the image runtime can serve `model`, without touching the
+    /// foreground engine. A foreground runtime that already serves the same
+    /// image model is reused so the manual 画图 path does not spawn a duplicate.
+    pub async fn prepare_image_model(
+        self: &Arc<Self>,
+        state: &Arc<AppState>,
+        engine: &str,
+        model: &str,
+    ) -> Result<EngineRuntimeView, String> {
+        let _guard = self.prepare.lock().await;
+        if let Some(view) = self.view(engine) {
+            if view.is_running() && view.state == "ready" && view.model.as_deref() == Some(model) {
+                return Ok(view);
+            }
+        }
+        let slot = auxiliary_slot(engine);
+        self.prepare_model_locked(state, engine, &slot, model).await
+    }
+
+    /// Make sure the speech runtime can serve `model`, without touching the
+    /// foreground engine or the drawing helper. Spoken replies therefore never
+    /// unload the chat weights.
+    pub async fn prepare_tts_model(
+        self: &Arc<Self>,
+        state: &Arc<AppState>,
+        engine: &str,
+        model: &str,
+    ) -> Result<EngineRuntimeView, String> {
+        let _guard = self.prepare.lock().await;
+        let slot = tts_slot(engine);
+        self.prepare_model_locked(state, engine, &slot, model).await
+    }
+
+    async fn prepare_model_locked(
+        self: &Arc<Self>,
+        state: &Arc<AppState>,
+        engine: &str,
+        slot: &str,
+        model: &str,
+    ) -> Result<EngineRuntimeView, String> {
+        let auxiliary = is_auxiliary_slot(slot);
         let Some(pack) = ({
             let packs = state.packs.read();
-            packs.latest(id).cloned()
+            packs.latest(engine).cloned()
         }) else {
-            return Err(format!("{id} 还没有安装运行时"));
+            return Err(format!("{engine} 还没有安装运行时"));
         };
         let descriptor = pack.descriptor();
-        let current = self.view(id);
+        let current = self.view(slot);
         let running = current
             .as_ref()
             .map(|view| view.is_running())
             .unwrap_or(false);
 
         if !running {
-            return self.start_locked(state, id, Some(model.to_string())).await;
+            return self
+                .start_locked(state, engine, slot, Some(model.to_string()), auxiliary)
+                .await;
         }
         if current.as_ref().and_then(|view| view.model.as_deref()) == Some(model)
             && current
@@ -578,7 +1078,7 @@ impl RuntimeManager {
                 }
             }
             if descriptor.adapter == Adapter::Omlx {
-                sync_omlx_trust_remote_code(state, id, port, model).await;
+                sync_omlx_trust_remote_code(state, engine, port, model).await;
             }
             if let Some(action) = pack
                 .manifest
@@ -593,16 +1093,16 @@ impl RuntimeManager {
             let generation = self
                 .inner
                 .lock()
-                .get(id)
+                .get(slot)
                 .map(|runtime| runtime.generation)
                 .unwrap_or_default();
-            let _ = self.update_view(id, generation, |runtime| {
+            let _ = self.update_view(slot, generation, |runtime| {
                 runtime.view.model = Some(model.to_string());
                 runtime.view.state = "loading".into();
                 runtime.view.phase = Some("切换模型".into());
             });
-            if let Some(view) = self.view(id) {
-                state.emit("engine://status", json!({"engineId": id, "runtime": view}));
+            if let Some(view) = self.view(slot) {
+                self.emit_view(state, slot, view);
             }
             // Wait for the engine to report the new weights as resident, or for
             // health to settle after a 503 loading window.
@@ -612,7 +1112,7 @@ impl RuntimeManager {
                 if tokio::time::Instant::now() >= deadline {
                     return Err(format!("{model} 在 120 秒内没有加载完成"));
                 }
-                if let Some(view) = self.view(id) {
+                if let Some(view) = self.view(slot) {
                     if view.state == "ready" {
                         // Some engines' /v1/models does not carry a `loaded`
                         // flag at all. In that case a ready health probe after
@@ -632,28 +1132,31 @@ impl RuntimeManager {
                     }
                 }
                 tokio::time::sleep(Duration::from_millis(600)).await;
-                self.poll_once(state, id).await;
+                self.poll_once(state, engine, slot).await;
             }
             {
                 let mut config = state.config.write();
-                let mut entry = config.config(id);
+                let mut entry = config.config(slot);
                 entry.last_model = Some(model.to_string());
-                let _ = config.set(id, &entry);
-                let _ = config.set_active(id);
+                let _ = config.set(slot, &entry);
+                if !auxiliary {
+                    let _ = config.set_active(engine);
+                }
             }
-            if let Some(view) = self.view(id) {
+            if let Some(view) = self.view(slot) {
                 let mut view = view;
                 view.state = "ready".into();
                 view.phase = None;
                 view.model = Some(model.to_string());
-                state.emit("engine://status", json!({"engineId": id, "runtime": view}));
+                self.emit_view(state, slot, view.clone());
                 return Ok(view);
             }
             return Ok(EngineRuntimeView::stopped());
         }
 
-        self.stop_locked(state, id).await?;
-        self.start_locked(state, id, Some(model.to_string())).await
+        self.stop_slot_locked(state, slot).await?;
+        self.start_locked(state, engine, slot, Some(model.to_string()), auxiliary)
+            .await
     }
 
     pub async fn activate(
@@ -667,39 +1170,45 @@ impl RuntimeManager {
             .inner
             .lock()
             .iter()
-            .filter(|(engine, _)| engine.as_str() != id)
+            .filter(|(slot, _)| slot.as_str() != id && !is_auxiliary_slot(slot))
             .filter(|(_, runtime)| runtime.view.is_running())
-            .map(|(engine, _)| engine.clone())
+            .map(|(slot, _)| slot.clone())
             .collect();
         for engine in running {
-            self.stop_locked(state, &engine).await?;
+            self.stop_slot_locked(state, &engine).await?;
         }
         {
             let mut config = state.config.write();
             let _ = config.set_active(id);
         }
-        self.start_locked(state, id, model).await
+        self.start_locked(state, id, id, model, false).await
     }
 
-    fn spawn_poller(self: &Arc<Self>, state: Arc<AppState>, id: String, generation: u64) {
+    fn spawn_poller(
+        self: &Arc<Self>,
+        state: Arc<AppState>,
+        engine: String,
+        slot: String,
+        generation: u64,
+    ) {
         let manager = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                if !manager.contains(&id, generation) {
+                if !manager.contains(&slot, generation) {
                     break;
                 }
-                if !manager.poll_once(&state, &id).await {
+                if !manager.poll_once(&state, &engine, &slot).await {
                     break;
                 }
             }
         });
     }
 
-    async fn poll_once(self: &Arc<Self>, state: &Arc<AppState>, id: &str) -> bool {
+    async fn poll_once(self: &Arc<Self>, state: &Arc<AppState>, engine: &str, slot: &str) -> bool {
         let (manifest, port, generation, model) = {
             let map = self.inner.lock();
-            let Some(runtime) = map.get(id) else {
+            let Some(runtime) = map.get(slot) else {
                 return false;
             };
             (
@@ -729,6 +1238,26 @@ impl RuntimeManager {
                 manifest.health_loading_status() == Some(response.status().as_u16() as i32)
             })
             .unwrap_or(false);
+        // An adopted engine has no child handle, so no reaper reports its exit.
+        // The poller is the only observer that can drop its view.
+        if !healthy && !loading {
+            let pid = self.view(slot).and_then(|view| view.pid);
+            if let Some(pid) = pid {
+                if !process_alive(pid) && !port_listening(port) {
+                    let stopped = self.update_view(slot, generation, |runtime| {
+                        runtime.view.state = "stopped".into();
+                        runtime.view.phase = None;
+                        runtime.view.pid = None;
+                        runtime.view.error = None;
+                    });
+                    if let Some(view) = stopped {
+                        self.emit_view(state, slot, view);
+                    }
+                    let _ = std::fs::remove_file(state.paths.pid_file(slot));
+                    return false;
+                }
+            }
+        }
 
         let models = state
             .http
@@ -780,7 +1309,7 @@ impl RuntimeManager {
             }
         }
 
-        let updated = self.update_view(id, generation, |runtime| {
+        let updated = self.update_view(slot, generation, |runtime| {
             if healthy || loading {
                 runtime.view.state = if healthy { "ready" } else { "loading" }.into();
                 runtime.view.phase = if healthy {
@@ -815,14 +1344,14 @@ impl RuntimeManager {
                 }
             }
             if let Some(status) = status_json.as_ref() {
-                ingest_status(&runtime.manifest.id, &mut runtime.view, status, id);
+                ingest_status(&runtime.manifest.id, &mut runtime.view, status, engine);
             }
         });
         if let Some(view) = updated {
-            state.emit("engine://status", json!({"engineId": id, "runtime": view}));
+            self.emit_view(state, slot, view);
         }
 
-        self.view(id)
+        self.view(slot)
             .and_then(|view| view.pid)
             .map(process_alive)
             .unwrap_or(false)
@@ -853,7 +1382,8 @@ where
 fn spawn_reaper(
     state: Arc<AppState>,
     manager: Arc<RuntimeManager>,
-    id: String,
+    engine: String,
+    slot: String,
     generation: u64,
     pid: u32,
     mut child: tokio::process::Child,
@@ -870,12 +1400,12 @@ fn spawn_reaper(
         let port = manager
             .inner
             .lock()
-            .get(&id)
+            .get(&slot)
             .and_then(|runtime| runtime.view.port);
         if code == 0 {
             if let Some(port) = port {
                 if port_listening(port) {
-                    if let Some(runtime) = manager.inner.lock().get_mut(&id) {
+                    if let Some(runtime) = manager.inner.lock().get_mut(&slot) {
                         if runtime.generation == generation {
                             runtime.view.pid = None;
                         }
@@ -885,7 +1415,7 @@ fn spawn_reaper(
             }
         }
         let mut map = manager.inner.lock();
-        let Some(runtime) = map.get_mut(&id) else {
+        let Some(runtime) = map.get_mut(&slot) else {
             return;
         };
         if runtime.generation != generation || runtime.view.pid != Some(pid) {
@@ -902,11 +1432,11 @@ fn spawn_reaper(
         let view = runtime.view.clone();
         drop(map);
         state.log_line(
-            &id,
+            &engine,
             if code == 0 { "info" } else { "error" },
             &format!("引擎进程退出，退出码 {code}"),
         );
-        state.emit("engine://status", json!({"engineId": id, "runtime": view}));
+        manager.emit_view(&state, &slot, view);
     });
 }
 
@@ -1050,6 +1580,7 @@ pub fn build_launch_plan(
     descriptor: &EngineDescriptor,
     model: Option<&str>,
     port: u16,
+    cache_key: &str,
 ) -> Result<crate::engine::manifest::LaunchPlan, String> {
     let manifest = &pack.manifest;
     if manifest.arch != "arm64" {
@@ -1183,7 +1714,9 @@ pub fn build_launch_plan(
         }
         args.extend(extra);
     }
-    let cache_dir = state.paths.support.join("prefix-cache").join(&pack.id);
+    // Helper processes get their own prefix cache directory; two engines
+    // sharing one cache would stomp on each other's session files.
+    let cache_dir = state.paths.support.join("prefix-cache").join(cache_key);
     let _ = std::fs::create_dir_all(&cache_dir);
     args.extend(tuning.arguments(&pack.id, &cache_dir));
     let mut environment = BTreeMap::new();
@@ -1341,7 +1874,18 @@ fn allocate_port(
     id: &str,
     descriptor: &EngineDescriptor,
 ) -> Result<u16, String> {
-    let preferred = state.config.read().port(id, descriptor);
+    let preferred = if is_tts_slot(id) {
+        // The speech helper must not occupy the engine's advertised chat port
+        // when the foreground is down. Keep an explicitly customized port, but
+        // move the default to the far end of the engine's range.
+        let stored = state.config.read().config(id).port;
+        match stored {
+            Some(port) if port != descriptor.default_port => port,
+            _ => descriptor.default_port.saturating_add(10),
+        }
+    } else {
+        state.config.read().port(id, descriptor)
+    };
     let size = descriptor.port_range_size.max(1);
     let mut candidates: Vec<u16> = (0..size)
         .map(|offset| preferred.saturating_add(offset as u16))
@@ -1385,7 +1929,14 @@ fn port_listeners(port: u16) -> Vec<u32> {
         .collect()
 }
 
+/// Processes that call `setproctitle` (oMLX renames itself to `omlx-server`)
+/// lose the argv that used to carry the pack path, so identify them by the
+/// executable and working directory instead. The argv check stays as a fallback
+/// for launchers that keep their command line.
 fn process_belongs_to(pid: u32, root: &Path) -> bool {
+    if process_dirs(pid).iter().any(|path| path.starts_with(root)) {
+        return true;
+    }
     let Ok(output) = std::process::Command::new("/bin/ps")
         .args(["-o", "command=", "-p", &pid.to_string()])
         .output()
@@ -1394,6 +1945,122 @@ fn process_belongs_to(pid: u32, root: &Path) -> bool {
     };
     let command = String::from_utf8_lossy(&output.stdout);
     command.contains(&root.display().to_string()) || command.contains("flashCat/engines")
+}
+
+/// Executable and working-directory paths of a process, as lsof sees them.
+fn process_dirs(pid: u32) -> Vec<PathBuf> {
+    let Ok(output) = std::process::Command::new("/usr/sbin/lsof")
+        .args(["-nP", "-a", "-p", &pid.to_string(), "-d", "cwd,txt", "-Fn"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.strip_prefix('n').map(PathBuf::from))
+        .collect()
+}
+
+/// The pack a process runs from, resolved through its paths. A pack that was
+/// uninstalled while its engine kept running still resolves, so reconciliation
+/// can stop that process instead of leaving it behind.
+fn pack_for_process(pid: u32, installed: &[InstalledPack], engines_root: &Path) -> Option<PathBuf> {
+    let dirs = process_dirs(pid);
+    for dir in &dirs {
+        if let Some(pack) = installed_pack_for(dir, installed) {
+            return Some(pack.root.clone());
+        }
+    }
+    dirs.iter().find_map(|dir| {
+        let relative = dir.strip_prefix(engines_root).ok()?;
+        let mut components = relative.components();
+        let id = components.next()?.as_os_str().to_str()?;
+        let version = components.next()?.as_os_str().to_str()?;
+        crate::engine::descriptor::catalog_ids()
+            .contains(&id)
+            .then(|| engines_root.join(id).join(version))
+    })
+}
+
+fn installed_pack_for<'a>(
+    path: &Path,
+    installed: &'a [InstalledPack],
+) -> Option<&'a InstalledPack> {
+    installed
+        .iter()
+        .filter(|pack| path.starts_with(&pack.root))
+        .max_by_key(|pack| pack.root.components().count())
+}
+
+fn engine_id_from_path(engines_root: &Path, path: &Path) -> Option<String> {
+    let relative = path.strip_prefix(engines_root).ok()?;
+    let id = relative.components().next()?.as_os_str().to_str()?;
+    crate::engine::descriptor::catalog_ids()
+        .contains(&id)
+        .then(|| id.to_string())
+}
+
+/// Whether `pid` descends from one of `roots`, following the parent chain from
+/// sysinfo. The depth cap keeps a stale parent table from looping.
+fn descends_from(pid: u32, roots: &HashMap<u32, String>, parents: &HashMap<u32, u32>) -> bool {
+    let mut current = pid;
+    for _ in 0..64 {
+        let Some(parent) = parents.get(&current).copied() else {
+            return false;
+        };
+        if parent == 0 || parent == current {
+            return false;
+        }
+        if roots.contains_key(&parent) {
+            return true;
+        }
+        current = parent;
+    }
+    false
+}
+
+/// TCP port the process is listening on, if it is the one bound to it.
+fn listening_port_of(pid: u32) -> Option<u16> {
+    let output = std::process::Command::new("/usr/sbin/lsof")
+        .args([
+            "-nP",
+            "-a",
+            "-p",
+            &pid.to_string(),
+            "-iTCP",
+            "-sTCP:LISTEN",
+            "-Fn",
+        ])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.strip_prefix('n'))
+        .filter_map(|address| address.rsplit(':').next())
+        .filter_map(|port| port.parse::<u16>().ok())
+        .find(|port| *port > 0)
+}
+
+/// A minimal loopback HTTP status probe: adoption must not attach to an engine
+/// that is already shutting down, and the async client is not available during
+/// startup reconciliation.
+fn probe_status(port: u16, path: &str) -> Option<i32> {
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let mut stream =
+        std::net::TcpStream::connect_timeout(&address, Duration::from_millis(600)).ok()?;
+    stream
+        .set_read_timeout(Some(Duration::from_millis(900)))
+        .ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_millis(600)))
+        .ok()?;
+    let request =
+        format!("GET {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut buffer = [0u8; 128];
+    let read = stream.read(&mut buffer).ok()?;
+    let head = String::from_utf8_lossy(&buffer[..read]);
+    head.split_whitespace().nth(1)?.parse::<i32>().ok()
 }
 
 fn process_alive(pid: u32) -> bool {
@@ -1414,5 +2081,127 @@ fn kill_group(pid: u32, hard: bool) {
         if libc::kill(-(pid as i32), signal) != 0 {
             libc::kill(pid as i32, signal);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runtime(state: &str, model: &str, auxiliary: bool) -> Runtime {
+        Runtime {
+            generation: 1,
+            pack_root: PathBuf::new(),
+            manifest: Manifest::default(),
+            view: EngineRuntimeView {
+                state: state.into(),
+                model: Some(model.into()),
+                auxiliary,
+                ..EngineRuntimeView::default()
+            },
+        }
+    }
+
+    fn scratch_paths() -> (PathBuf, crate::paths::Paths) {
+        let root = std::env::temp_dir().join(format!("flashcat-pid-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let paths = crate::paths::Paths {
+            home: root.clone(),
+            support: root.clone(),
+            logs: root.clone(),
+        };
+        (root, paths)
+    }
+
+    #[test]
+    fn pid_records_round_trip_the_port_and_model() {
+        let (root, paths) = scratch_paths();
+        write_pid_record(
+            &paths,
+            "omlx",
+            &PidRecord {
+                pid: 42,
+                port: Some(8103),
+                model: Some("mlx-community--Qwen4".into()),
+                pack: Some("0.8.5".into()),
+            },
+        );
+        let record = read_pid_record(&paths, "omlx").unwrap();
+        assert_eq!(record.pid, 42);
+        assert_eq!(record.port, Some(8103));
+        assert_eq!(record.model.as_deref(), Some("mlx-community--Qwen4"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn pid_files_from_older_builds_still_parse() {
+        let (root, paths) = scratch_paths();
+        std::fs::write(paths.pid_file("splash"), "1234\n").unwrap();
+        let record = read_pid_record(&paths, "splash").unwrap();
+        assert_eq!(record.pid, 1234);
+        assert_eq!(record.port, None);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn engine_ids_come_from_the_engine_root_only() {
+        let root = Path::new("/support/engines");
+        assert_eq!(
+            engine_id_from_path(
+                root,
+                Path::new("/support/engines/omlx/0.8.5/python/bin/python3")
+            )
+            .as_deref(),
+            Some("omlx")
+        );
+        assert!(engine_id_from_path(root, Path::new("/support/engines/other/1.0/x")).is_none());
+        assert!(engine_id_from_path(root, Path::new("/support/models/omlx")).is_none());
+    }
+
+    #[test]
+    fn helper_views_are_used_only_when_the_foreground_is_idle() {
+        let manager = RuntimeManager::new();
+        manager
+            .inner
+            .lock()
+            .insert(auxiliary_slot("mlx-serve"), runtime("ready", "image", true));
+        let helper = manager.preferred_view("mlx-serve");
+        assert_eq!(helper.model.as_deref(), Some("image"));
+        assert!(helper.auxiliary);
+        assert!(manager.engine_running("mlx-serve"));
+
+        manager
+            .inner
+            .lock()
+            .insert("mlx-serve".into(), runtime("ready", "text", false));
+        let foreground = manager.preferred_view("mlx-serve");
+        assert_eq!(foreground.model.as_deref(), Some("text"));
+        assert!(!foreground.auxiliary);
+
+        manager
+            .inner
+            .lock()
+            .get_mut("mlx-serve")
+            .unwrap()
+            .view
+            .state = "stopped".into();
+        assert_eq!(
+            manager.preferred_view("mlx-serve").model.as_deref(),
+            Some("image")
+        );
+    }
+
+    #[test]
+    fn tts_helper_counts_as_running_but_stays_out_of_the_engine_card() {
+        let manager = RuntimeManager::new();
+        manager
+            .inner
+            .lock()
+            .insert(tts_slot("mlx-serve"), runtime("ready", "voice", true));
+        // The speech helper is internal: it must not become the "selected"
+        // model in the engine card or the composer fallback.
+        assert!(!manager.preferred_view("mlx-serve").is_running());
+        assert!(manager.engine_running("mlx-serve"));
+        assert_eq!(engine_of_slot(&tts_slot("mlx-serve")), "mlx-serve");
     }
 }

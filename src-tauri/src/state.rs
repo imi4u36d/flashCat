@@ -41,6 +41,8 @@ pub struct EngineView {
     pub enabled: bool,
     pub auto_start: bool,
     pub last_model: Option<String>,
+    /// Last model made resident by this engine's background helper slot.
+    pub image_model: Option<String>,
     pub configured_port: Option<u16>,
     pub tuning: crate::engine::manifest::Tuning,
     /// Model id → draft directory (empty string = explicitly off).
@@ -64,6 +66,9 @@ pub struct AppSnapshot {
     pub workspaces: Vec<Workspace>,
     pub plugins: Vec<PluginView>,
     pub skills: Vec<SkillView>,
+    pub memories: Vec<crate::memory::MemoryItem>,
+    pub personas: Vec<crate::personas::Persona>,
+    pub voices: Vec<crate::voices::VoicePreset>,
     pub downloads: Vec<crate::downloads::DownloadTask>,
     pub gateway: GatewayView,
     pub metrics: MetricsSnapshot,
@@ -82,6 +87,9 @@ pub struct AppState {
     pub logs: RwLock<LogStore>,
     pub meter: Arc<Meter>,
     pub chat: ChatStore,
+    /// Native voice-message playback. HTML audio needs a user gesture in
+    /// WKWebView, so auto-playing a finished reply is owned by the backend.
+    pub tts_player: Arc<crate::audio::Player>,
     pub http: reqwest::Client,
     pub gateway: RwLock<GatewayView>,
     pub gateway_cancel: parking_lot::Mutex<Option<tokio_util::sync::CancellationToken>>,
@@ -89,10 +97,17 @@ pub struct AppState {
         parking_lot::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
     pub approval_requests:
         parking_lot::Mutex<std::collections::BTreeMap<String, crate::tools::ApprovalRequest>>,
+    /// The single in-app browser child webview and its session state.
+    pub browser: std::sync::Arc<crate::browser::BrowserHost>,
+    /// Persistent autonomous browsing missions and their background runners.
+    pub missions: Arc<crate::missions::MissionRuntime>,
     pub downloads: Arc<DownloadManager>,
     pub packs_installer: Arc<crate::packs::PackInstaller>,
     pub plugins: PluginRegistry,
     pub skills: SkillRegistry,
+    pub memory: crate::memory::MemoryStore,
+    pub personas: crate::personas::PersonaStore,
+    pub voices: crate::voices::VoiceStore,
     pub toolbox: crate::toolbox::ToolboxStore,
     pub workspaces: WorkspaceStore,
     pub upstream: crate::upstream::UpstreamChecker,
@@ -110,8 +125,13 @@ impl AppState {
         let downloads = Arc::new(DownloadManager::load(&paths));
         let plugins = PluginRegistry::load(&paths);
         let skills = SkillRegistry::load(&paths);
+        skills.seed_builtins();
+        let memory = crate::memory::MemoryStore::load(&paths);
+        let personas = crate::personas::PersonaStore::load(&paths);
+        let voices = crate::voices::VoiceStore::load(&paths);
         let toolbox = crate::toolbox::ToolboxStore::load(&paths, plugins.tool_seed_state());
         let workspaces = WorkspaceStore::load(&paths);
+        let missions = Arc::new(crate::missions::MissionRuntime::new(&paths));
         let http = reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(15))
             .build()
@@ -126,6 +146,7 @@ impl AppState {
             logs: RwLock::new(logs),
             meter: meter.clone(),
             chat,
+            tts_player: crate::audio::Player::new(),
             http,
             gateway: RwLock::new(GatewayView {
                 running: false,
@@ -136,10 +157,15 @@ impl AppState {
             gateway_cancel: parking_lot::Mutex::new(None),
             approvals: parking_lot::Mutex::new(std::collections::HashMap::new()),
             approval_requests: parking_lot::Mutex::new(std::collections::BTreeMap::new()),
+            browser: std::sync::Arc::new(crate::browser::BrowserHost::default()),
+            missions,
             downloads,
             packs_installer: Arc::new(crate::packs::PackInstaller::new()),
             plugins,
             skills,
+            memory,
+            personas,
+            voices,
             toolbox,
             workspaces,
             upstream: crate::upstream::UpstreamChecker::new(),
@@ -151,7 +177,13 @@ impl AppState {
     }
 
     pub fn emit(&self, event: &str, payload: impl Serialize + Clone) {
-        let _ = self.app.emit(event, payload);
+        // Target the app's own webview explicitly. The in-app browser is a
+        // second webview on the same window and holds remote pages, so a
+        // broadcast would inject chat/tool payloads into whatever site the
+        // agent is visiting.
+        let _ = self
+            .app
+            .emit_to(tauri::EventTarget::webview("main"), event, payload);
     }
 
     pub fn log_line(&self, source: &str, level: &str, text: &str) {
@@ -198,7 +230,6 @@ impl AppState {
     pub fn engine_views(&self) -> Vec<EngineView> {
         let packs = self.packs.read();
         let config = self.config.read();
-        let runtime = self.runtime.snapshot();
         let active = config.active_id();
         let views: Vec<EngineView> = descriptor::catalog()
             .into_iter()
@@ -238,14 +269,17 @@ impl AppState {
                     enabled: config_entry.enabled,
                     auto_start: config_entry.auto_start,
                     last_model: config_entry.last_model.clone(),
+                    image_model: config
+                        .config(&crate::engine::runtime::auxiliary_slot(&engine.id))
+                        .last_model,
                     configured_port: config_entry.port,
                     tuning: config.tuning(&engine.id),
                     draft_assignments: config_entry.draft_assignments.clone(),
                     active: active.as_deref() == Some(engine.id.as_str()),
-                    runtime: runtime
-                        .get(&engine.id)
-                        .cloned()
-                        .unwrap_or_else(EngineRuntimeView::stopped),
+                    // When only the background helper (image) instance runs,
+                    // surface it on the engine card so the user can see the
+                    // capability is resident and stop it from one place.
+                    runtime: self.runtime.preferred_view(&engine.id),
                     models,
                 }
             })
@@ -280,6 +314,9 @@ impl AppState {
         let workspaces = self.workspaces.list();
         let plugins = self.plugins.list();
         let skills = self.skills.list(&workspaces);
+        let memories = self.memory.list();
+        let personas = self.personas.list();
+        let voices = self.voices.list();
         let downloads = self.downloads.list();
         let gateway = self.gateway.read().clone();
         let metrics = self.meter.snapshot();
@@ -317,6 +354,9 @@ impl AppState {
             workspaces,
             plugins,
             skills,
+            memories,
+            personas,
+            voices,
             downloads,
             gateway,
             metrics,

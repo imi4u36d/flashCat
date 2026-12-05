@@ -145,7 +145,12 @@ impl DownloadManager {
         if let Some(runtime) = runtime {
             runtime.cancel.cancel();
             let destination = PathBuf::from(&runtime.task.destination);
-            if destination.exists() && runtime.task.state != "done" {
+            // A Splash task's destination is the whole `models/splash` root:
+            // its installer decides where each assembly goes. Deleting that
+            // root would take every installed Splash model with the record, so
+            // clearing the task only drops the record.
+            let splash = runtime.task.engine == "splash";
+            if !splash && destination.exists() && runtime.task.state != "done" {
                 // A multi-GB model directory must never be deleted on the IPC
                 // thread: remove_dir_all can stall long enough to freeze the
                 // whole window while the user is cleaning up a cancelled task.
@@ -496,14 +501,17 @@ impl DownloadManager {
             _ => repo.to_string(),
         };
         let mut command = tokio::process::Command::new(&python);
+        // `--models` and `--model` belong to the top-level parser: argparse
+        // hands everything after the subcommand to `prepare`, which only knows
+        // `--json-progress`, so the selection options must precede it.
         command
             .arg("-u")
             .arg("install/models.py")
-            .arg("prepare")
             .arg("--models")
             .arg(state.paths.models_dir("splash"))
             .arg("--model")
             .arg(&model)
+            .arg("prepare")
             .arg("--json-progress")
             .current_dir(&pack.root)
             .stdout(std::process::Stdio::piped())
@@ -890,12 +898,13 @@ impl DownloadManager {
     }
 
     fn emit(&self, state: &Arc<crate::state::AppState>, id: &str) {
-        if let Some(task) = self
-            .tasks
-            .lock()
-            .get(id)
-            .map(|runtime| runtime.task.clone())
-        {
+        // The guard must be released before emitting: `state.emit` fans out to
+        // the webview and must never run under the task lock.
+        let task = {
+            let tasks = self.tasks.lock();
+            tasks.get(id).map(|runtime| runtime.task.clone())
+        };
+        if let Some(task) = task {
             state.emit("download://progress", task);
         }
     }
@@ -905,8 +914,16 @@ impl DownloadManager {
     }
 
     pub fn emit_all(&self, state: &Arc<crate::state::AppState>) {
-        for id in self.tasks.lock().keys().cloned().collect::<Vec<_>>() {
-            self.emit(state, &id);
+        // Snapshot first, then emit. `for id in self.tasks.lock().keys()...`
+        // would keep the guard alive for the whole loop; the first `emit` then
+        // re-locks the same (non-reentrant) mutex and deadlocks the thread,
+        // which freezes every `snapshot` call on the main thread with it.
+        let tasks: Vec<DownloadTask> = {
+            let tasks = self.tasks.lock();
+            tasks.values().map(|runtime| runtime.task.clone()).collect()
+        };
+        for task in tasks {
+            state.emit("download://progress", task);
         }
     }
 

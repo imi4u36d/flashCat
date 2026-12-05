@@ -13,6 +13,8 @@ import {
   Topbar,
 } from "./components/Chrome";
 import { CommandPalette } from "./components/CommandPalette";
+import { BrowserDock } from "./components/BrowserDock";
+import { MissionWatcher } from "./components/MissionWatcher";
 import { Sidebar } from "./components/Sidebar";
 import { ToolApprovalModal } from "./components/ToolApproval";
 import { api, errorMessage } from "./lib/api";
@@ -22,6 +24,7 @@ import { ChatPage } from "./pages/Chat";
 import { EnginesPage } from "./pages/Engines";
 import { GalleryPage } from "./pages/Gallery";
 import { LogsPage } from "./pages/Logs";
+import { MemoryPage } from "./pages/Memory";
 import { ModelsPage } from "./pages/Models";
 import { OverviewPage } from "./pages/Overview";
 import { PluginsPage } from "./pages/Plugins";
@@ -35,6 +38,7 @@ export default function App() {
   // 否则下载进度、引擎状态、聊天落盘都会把整棵 UI 重新渲染一遍。
   const reduceMotion = useApp((state) => state.snapshot?.settings.reduceMotion ?? false);
   const page = useApp((state) => state.page);
+  const browserDockOpen = useApp((state) => state.browserDockOpen);
 
   useEffect(() => {
     void init();
@@ -44,7 +48,7 @@ export default function App() {
     document.documentElement.classList.toggle("reduce-motion", reduceMotion);
   }, [reduceMotion]);
 
-  // 全局快捷键：⌘K 命令面板、⌃⌘S 边栏、⌃⌥⌘F 突破刘海全屏、⌘N 新对话、⌘, 设置、⌘1..6 切页。
+  // 全局快捷键：⌘K 命令面板、⌃⌘S 边栏、⌃⌥⌘F 突破刘海全屏、⌘N 新对话、⌘, 设置、⌘1..7 切页、⌘8 浏览器侧栏。
   useEffect(() => {
     const numberPages: Record<string, PageId> = {
       Digit1: "chat",
@@ -53,6 +57,7 @@ export default function App() {
       Digit4: "models",
       Digit5: "engines",
       Digit6: "logs",
+      Digit7: "memory",
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing) return;
@@ -99,6 +104,11 @@ export default function App() {
         void state.startNewChat();
         return;
       }
+      if (event.code === "Digit8") {
+        event.preventDefault();
+        state.setBrowserDockOpen(!state.browserDockOpen);
+        return;
+      }
       const targetPage = numberPages[event.code];
       if (targetPage) {
         event.preventDefault();
@@ -125,21 +135,26 @@ export default function App() {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
         <Topbar />
-        <main className="min-h-0 flex-1 overflow-hidden">
-          <div key={page} className="h-full min-h-0 animate-page-enter">
-            {page === "overview" ? <OverviewPage /> : null}
-            {page === "chat" ? <ChatPage /> : null}
-            {page === "gallery" ? <GalleryPage /> : null}
-            {page === "models" ? <ModelsPage /> : null}
-            {page === "engines" ? <EnginesPage /> : null}
-            {page === "plugins" ? <PluginsPage /> : null}
-            {page === "logs" ? <LogsPage /> : null}
-            {page === "settings" ? <SettingsPage /> : null}
-          </div>
-        </main>
+        <div className="flex min-h-0 flex-1">
+          <main className="min-h-0 flex-1 overflow-hidden">
+            <div key={page} className="h-full min-h-0 animate-page-enter">
+              {page === "overview" ? <OverviewPage /> : null}
+              {page === "chat" ? <ChatPage /> : null}
+              {page === "gallery" ? <GalleryPage /> : null}
+              {page === "memory" ? <MemoryPage /> : null}
+              {page === "models" ? <ModelsPage /> : null}
+              {page === "engines" ? <EnginesPage /> : null}
+              {page === "plugins" ? <PluginsPage /> : null}
+              {page === "logs" ? <LogsPage /> : null}
+              {page === "settings" ? <SettingsPage /> : null}
+            </div>
+          </main>
+          {browserDockOpen ? <BrowserDock /> : null}
+        </div>
       </div>
       <FullscreenSync />
       <GlassRepaintSync />
+      <MissionWatcher />
       <SidebarToggle />
       <ToastHost />
       <CommandPalette />

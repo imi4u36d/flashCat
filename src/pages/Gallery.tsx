@@ -6,7 +6,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 
 import { Icon } from "../components/Icon";
 import { Button, Empty, LocalImage, Modal, Segmented, cx } from "../components/ui";
-import { api } from "../lib/api";
+import { api, errorMessage } from "../lib/api";
 import { shortModel } from "../lib/format";
 import { useApp } from "../store";
 
@@ -17,14 +17,20 @@ interface GalleryItem {
   note: string;
   createdAt: number | null;
   kind: "image" | "video";
+  imageSeed: number | null;
+  imageModel: string | null;
+  personaId: string | null;
 }
 
 export function GalleryPage() {
   // 只订阅 threads：日志 / 引擎状态推送不会让整面画廊重渲染。
   const threads = useApp((state) => state.snapshot?.chat.threads);
+  const personas = useApp((state) => state.snapshot?.personas ?? []);
+  const toast = useApp((state) => state.toast);
   const setPage = useApp((state) => state.setPage);
   const [tab, setTab] = useState<"image" | "video">("image");
   const [active, setActive] = useState<GalleryItem | null>(null);
+  const [locking, setLocking] = useState(false);
 
   const items = useMemo(() => {
     const rows: GalleryItem[] = [];
@@ -45,6 +51,9 @@ export function GalleryPage() {
             note: message.imageNote ?? "",
             createdAt: message.createdAt,
             kind: "image",
+            imageSeed: message.imageSeed ?? null,
+            imageModel: message.imageModel ?? null,
+            personaId: thread.personaId ?? null,
           });
         }
         if (message.videoPath) {
@@ -55,6 +64,9 @@ export function GalleryPage() {
             note: message.videoNote ?? "",
             createdAt: message.createdAt,
             kind: "video",
+            imageSeed: null,
+            imageModel: null,
+            personaId: thread.personaId ?? null,
           });
         }
       }
@@ -239,14 +251,66 @@ export function GalleryPage() {
             <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-ink3">
               <span className="font-mono">{active.model}</span>
               {active.note ? <span>· {active.note}</span> : null}
-              <button
-                type="button"
-                onClick={() => void api.revealPath(active.path)}
-                className={cx("ml-auto inline-flex items-center gap-1 text-accent hover:underline tactile")}
-              >
-                <Icon name="folder" size={11} />
-                显示文件
-              </button>
+              <div className="ml-auto flex items-center gap-3">
+                {active.kind === "image" ? (
+                  <button
+                    type="button"
+                    disabled={locking}
+                    onClick={async () => {
+                      setLocking(true);
+                      try {
+                        const res = await api.setIdentityReference({
+                          personaId: active.personaId,
+                          path: active.path,
+                          seed: active.imageSeed,
+                          model: active.imageModel,
+                          setPrimary: true,
+                        });
+                        const targetLabel = active.personaId
+                          ? personas.find((p) => p.id === active.personaId)?.name ?? "当前人格"
+                          : "默认助手";
+                        const current = useApp.getState().snapshot;
+                        if (current) {
+                          if (res.personaId) {
+                            useApp.setState({
+                              snapshot: {
+                                ...current,
+                                personas: current.personas.map((item) =>
+                                  item.id === res.personaId ? { ...item, identity: res.identity } : item,
+                                ),
+                              },
+                            });
+                          } else {
+                            useApp.setState({
+                              snapshot: {
+                                ...current,
+                                settings: { ...current.settings, assistantIdentity: res.identity },
+                              },
+                            });
+                          }
+                        }
+                        toast("success", `已设为「${targetLabel}」的形象照`);
+                      } catch (error) {
+                        toast("error", errorMessage(error));
+                      } finally {
+                        setLocking(false);
+                      }
+                    }}
+                    className={cx("inline-flex items-center gap-1 text-accent hover:underline tactile disabled:opacity-50")}
+                  >
+                    <Icon name="persona" size={11} />
+                    {locking ? "保存中…" : "设为形象照"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => void api.revealPath(active.path)}
+                  className={cx("inline-flex items-center gap-1 text-accent hover:underline tactile")}
+                >
+                  <Icon name="folder" size={11} />
+                  显示文件
+                </button>
+              </div>
             </div>
           </div>
         ) : null}

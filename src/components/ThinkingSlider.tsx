@@ -175,18 +175,17 @@ export function ThinkingSlider({
           open
             ? "bg-raised shadow-[var(--shadow-control)] dark:bg-white/[0.11] dark:shadow-none"
             : "composer-tray-btn",
-          visual.isActive ? "text-ink2" : "text-ink3 hover:text-ink2",
+          committedMeta.id === "off"
+            ? "text-ink3 hover:text-ink2"
+            : "text-ink2 hover:text-ink",
         )}
       >
         <Icon
           name="spark"
           size={11.5}
-          style={visual.isActive ? { color: visual.inkColor } : undefined}
-          className={visual.isActive ? "" : "opacity-55"}
+          className={committedMeta.id === "off" ? "opacity-55" : undefined}
         />
-        <span style={visual.isActive ? { color: visual.inkColor } : undefined}>
-          {triggerLabel}
-        </span>
+        <span>{triggerLabel}</span>
       </button>
 
       <Popover

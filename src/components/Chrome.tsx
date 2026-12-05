@@ -9,12 +9,14 @@ import { copyText, cx, shortModel, stateLabel } from "../lib/format";
 import { useApp } from "../store";
 import type { PageId } from "../lib/types";
 import { applyAccent } from "../lib/accent";
+import { AutonomyButton } from "./AutonomyButton";
 import { Icon } from "./Icon";
 import { AppMark, Button, IconButton, MenuDivider, MenuItem, Popover, PulseDot, Spinner, useClickOutside } from "./ui";
 
 const pageMeta: Record<PageId, string> = {
   chat: "对话",
   gallery: "画廊",
+  memory: "记忆",
   overview: "概览",
   models: "模型",
   engines: "引擎",
@@ -39,6 +41,9 @@ export function Topbar() {
   const selectedModel = useApp((state) => state.selectedModel);
   const switchingModel = useApp((state) => state.switchingModel);
   const liveDecodeTps = useApp((state) => state.liveDecodeTps);
+  const browserDockOpen = useApp((state) => state.browserDockOpen);
+  const browserExists = useApp((state) => state.browser.exists);
+  const setBrowserDockOpen = useApp((state) => state.setBrowserDockOpen);
   const sidebarCollapsed = useApp((state) => state.sidebarCollapsed);
   const fullscreenMode = useApp((state) => state.fullscreenMode);
   const fullscreen = fullscreenMode !== "none";
@@ -402,6 +407,20 @@ export function Topbar() {
             )}
           </span>
         </button>
+
+        {page === "chat" ? <AutonomyButton /> : null}
+
+        <div className="relative">
+          <IconButton
+            icon="globe"
+            label={browserDockOpen ? "收起浏览器侧栏  ⌘8" : "打开浏览器侧栏  ⌘8"}
+            variant={browserDockOpen ? "soft" : "ghost"}
+            onClick={() => setBrowserDockOpen(!browserDockOpen)}
+          />
+          {!browserDockOpen && browserExists ? (
+            <span className="pointer-events-none absolute right-[5px] top-[5px] h-[5px] w-[5px] rounded-full bg-accent" />
+          ) : null}
+        </div>
       </div>
     </header>
   );

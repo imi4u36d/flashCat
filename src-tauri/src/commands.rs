@@ -54,9 +54,21 @@ pub fn hardware_info() -> Hardware {
 
 #[tauri::command]
 pub fn update_settings(state: Shared<'_>, settings: Settings) -> Result<Settings, String> {
+    let was_wander_enabled = state.settings.read().value.autonomy_wander_enabled;
     let mut store = state.settings.write();
     let saved = store.update(settings)?;
+    drop(store);
     state.emit("settings://changed", saved.clone());
+    // The continuous-exploration switch is also the scheduler's master switch:
+    // flipping it on starts a topic right away, flipping it off stops free
+    // roaming (goal missions the user handed over keep running).
+    if saved.autonomy_wander_enabled != was_wander_enabled {
+        if saved.autonomy_wander_enabled {
+            state.missions.clone().kick_wander(state.inner());
+        } else {
+            state.missions.stop_active_wander(state.inner());
+        }
+    }
     Ok(saved)
 }
 
@@ -245,6 +257,63 @@ pub fn update_engine_config(
 #[tauri::command]
 pub fn engine_recommendations(state: Shared<'_>, engine: String) -> Vec<Recommendation> {
     state.recommendations_for(&engine)
+}
+
+/// Record which installed image model the `generate_images` tool should use by
+/// default. This is only a preference for the drawing capability; it never
+/// becomes the chat model and never starts the helper runtime.
+#[tauri::command]
+pub fn set_image_model(state: Shared<'_>, engine: String, model: String) -> Result<(), String> {
+    if crate::images::image_engine(&state).as_deref() != Some(engine.as_str()) {
+        return Err("这个引擎不提供画图能力".into());
+    }
+    if !crate::images::image_models(&state)
+        .iter()
+        .any(|row| row.id == model)
+    {
+        return Err(format!("没有这个图像模型：{model}"));
+    }
+    let slot = crate::engine::runtime::auxiliary_slot(&engine);
+    state.update_engine_config(&slot, |entry| {
+        entry.last_model = Some(model.clone());
+    })?;
+    state.emit("models://changed", json!({"engine": engine}));
+    Ok(())
+}
+
+/// On-demand synthesis for the speaker button on an assistant message. The
+/// voice tool uses the same helper/default model, but this path does not need
+/// a chat turn or a persisted attachment.
+#[tauri::command]
+pub async fn synthesize_speech(
+    state: Shared<'_>,
+    text: String,
+    instructions: Option<String>,
+    voice: Option<String>,
+    seed: Option<u64>,
+) -> Result<String, String> {
+    let state = state.inner().clone();
+    crate::tts::synthesize_now(
+        &state,
+        &text,
+        instructions.as_deref(),
+        voice.as_deref(),
+        seed,
+    )
+    .await
+}
+
+/// Play a generated WAV through the native player. The webview cannot start
+/// audible media without a gesture, and a finished voice reply has to speak on
+/// its own.
+#[tauri::command]
+pub fn play_speech(state: Shared<'_>, path: String) -> Result<(), String> {
+    state.tts_player.play(state.inner(), &path)
+}
+
+#[tauri::command]
+pub fn stop_speech(state: Shared<'_>) -> bool {
+    state.tts_player.stop(state.inner())
 }
 
 #[tauri::command]
@@ -497,7 +566,17 @@ pub fn chat_snapshot(state: Shared<'_>) -> ChatSnapshot {
 
 #[tauri::command]
 pub fn new_chat(state: Shared<'_>, workspace_id: Option<String>) -> ChatSnapshot {
-    state.chat.new_thread(workspace_id);
+    let thread = state.chat.new_thread(workspace_id);
+    let default_persona = state
+        .settings
+        .read()
+        .value
+        .default_persona_id
+        .clone()
+        .filter(|id| state.personas.get(id).is_some());
+    if default_persona.is_some() {
+        state.chat.set_persona(&thread.id, default_persona);
+    }
     let snapshot = state.chat.snapshot();
     state.emit("chat://threads", &snapshot);
     snapshot
@@ -551,6 +630,49 @@ pub fn move_chat(
 }
 
 #[tauri::command]
+pub fn set_chat_persona(
+    state: Shared<'_>,
+    thread_id: String,
+    persona_id: Option<String>,
+) -> ChatSnapshot {
+    let valid = persona_id
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty() && state.personas.get(id).is_some());
+    state.chat.set_persona(&thread_id, valid);
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+pub fn set_chat_voice(state: Shared<'_>, thread_id: String, enabled: bool) -> ChatSnapshot {
+    state.chat.set_voice_replies(&thread_id, enabled);
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+pub fn set_chat_memory(state: Shared<'_>, thread_id: String, enabled: bool) -> ChatSnapshot {
+    state.chat.set_memory_enabled(&thread_id, enabled);
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+pub fn set_chat_permission(
+    state: Shared<'_>,
+    thread_id: String,
+    mode: crate::permissions::PermissionMode,
+) -> ChatSnapshot {
+    state.chat.set_permission_mode(&thread_id, mode);
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    snapshot
+}
+
+#[tauri::command]
 pub fn clear_chat(state: Shared<'_>) -> ChatSnapshot {
     state.chat.clear_conversation();
     let snapshot = state.chat.snapshot();
@@ -559,6 +681,7 @@ pub fn clear_chat(state: Shared<'_>) -> ChatSnapshot {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn send_message(
     state: Shared<'_>,
     engine: String,
@@ -566,11 +689,28 @@ pub async fn send_message(
     text: String,
     images: Option<Vec<String>>,
     workspace_id: Option<String>,
+    use_memory: Option<bool>,
+    persona_id: Option<String>,
+    voice_replies: Option<bool>,
+    permission_mode: Option<crate::permissions::PermissionMode>,
 ) -> Result<SendReceipt, String> {
     let state = state.inner().clone();
-    send_chat_impl(state, engine, model, text, images, workspace_id).await
+    send_chat_impl(
+        state,
+        engine,
+        model,
+        text,
+        images,
+        workspace_id,
+        use_memory,
+        Some(persona_id),
+        voice_replies,
+        permission_mode,
+    )
+    .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn send_chat_impl(
     state: Arc<AppState>,
     engine: String,
@@ -578,14 +718,66 @@ pub async fn send_chat_impl(
     text: String,
     images: Option<Vec<String>>,
     workspace_id: Option<String>,
+    use_memory: Option<bool>,
+    persona_override: Option<Option<String>>,
+    voice_replies: Option<bool>,
+    permission_mode: Option<crate::permissions::PermissionMode>,
 ) -> Result<SendReceipt, String> {
     if model.trim().is_empty() {
         return Err("先选择一个模型".into());
     }
+    // Media checkpoints are capabilities, not chat weights. The pickers hide
+    // them, but a persisted selection (or the control API) can still name one;
+    // reject it here instead of sending a doomed chat request.
+    let layout = crate::models::pack_layout(&state.paths, &engine);
+    let model_path = crate::engine::store::model_path(&state.paths, &engine, layout, &model);
+    if model_path.exists() {
+        let name = model.rsplit('/').next().unwrap_or(&model);
+        let capabilities = crate::models::model_capabilities(&model_path, name);
+        if !capabilities.is_empty() && !capabilities.iter().any(|item| item == "chat") {
+            return Err(format!("{model} 没有聊天能力，不能作为聊天模型"));
+        }
+    }
     if text.trim().is_empty() && images.as_ref().map(|rows| rows.is_empty()).unwrap_or(true) {
         return Err("消息是空的".into());
     }
-    let thread = state.chat.ensure_thread(workspace_id);
+    let use_memory = use_memory.unwrap_or(true);
+    state.memory.cancel_extract();
+    let user_text = text.clone();
+    let mut thread = state.chat.ensure_thread(workspace_id);
+    if thread.messages.is_empty() {
+        let resolved = match persona_override {
+            Some(explicit) => explicit
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty() && state.personas.get(id).is_some()),
+            None => thread
+                .persona_id
+                .clone()
+                .or_else(|| state.settings.read().value.default_persona_id.clone())
+                .filter(|id| state.personas.get(id).is_some()),
+        };
+        if resolved != thread.persona_id {
+            state.chat.set_persona(&thread.id, resolved.clone());
+            thread.persona_id = resolved;
+        }
+    }
+    // The composer switch is per conversation. Persist the value alongside the
+    // first message too, so a brand-new thread keeps the choice.
+    if let Some(enabled) = voice_replies {
+        if thread.voice_replies != enabled {
+            state.chat.set_voice_replies(&thread.id, enabled);
+            thread.voice_replies = enabled;
+        }
+    }
+    // Same for the permission mode: a pick made before the thread existed must
+    // survive the first message.
+    if let Some(mode) = permission_mode {
+        if thread.permission_mode != mode {
+            state.chat.set_permission_mode(&thread.id, mode);
+            thread.permission_mode = mode;
+        }
+    }
+    let voice_replies = thread.voice_replies;
     let skill = crate::skills::parse_invocation(&text).filter(|id| {
         state
             .skills
@@ -606,6 +798,9 @@ pub async fn send_chat_impl(
             "threadId": thread.id,
             "turnId": turn_id,
             "workspaceId": thread.workspace_id,
+            "personaId": thread.persona_id,
+            "voiceReplies": voice_replies,
+            "permissionMode": thread.permission_mode,
             "user": user,
             "assistant": assistant,
             "engine": engine,
@@ -620,6 +815,7 @@ pub async fn send_chat_impl(
     let model_for_task = model.clone();
     let assistant_for_task = assistant.clone();
     let turn_for_task = turn_id.clone();
+    let voice_cancel = cancel.clone();
     tauri::async_runtime::spawn(async move {
         let started = crate::logs::now_seconds();
         let outcome = crate::chat::run_turn(StreamRequest {
@@ -629,9 +825,10 @@ pub async fn send_chat_impl(
             thread_id: &thread_id,
             turn_id: &turn_for_task,
             cancel,
+            use_memory,
+            voice_replies,
         })
         .await;
-        task_state.chat.forget_cancel(&turn_for_task);
         let mut message = assistant_for_task;
         match outcome {
             Ok(outcome) => {
@@ -650,6 +847,30 @@ pub async fn send_chat_impl(
                         .image_note
                         .clone()
                         .or_else(|| Some("generate_images 工具生成".into()));
+                    message.image_seed = outcome.image_seed;
+                    message.image_model = outcome.image_model.clone();
+                }
+                if let Some(video) = outcome.video_path.clone() {
+                    message.video_path = Some(video);
+                    message.video_note = outcome
+                        .video_note
+                        .clone()
+                        .or_else(|| Some("来自 AI 的记忆".into()));
+                }
+                if !outcome.speech_paths.is_empty() {
+                    message.speech_paths = outcome.speech_paths.clone();
+                    message.speech_path = outcome.speech_paths.first().cloned();
+                    message.speech_note = outcome
+                        .speech_note
+                        .clone()
+                        .or_else(|| Some("generate_speech 工具生成".into()));
+                    // A voice-only answer still needs a transcript in the
+                    // bubble and in the next request's context.
+                    if message.content.trim().is_empty() {
+                        if let Some(text) = outcome.speech_text.clone() {
+                            message.content = text;
+                        }
+                    }
                 }
                 message.prompt_tokens = Some(outcome.prompt_tokens);
                 message.completion_tokens = Some(outcome.completion_tokens);
@@ -674,6 +895,49 @@ pub async fn send_chat_impl(
                 } else {
                     None
                 };
+                // Per-conversation voice switch: speak the final answer on the
+                // dedicated helper. A tool-generated voice already attached to
+                // this turn wins over a second synthesis.
+                if voice_replies
+                    && !outcome.interrupted
+                    && message.speech_paths.is_empty()
+                    && !message.content.trim().is_empty()
+                {
+                    task_state.emit(
+                        "chat://phase",
+                        json!({
+                            "threadId": thread_id,
+                            "turnId": turn_for_task,
+                            "phase": "正在生成语音",
+                        }),
+                    );
+                    match crate::tts::synthesize_reply(&task_state, &message.content, &voice_cancel)
+                        .await
+                    {
+                        Ok(speech) => {
+                            message.speech_paths = speech.paths;
+                            message.speech_path = message.speech_paths.first().cloned();
+                            message.speech_note = Some(speech.note);
+                        }
+                        Err(error) => {
+                            if !voice_cancel.is_cancelled() {
+                                task_state.log_line(
+                                    "tts",
+                                    "warning",
+                                    &format!("语音回复失败：{error}"),
+                                );
+                            }
+                        }
+                    }
+                    task_state.emit(
+                        "chat://phase",
+                        json!({
+                            "threadId": thread_id,
+                            "turnId": turn_for_task,
+                            "phase": "",
+                        }),
+                    );
+                }
                 task_state.chat.replace(&thread_id, message.clone());
                 task_state.emit(
                     "chat://done",
@@ -685,6 +949,41 @@ pub async fn send_chat_impl(
                         "duration": crate::logs::now_seconds() - started,
                     }),
                 );
+                // A finished voice reply speaks on its own. Playback is native
+                // because WKWebView refuses audible media without a gesture.
+                // A streamed reply already queued its sentences on the player,
+                // so only fall back to the whole WAV when nothing was spoken.
+                if !outcome.interrupted && !outcome.speech_played {
+                    if let Some(path) = message.speech_paths.first() {
+                        if let Err(error) = task_state.tts_player.play(&task_state, path) {
+                            task_state.log_line(
+                                "tts",
+                                "warning",
+                                &format!("语音自动播放失败：{error}"),
+                            );
+                        }
+                    }
+                }
+                if use_memory && !outcome.interrupted && !message.content.trim().is_empty() {
+                    let saved_in_turn = message.tool_calls.iter().any(|call| {
+                        crate::memory::is_mutating_tool(&call.name)
+                            || crate::learning::is_mutating_tool(&call.name)
+                    });
+                    if !saved_in_turn {
+                        crate::memory::spawn_auto_extract(
+                            task_state.clone(),
+                            engine_for_task.clone(),
+                            model_for_task.clone(),
+                            thread_id.clone(),
+                            user_text,
+                            message.content.clone(),
+                        );
+                    } else {
+                        task_state
+                            .memory
+                            .mark_thread_extracted(&thread_id, &message.id);
+                    }
+                }
             }
             Err(error) => {
                 message.content = String::new();
@@ -704,6 +1003,9 @@ pub async fn send_chat_impl(
                 );
             }
         }
+        // Keep the token registered through speech synthesis so 停止 can abort
+        // a long voice render as well as the text stream.
+        task_state.chat.forget_cancel(&turn_for_task);
         let snapshot = task_state.chat.snapshot();
         task_state.emit("chat://threads", &snapshot);
     });
@@ -712,114 +1014,7 @@ pub async fn send_chat_impl(
         thread_id: thread.id,
         turn_id,
         workspace_id: thread.workspace_id,
-        user,
-        assistant,
-    })
-}
-
-#[tauri::command]
-pub async fn generate_image(
-    state: Shared<'_>,
-    engine: String,
-    model: String,
-    prompt: String,
-    images: Option<Vec<String>>,
-    workspace_id: Option<String>,
-) -> Result<SendReceipt, String> {
-    let state = state.inner().clone();
-    if prompt.trim().is_empty() && images.as_ref().map(|rows| rows.is_empty()).unwrap_or(true) {
-        return Err("描述是空的".into());
-    }
-    let thread = state.chat.ensure_thread(workspace_id);
-    // 第一张附件当底图：与原生版「底图重绘」一致，其余附件仍留在用户消息里。
-    let references = images.unwrap_or_default();
-    let user = ChatMessage::user(prompt.clone(), Some(model.clone()), references.clone());
-    let mut assistant = ChatMessage::assistant(model.clone());
-    assistant.streaming = true;
-    state.chat.append(&thread.id, user.clone());
-    state.chat.append(&thread.id, assistant.clone());
-    let turn_id = assistant.id.clone();
-    let cancel = state.chat.register_cancel(&turn_id);
-    state.emit(
-        "chat://start",
-        json!({
-            "threadId": thread.id,
-            "turnId": turn_id,
-            "workspaceId": thread.workspace_id,
-            "user": user,
-            "assistant": assistant,
-            "engine": engine,
-            "model": model,
-            "kind": "image",
-        }),
-    );
-    let task_state = state.clone();
-    let thread_id = thread.id.clone();
-    let engine_task = engine.clone();
-    let model_task = model.clone();
-    let prompt_task = prompt.clone();
-    let assistant_task = assistant.clone();
-    let turn_task = turn_id.clone();
-    let reference_task = references.first().cloned();
-    tauri::async_runtime::spawn(async move {
-        let started = crate::logs::now_seconds();
-        let result = crate::images::generate(
-            &task_state,
-            &engine_task,
-            &model_task,
-            &prompt_task,
-            reference_task.as_deref(),
-            "1024x1024",
-            &thread_id,
-            &turn_task,
-            &cancel,
-        )
-        .await;
-        task_state.chat.forget_cancel(&turn_task);
-        let mut message = assistant_task;
-        message.streaming = false;
-        message.seconds = Some((crate::logs::now_seconds() - started).max(0.0));
-        match result {
-            Ok(generated) => {
-                message.image_paths = generated.paths.clone();
-                message.image_path = generated.paths.first().cloned();
-                message.image_note = Some(generated.note);
-                message.prompt_tokens = Some(0);
-                message.completion_tokens = Some(0);
-                task_state.chat.replace(&thread_id, message.clone());
-                task_state.emit(
-                    "chat://done",
-                    json!({
-                        "threadId": thread_id,
-                        "turnId": turn_task,
-                        "message": message,
-                        "interrupted": false,
-                        "duration": crate::logs::now_seconds() - started,
-                    }),
-                );
-            }
-            Err(error) => {
-                message.interrupted = true;
-                message.error = Some(error.clone());
-                task_state.chat.replace(&thread_id, message.clone());
-                task_state.emit(
-                    "chat://error",
-                    json!({
-                        "threadId": thread_id,
-                        "turnId": turn_task,
-                        "message": error,
-                        "assistant": message,
-                    }),
-                );
-            }
-        }
-        let snapshot = task_state.chat.snapshot();
-        task_state.emit("chat://threads", &snapshot);
-    });
-    Ok(SendReceipt {
-        thread_id: thread.id,
-        turn_id,
-        workspace_id: thread.workspace_id,
+        persona_id: thread.persona_id,
         user,
         assistant,
     })
@@ -856,6 +1051,7 @@ pub async fn generate_video(
             "threadId": thread.id,
             "turnId": turn_id,
             "workspaceId": thread.workspace_id,
+            "personaId": thread.persona_id,
             "user": user,
             "assistant": assistant,
             "engine": engine,
@@ -926,6 +1122,7 @@ pub async fn generate_video(
         thread_id: thread.id,
         turn_id,
         workspace_id: thread.workspace_id,
+        persona_id: thread.persona_id,
         user,
         assistant,
     })
@@ -933,6 +1130,8 @@ pub async fn generate_video(
 
 #[tauri::command]
 pub fn stop_message(state: Shared<'_>, turn_id: String) -> bool {
+    // 停止生成同时掐掉正在说的语音；队列里还没播的分句也一并清掉。
+    state.tts_player.stop(state.inner());
     state.chat.cancel(&turn_id)
 }
 
@@ -1472,6 +1671,500 @@ pub fn exit_fullscreen(app: tauri::AppHandle) -> Result<String, String> {
         .get_webview_window("main")
         .ok_or_else(|| "主窗口不存在".to_string())?;
     crate::fullscreen::exit_any(&window).map(str::to_string)
+}
+
+#[tauri::command]
+pub fn memories(state: Shared<'_>) -> Vec<crate::memory::MemoryItem> {
+    state.memory.list()
+}
+
+#[tauri::command]
+pub fn add_memory(
+    state: Shared<'_>,
+    content: String,
+    category: Option<String>,
+    tags: Option<Vec<String>>,
+    pinned: Option<bool>,
+    thread_id: Option<String>,
+) -> Result<Vec<crate::memory::MemoryItem>, String> {
+    let thread_title = thread_id
+        .as_deref()
+        .and_then(|id| state.chat.thread_title(id));
+    let (item, created) = state.memory.add_or_merge(
+        &content,
+        category.as_deref(),
+        tags.unwrap_or_default(),
+        pinned.unwrap_or(false),
+        "manual",
+        thread_id,
+        thread_title,
+    )?;
+    let list = state.memory.list();
+    state.emit("memory://changed", &list);
+    if created {
+        state.emit(
+            "memory://captured",
+            json!({"items": [item], "source": "manual"}),
+        );
+    }
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn update_memory(
+    state: Shared<'_>,
+    id: String,
+    content: Option<String>,
+    category: Option<String>,
+    tags: Option<Vec<String>>,
+    pinned: Option<bool>,
+    enabled: Option<bool>,
+) -> Result<Vec<crate::memory::MemoryItem>, String> {
+    state.memory.update(
+        &id,
+        crate::memory::MemoryPatch {
+            content,
+            category,
+            tags,
+            pinned,
+            enabled,
+        },
+    )?;
+    let list = state.memory.list();
+    state.emit("memory://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn delete_memory(
+    state: Shared<'_>,
+    id: String,
+) -> Result<Vec<crate::memory::MemoryItem>, String> {
+    state.memory.delete(&id)?;
+    let list = state.memory.list();
+    state.emit("memory://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn clear_memories(state: Shared<'_>) -> Result<Vec<crate::memory::MemoryItem>, String> {
+    state.memory.clear()?;
+    let list = state.memory.list();
+    state.emit("memory://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub async fn export_memories(state: Shared<'_>) -> Result<Option<String>, String> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_title("导出记忆")
+        .set_file_name("flashcat-memories.json")
+        .add_filter("JSON", &["json"])
+        .save_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let json_text = state.memory.export_json()?;
+    let path = file.path().to_path_buf();
+    std::fs::write(&path, json_text).map_err(|error| error.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+#[tauri::command]
+pub async fn import_memories(
+    state: Shared<'_>,
+) -> Result<Option<crate::memory::MemoryImportResult>, String> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_title("导入记忆")
+        .add_filter("JSON", &["json"])
+        .pick_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let raw = std::fs::read_to_string(file.path()).map_err(|error| error.to_string())?;
+    let result = state.memory.import_json(&raw)?;
+    state.emit("memory://changed", state.memory.list());
+    Ok(Some(result))
+}
+
+#[tauri::command]
+pub async fn extract_thread_memories(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+    thread_id: String,
+) -> Result<Vec<crate::memory::MemoryItem>, String> {
+    let state = state.inner().clone();
+    crate::memory::extract_from_thread(&state, &engine, &model, &thread_id).await
+}
+
+#[tauri::command]
+pub fn personas(state: Shared<'_>) -> Vec<crate::personas::Persona> {
+    state.personas.list()
+}
+
+#[tauri::command]
+pub fn create_persona(
+    state: Shared<'_>,
+    draft: crate::personas::PersonaDraft,
+) -> Result<Vec<crate::personas::Persona>, String> {
+    state.personas.create(draft)?;
+    let list = state.personas.list();
+    state.emit("personas://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn update_persona(
+    state: Shared<'_>,
+    id: String,
+    draft: crate::personas::PersonaDraft,
+) -> Result<Vec<crate::personas::Persona>, String> {
+    state.personas.update(&id, draft)?;
+    let list = state.personas.list();
+    state.emit("personas://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn duplicate_persona(
+    state: Shared<'_>,
+    id: String,
+) -> Result<Vec<crate::personas::Persona>, String> {
+    state.personas.duplicate(&id)?;
+    let list = state.personas.list();
+    state.emit("personas://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn delete_persona(
+    state: Shared<'_>,
+    id: String,
+) -> Result<Vec<crate::personas::Persona>, String> {
+    state.personas.delete(&id)?;
+    if state.chat.clear_persona(&id) {
+        let snapshot = state.chat.snapshot();
+        state.emit("chat://threads", &snapshot);
+    }
+    let clear_default = {
+        let settings = state.settings.read();
+        settings.value.default_persona_id.as_deref() == Some(id.as_str())
+    };
+    if clear_default {
+        let updated = {
+            let mut store = state.settings.write();
+            let mut next = store.value.clone();
+            next.default_persona_id = None;
+            store.update(next)?
+        };
+        state.emit("settings://changed", &updated);
+    }
+    let list = state.personas.list();
+    state.emit("personas://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn restore_builtin_personas(
+    state: Shared<'_>,
+) -> Result<Vec<crate::personas::Persona>, String> {
+    let list = state.personas.restore_builtins()?;
+    state.emit("personas://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn reset_persona(
+    state: Shared<'_>,
+    id: String,
+) -> Result<Vec<crate::personas::Persona>, String> {
+    state.personas.reset_builtin(&id)?;
+    let list = state.personas.list();
+    state.emit("personas://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn voices(state: Shared<'_>) -> Vec<crate::voices::VoicePreset> {
+    state.voices.list()
+}
+
+#[tauri::command]
+pub fn create_voice(
+    state: Shared<'_>,
+    draft: crate::voices::VoiceDraft,
+) -> Result<Vec<crate::voices::VoicePreset>, String> {
+    state.voices.create(draft)?;
+    let list = state.voices.list();
+    state.emit("voices://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn update_voice(
+    state: Shared<'_>,
+    id: String,
+    draft: crate::voices::VoiceDraft,
+) -> Result<Vec<crate::voices::VoicePreset>, String> {
+    let updated = state.voices.update(&id, draft)?;
+    crate::voices::sync_active_voice_if_needed(&state, &updated)?;
+    let list = state.voices.list();
+    state.emit("voices://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn duplicate_voice(
+    state: Shared<'_>,
+    id: String,
+) -> Result<Vec<crate::voices::VoicePreset>, String> {
+    state.voices.duplicate(&id)?;
+    let list = state.voices.list();
+    state.emit("voices://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn delete_voice(
+    state: Shared<'_>,
+    id: String,
+) -> Result<Vec<crate::voices::VoicePreset>, String> {
+    state.voices.delete(&id)?;
+    let clear_active = {
+        let settings = state.settings.read();
+        settings.value.active_voice_id.as_deref() == Some(id.as_str())
+    };
+    if clear_active {
+        let updated = {
+            let mut store = state.settings.write();
+            let mut next = store.value.clone();
+            next.active_voice_id = None;
+            store.update(next)?
+        };
+        state.emit("settings://changed", &updated);
+    }
+    let list = state.voices.list();
+    state.emit("voices://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn restore_builtin_voices(
+    state: Shared<'_>,
+) -> Result<Vec<crate::voices::VoicePreset>, String> {
+    let list = state.voices.restore_builtins()?;
+    state.emit("voices://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn reset_voice(
+    state: Shared<'_>,
+    id: String,
+) -> Result<Vec<crate::voices::VoicePreset>, String> {
+    let restored = state.voices.reset_builtin(&id)?;
+    crate::voices::sync_active_voice_if_needed(&state, &restored)?;
+    let list = state.voices.list();
+    state.emit("voices://changed", &list);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn select_voice(state: Shared<'_>, id: String) -> Result<crate::settings::Settings, String> {
+    let preset = state
+        .voices
+        .get(&id)
+        .ok_or_else(|| "音色预设不存在".to_string())?;
+    crate::voices::apply_voice_in_settings(&state, &preset)
+}
+
+#[tauri::command]
+pub fn save_identity_image(state: Shared<'_>, path: String) -> Result<String, String> {
+    crate::personas::persist_identity_image(&state.paths, &path)
+}
+
+#[tauri::command]
+pub fn set_identity_reference(
+    state: Shared<'_>,
+    persona_id: Option<String>,
+    path: String,
+    seed: Option<u64>,
+    model: Option<String>,
+    set_primary: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let target_persona_id = persona_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string);
+    let (saved_path, identity) = crate::personas::lock_reference_image(
+        &state,
+        target_persona_id.as_deref(),
+        &path,
+        seed.filter(|value| *value > 0),
+        model.as_deref(),
+        set_primary.unwrap_or(true),
+        false,
+        &[],
+    )?;
+    Ok(json!({
+        "path": saved_path,
+        "identity": identity,
+        "personaId": target_persona_id,
+    }))
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn generate_identity_portrait(
+    state: Shared<'_>,
+    persona_id: Option<String>,
+    prompt: Option<String>,
+    seed: Option<u64>,
+    model: Option<String>,
+    use_existing_reference: Option<bool>,
+    reference_images: Option<Vec<String>>,
+    target: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let state = state.inner().clone();
+    let target_user = target
+        .as_deref()
+        .map(str::trim)
+        .map(|value| value.eq_ignore_ascii_case("user"))
+        .unwrap_or(false);
+    let target_persona_id = persona_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string);
+    let identity = if target_user {
+        state.settings.read().value.user_identity.clone()
+    } else if let Some(pid) = target_persona_id.as_deref() {
+        state
+            .personas
+            .get(pid)
+            .ok_or_else(|| "人格预设不存在".to_string())?
+            .identity
+    } else if target_persona_id.is_none() && reference_images.is_some() {
+        // Creating/editing an unsaved persona passes its own reference_images list;
+        // do not accidentally inherit the default assistant's seed or reference photos.
+        crate::personas::SelfIdentity::default()
+    } else {
+        state.settings.read().value.assistant_identity.clone()
+    };
+
+    let final_prompt = prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| identity.effective_portrait_prompt(None));
+    let resolved_seed = seed
+        .filter(|value| *value > 0)
+        .or_else(|| identity.image_seed.filter(|value| *value > 0))
+        .unwrap_or_else(crate::images::random_seed);
+    let existing_refs = if use_existing_reference.unwrap_or(false) {
+        if let Some(explicit_refs) = reference_images {
+            explicit_refs
+                .into_iter()
+                .map(|item| item.trim().to_string())
+                .filter(|item| {
+                    !item.is_empty()
+                        && std::path::Path::new(item).is_file()
+                        && crate::paths::contains(std::path::Path::new(item), &state.paths.support)
+                })
+                .take(crate::personas::MAX_REFERENCE_IMAGES)
+                .collect()
+        } else {
+            identity.existing_reference_images()
+        }
+    } else {
+        Vec::new()
+    };
+    let model_hint = model
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| identity.image_model.clone());
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let options = crate::images::GenerateOptions {
+        model_hint: model_hint.as_deref(),
+        reference_paths: existing_refs,
+        reference_mode: crate::images::ReferenceMode::Edit,
+        strength: None,
+        seed: Some(resolved_seed),
+        size: "1024x1024",
+    };
+    let generated = crate::images::generate_with_options(
+        &state,
+        &final_prompt,
+        options,
+        "identity",
+        "identity",
+        &cancel,
+    )
+    .await?;
+    let first_path = generated
+        .paths
+        .first()
+        .ok_or_else(|| "没有生成图片".to_string())?;
+    let persisted = crate::personas::persist_identity_image(&state.paths, first_path)?;
+    Ok(json!({
+        "path": persisted,
+        "seed": generated.seed,
+        "model": generated.model,
+        "usedReference": generated.used_reference,
+    }))
+}
+
+#[tauri::command]
+pub fn mission_list(state: Shared<'_>) -> Vec<crate::missions::Mission> {
+    state.missions.list()
+}
+
+#[tauri::command]
+pub fn mission_get(state: Shared<'_>, id: String) -> Option<crate::missions::Mission> {
+    state.missions.get(&id)
+}
+
+#[tauri::command]
+pub fn mission_start(
+    state: Shared<'_>,
+    draft: crate::missions::MissionDraft,
+) -> Result<crate::missions::Mission, String> {
+    state.missions.clone().start(state.inner(), draft)
+}
+
+#[tauri::command]
+pub fn mission_wander(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+    persona_id: Option<String>,
+) -> Result<crate::missions::Mission, String> {
+    state
+        .missions
+        .clone()
+        .wander(state.inner(), engine, model, persona_id)
+}
+
+#[tauri::command]
+pub fn mission_pause(state: Shared<'_>, id: String) -> Result<crate::missions::Mission, String> {
+    state.missions.pause(state.inner(), &id)
+}
+
+#[tauri::command]
+pub fn mission_resume(state: Shared<'_>, id: String) -> Result<crate::missions::Mission, String> {
+    state.missions.clone().resume(state.inner(), &id)
+}
+
+#[tauri::command]
+pub fn mission_stop(state: Shared<'_>, id: String) -> Result<crate::missions::Mission, String> {
+    state.missions.stop(state.inner(), &id)
 }
 
 fn estimate_tokens(text: &str) -> u64 {

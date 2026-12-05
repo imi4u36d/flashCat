@@ -36,6 +36,7 @@ impl LogStore {
         files.insert("gateway".into(), paths.logs.join("gateway.log"));
         files.insert("control".into(), paths.logs.join("control.log"));
         files.insert("app".into(), paths.logs.join("desktop.log"));
+        files.insert("browser".into(), paths.logs.join("browser.log"));
 
         let mut store = Self {
             lines: VecDeque::with_capacity(1024),
@@ -43,7 +44,15 @@ impl LogStore {
             files,
             directory: paths.logs.clone(),
         };
-        for source in ["app", "gateway", "splash", "omlx", "mtplx", "mlx-serve"] {
+        for source in [
+            "app",
+            "browser",
+            "gateway",
+            "splash",
+            "omlx",
+            "mtplx",
+            "mlx-serve",
+        ] {
             store.load_tail(source, 120);
         }
         store

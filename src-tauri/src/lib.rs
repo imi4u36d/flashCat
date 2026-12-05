@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
+mod audio;
+mod browser;
 mod chat;
 mod commands;
 mod control;
@@ -10,11 +12,16 @@ mod fullscreen;
 mod gateway;
 mod hub;
 mod images;
+mod learning;
 mod logs;
+mod memory;
 mod metrics;
+mod missions;
 mod models;
 mod packs;
 mod paths;
+mod permissions;
+mod personas;
 mod plugins;
 mod settings;
 mod sharing;
@@ -23,8 +30,11 @@ mod state;
 mod text_tools;
 mod toolbox;
 mod tools;
+mod tts;
 mod upstream;
 mod videos;
+mod voices;
+mod websearch;
 mod workspaces;
 
 use std::sync::Arc;
@@ -35,6 +45,29 @@ use tauri::{Emitter, Manager};
 
 use crate::paths::Paths;
 use crate::state::AppState;
+
+/// `kill` from an installer (or a crash) never runs Tauri's exit event, and
+/// engines live in their own process group, so they would survive their parent
+/// and be adopted as a second copy by the next launch. Route SIGTERM/SIGINT
+/// through the same stop path as the tray menu.
+fn install_termination_cleanup(state: Arc<AppState>) {
+    tauri::async_runtime::spawn(async move {
+        use tokio::signal::unix::{signal, SignalKind};
+        let (Ok(mut terminate), Ok(mut interrupt)) = (
+            signal(SignalKind::terminate()),
+            signal(SignalKind::interrupt()),
+        ) else {
+            return;
+        };
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+        state.log_line("app", "info", "收到退出信号，先停止引擎");
+        state.runtime.kill_all_now(&state);
+        std::process::exit(0);
+    });
+}
 
 fn install_tray(app: &mut tauri::App, state: Arc<AppState>) {
     let Ok(show) = MenuItemBuilder::with_id("show", "显示 flashCat").build(app) else {
@@ -85,12 +118,7 @@ fn install_tray(app: &mut tauri::App, state: Arc<AppState>) {
                         .active_id()
                         .or_else(|| state.config.read().default_id())
                         .unwrap_or_else(|| "splash".into());
-                    if state
-                        .runtime
-                        .view(&engine)
-                        .map(|view| view.is_running())
-                        .unwrap_or(false)
-                    {
+                    if state.runtime.engine_running(&engine) {
                         let _ = state.runtime.stop(&state, &engine).await;
                     } else {
                         let model = state.config.read().config(&engine).last_model;
@@ -107,7 +135,7 @@ fn install_tray(app: &mut tauri::App, state: Arc<AppState>) {
                 }
             }
             "quit" => {
-                state.runtime.kill_all_now();
+                state.runtime.kill_all_now(&state);
                 app.exit(0);
             }
             _ => {}
@@ -143,9 +171,15 @@ pub fn run() {
                 "info",
                 &format!("flashCat desktop {} 启动", env!("CARGO_PKG_VERSION")),
             );
+            // Before the gateway or the UI can ask for an engine: attach to one
+            // that outlived the previous app, or stop leftovers, so this launch
+            // never stacks a second server on a new port.
+            state.runtime.reconcile(&state);
+            install_termination_cleanup(state.clone());
             let port = state.settings.read().value.gateway_port;
             gateway::spawn(state.clone(), port);
             control::spawn(state.clone());
+            state.missions.clone().spawn_scheduler(&state);
 
             install_tray(app, state.clone());
 
@@ -193,6 +227,10 @@ pub fn run() {
             commands::set_engine_tuning,
             commands::engine_recommendations,
             commands::set_default_engine,
+            commands::set_image_model,
+            commands::synthesize_speech,
+            commands::play_speech,
+            commands::stop_speech,
             commands::models,
             commands::all_models,
             commands::delete_model,
@@ -215,9 +253,12 @@ pub fn run() {
             commands::rename_chat,
             commands::pin_chat,
             commands::move_chat,
+            commands::set_chat_persona,
+            commands::set_chat_voice,
+            commands::set_chat_memory,
+            commands::set_chat_permission,
             commands::clear_chat,
             commands::send_message,
-            commands::generate_image,
             commands::generate_video,
             commands::stop_message,
             commands::logs,
@@ -261,13 +302,62 @@ pub fn run() {
             commands::set_immersive_fullscreen,
             commands::toggle_immersive_fullscreen,
             commands::exit_fullscreen,
+            commands::memories,
+            commands::add_memory,
+            commands::update_memory,
+            commands::delete_memory,
+            commands::clear_memories,
+            commands::export_memories,
+            commands::import_memories,
+            commands::extract_thread_memories,
+            commands::personas,
+            commands::create_persona,
+            commands::update_persona,
+            commands::duplicate_persona,
+            commands::delete_persona,
+            commands::restore_builtin_personas,
+            commands::reset_persona,
+            commands::voices,
+            commands::create_voice,
+            commands::update_voice,
+            commands::duplicate_voice,
+            commands::delete_voice,
+            commands::restore_builtin_voices,
+            commands::reset_voice,
+            commands::select_voice,
+            commands::save_identity_image,
+            commands::set_identity_reference,
+            commands::generate_identity_portrait,
+            browser::browser_open,
+            browser::browser_set_bounds,
+            browser::browser_visible,
+            browser::browser_state,
+            browser::browser_action,
+            browser::browser_close,
+            commands::mission_list,
+            commands::mission_get,
+            commands::mission_start,
+            commands::mission_wander,
+            commands::mission_pause,
+            commands::mission_resume,
+            commands::mission_stop,
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" {
-                if let tauri::WindowEvent::Focused(true) = event {
-                    if let Some(wv) = window.app_handle().get_webview_window("main") {
-                        fullscreen::on_focus_gained(&wv);
+                match event {
+                    tauri::WindowEvent::Focused(true) => {
+                        if let Some(wv) = window.app_handle().get_webview_window("main") {
+                            fullscreen::on_focus_gained(&wv);
+                        }
                     }
+                    // 红色红绿灯只隐藏主窗口收进托盘：应用驻留后台，引擎与网关
+                    // 继续运行。真正退出只走托盘「退出」、Cmd+Q、SIGTERM/SIGINT
+                    // 或 CLI quit，那条路径才停引擎。
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    _ => {}
                 }
             }
         })
@@ -275,10 +365,22 @@ pub fn run() {
         .expect("error while building flashCat");
 
     app.run(|app_handle, event| {
-        if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
-            if let Some(state) = app_handle.try_state::<Arc<AppState>>() {
-                state.runtime.kill_all_now();
+        match event {
+            // 点 Dock 图标唤回应用：窗口收进托盘后没有可见窗口，这里重新显示。
+            tauri::RunEvent::Reopen { .. } => {
+                if let Some(window) = app_handle.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
             }
+            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+                if let Some(state) = app_handle.try_state::<Arc<AppState>>() {
+                    state.tts_player.stop(&state);
+                    state.runtime.kill_all_now(&state);
+                }
+            }
+            _ => {}
         }
     });
 }

@@ -261,7 +261,7 @@ export function ToastHost() {
   return (
     <div
       className={cx(
-        "pointer-events-none fixed top-[62px] right-0 z-[90] flex justify-center px-4 transition-[left] duration-[260ms] ease-[var(--ease-spring)]",
+        "pointer-events-none fixed top-[62px] right-[var(--browser-dock-width,0px)] z-[90] flex justify-center px-4 transition-[left,right] duration-[260ms] ease-[var(--ease-spring)]",
         sidebarCollapsed ? "left-0" : "left-[244px]",
       )}
     >

@@ -13,7 +13,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png"] }
+# `unstable` gates `Window::add_child`, which is how the in-app browser gets a
+# real WKWebView panel instead of an iframe that most sites refuse to frame.
+tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png", "unstable"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
@@ -30,6 +32,7 @@ thiserror = "2"
 sysinfo = "0.37"
 flate2 = "1"
 base64 = "0.22"
+encoding_rs = "0.8"
 sha2 = "0.10"
 hex = "0.4"
 tar = "0.4"
@@ -44,7 +47,19 @@ arboard = "3"
 png = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+objc2 = "0.6"
+block2 = "0.6"
+objc2-web-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "objc2-app-kit",
+  "block2",
+  "WKWebView",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "NSGeometry",
+  "NSString",
+] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",
   "objc2-core-foundation",

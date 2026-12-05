@@ -167,10 +167,6 @@ export function OverviewPage() {
     const averageDecode = rates.length
       ? rates.reduce((sum, value) => sum + value, 0) / rates.length
       : null;
-    const days = new Set<string>();
-    for (const row of scoped) {
-      if (row.message.createdAt) days.add(dateKey(row.message.createdAt));
-    }
     const earliest = all
       .map((row) => row.message.createdAt)
       .filter((value): value is number => Boolean(value))
@@ -212,26 +208,14 @@ export function OverviewPage() {
       }))
       .sort((left, right) => right.tokens - left.tokens);
 
-    const daily = new Map<string, number>();
-    for (const row of all) {
-      if (row.message.role !== "assistant" || !row.message.createdAt) continue;
-      const key = dateKey(row.message.createdAt);
-      daily.set(
-        key,
-        (daily.get(key) ?? 0) + tokensOf(row as (typeof assistants)[number]),
-      );
-    }
-
     return {
       assistantsCount: assistants.length,
       totalTokens,
       sessions,
       messageCount,
       averageDecode,
-      activeDays: days.size,
       earliest,
       models,
-      daily,
     };
   }, [chat?.threads, range, model]);
 
@@ -239,15 +223,9 @@ export function OverviewPage() {
   const active = live.active;
   const conversation = chat?.conversation ?? [];
 
-  const liveAvgDecode = useMemo(() => {
-    const rows = recent.filter((row) => (row.decodeTps ?? 0) > 0 && row.completionTokens > 0);
-    if (!rows.length) return null;
-    const seconds = rows.reduce(
-      (sum, row) => sum + row.completionTokens / (row.decodeTps ?? 1),
-      0,
-    );
-    if (seconds <= 0) return null;
-    return rows.reduce((sum, row) => sum + row.completionTokens, 0) / seconds;
+  const latestDecodeTps = useMemo(() => {
+    const row = recent.find((item) => (item.decodeTps ?? 0) > 0);
+    return row?.decodeTps ?? null;
   }, [recent]);
 
   const liveCurrentRate = useMemo(() => {
@@ -260,6 +238,22 @@ export function OverviewPage() {
     const row = recent.find((item) => (item.firstTokenMs ?? 0) > 0);
     return row?.firstTokenMs ?? null;
   }, [recent]);
+
+  const prefillRate = useMemo(() => {
+    const engineRate = running ? runtime?.avgPrefillTps ?? null : null;
+    if (engineRate && engineRate > 0) return { value: engineRate, live: true };
+    const row = recent.find(
+      (item) =>
+        !item.error &&
+        (item.firstTokenMs ?? 0) > 0 &&
+        item.promptTokens > 0,
+    );
+    if (!row) return { value: null, live: false };
+    return {
+      value: row.promptTokens / ((row.firstTokenMs ?? 0) / 1000),
+      live: false,
+    };
+  }, [running, runtime?.avgPrefillTps, recent]);
 
   const cacheHit = useMemo(() => {
     let cached = 0;
@@ -294,7 +288,7 @@ export function OverviewPage() {
         : filter === "api"
           ? requestRows.filter((row) => row.dialect !== "chat")
           : requestRows;
-    return list.slice(0, 8);
+    return list.slice(0, 5);
   }, [requestRows, filter]);
 
   if (!settings || !gateway || !hardware) return null;
@@ -337,14 +331,15 @@ export function OverviewPage() {
     ceiling && ceiling > 0 ? Math.min(1, contextUsed / ceiling) : 0;
 
   const rangeLabel = range === "all" ? "全部" : `${range} 天`;
-  const decodeVal =
-    running && liveAvgDecode ? liveAvgDecode : usage.averageDecode;
+  const decodeRate = liveCurrentRate > 0 ? liveCurrentRate : latestDecodeTps;
   const decodeSub =
-    running && liveCurrentRate > 0
-      ? `当前 ${compact(liveCurrentRate)} tok/s`
-      : running && liveAvgDecode
-        ? "本次会话均速"
-        : `${rangeLabel} 历史均速`;
+    liveCurrentRate > 0
+      ? "正在解码 · 实时速率"
+      : latestDecodeTps
+        ? "最近一次请求"
+        : running
+          ? "暂无解码记录"
+          : "引擎未启动";
 
   const totalShare =
     usage.models.reduce((sum, row) => sum + row.tokens, 0) || 1;
@@ -393,9 +388,9 @@ export function OverviewPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1120px] px-6 pb-12 pt-6">
+      <div className="mx-auto w-full max-w-[1120px] px-6 pb-4 pt-4">
         {/* 1. 顶部 Masthead */}
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-6">
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
           <div className="flex min-w-0 items-center gap-3.5">
             {model ? (
               <FamilyMark id={model} hint={selectedRow?.family} size={44} />
@@ -559,7 +554,7 @@ export function OverviewPage() {
         </header>
 
         {/* 2. 四格横向 KPI 条 */}
-        <div className="grid grid-cols-2 gap-y-5 border-b border-line py-5 lg:grid-cols-4 lg:gap-y-0 lg:divide-x lg:divide-line">
+        <div className="grid grid-cols-2 gap-y-4 border-b border-line py-3.5 lg:grid-cols-4 lg:gap-y-0 lg:divide-x lg:divide-line">
           <KpiCell
             label="累计用量"
             value={compactTokens(usage.totalTokens)}
@@ -567,16 +562,24 @@ export function OverviewPage() {
             sub={`${rangeLabel} · ${usage.assistantsCount} 次回答`}
           />
           <KpiCell
-            label="平均解码"
-            value={decodeVal ? compact(decodeVal) : "—"}
-            unit={decodeVal ? "tok/s" : undefined}
+            label="实时解码速度"
+            value={decodeRate ? compact(decodeRate) : "—"}
+            unit={decodeRate ? "tok/s" : undefined}
             sub={decodeSub}
           />
           <KpiCell
-            label="活跃会话"
-            value={String(usage.sessions)}
-            unit="会话"
-            sub={`${usage.messageCount} 条消息 · 活跃 ${usage.activeDays} 天`}
+            label="实时预填充速度"
+            value={prefillRate.value ? compact(prefillRate.value) : "—"}
+            unit={prefillRate.value ? "tok/s" : undefined}
+            sub={
+              prefillRate.value
+                ? prefillRate.live
+                  ? "引擎实时上报"
+                  : "最近一次请求"
+                : running
+                  ? "暂无预填充记录"
+                  : "引擎未启动"
+            }
           />
           <KpiCell
             label="上下文占用"
@@ -589,8 +592,8 @@ export function OverviewPage() {
         </div>
 
         {/* 3. 下半部分双栏无卡片排布 */}
-        <div className="mt-7 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.52fr)_minmax(0,1fr)] lg:gap-12">
-          <div className="min-w-0 space-y-7">
+        <div className="mt-4 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.52fr)_minmax(0,1fr)] lg:gap-10">
+          <div className="min-w-0 space-y-4">
             <section>
               <SectionTitle
                 title="模型用量"
@@ -623,15 +626,15 @@ export function OverviewPage() {
                       return (
                         <div
                           key={row.model}
-                          className="-mx-2 rounded-[10px] px-2 py-3 transition-colors hover:bg-well/60"
+                          className="-mx-2 rounded-[10px] px-2 py-1 transition-colors hover:bg-well/60"
                         >
                           <div className="flex items-center gap-2.5">
                             {row.isOther ? (
-                              <span className="inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[8px] bg-well text-ink3">
+                              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] bg-well text-ink3">
                                 <Icon name="dots" size={13} />
                               </span>
                             ) : (
-                              <FamilyMark id={row.rawModel} size={26} />
+                              <FamilyMark id={row.rawModel} size={24} />
                             )}
                             <span className="min-w-0 truncate text-[12.5px] font-medium text-ink">
                               {row.model}
@@ -656,7 +659,7 @@ export function OverviewPage() {
                               </span>
                             </div>
                           </div>
-                          <div className="mt-2 pl-[36px]">
+                          <div className="mt-1 pl-[34px]">
                             <div className="h-[5px] w-full overflow-hidden rounded-full bg-well">
                               <div
                                 className="h-full rounded-full transition-[width] duration-500 ease-[var(--ease-spring)]"
@@ -671,7 +674,7 @@ export function OverviewPage() {
                       );
                     })}
                   </div>
-                  <div className="mt-2 flex items-center gap-2 border-t border-line pt-3 text-[11px]">
+                  <div className="mt-1.5 flex items-center gap-2 border-t border-line pt-2.5 text-[11px]">
                     <span className="font-medium text-ink2">合计</span>
                     <span className="ml-auto font-mono text-ink2">
                       {usage.sessions} 段 · {compactTokens(usage.totalTokens)}
@@ -684,7 +687,7 @@ export function OverviewPage() {
               )}
             </section>
 
-            <section className="border-t border-line pt-7">
+            <section className="border-t border-line pt-4">
               <SectionTitle
                 title="最近请求"
                 meta={active.length > 0 ? `${active.length} 个进行中` : undefined}
@@ -740,10 +743,6 @@ export function OverviewPage() {
 
           <aside className="min-w-0">
             <section>
-              <Heatmap daily={usage.daily} />
-            </section>
-
-            <section className="mt-7 border-t border-line pt-7">
               <SectionTitle
                 title="运行状态"
                 meta={
@@ -764,7 +763,7 @@ export function OverviewPage() {
               />
             </section>
 
-            <section className="mt-7 border-t border-line pt-7">
+            <section className="mt-4 border-t border-line pt-4">
               <EndpointSection
                 base={gatewayBase}
                 claude={gatewayClaude}
@@ -836,10 +835,10 @@ function KpiCell({
   return (
     <div className="flex min-w-0 flex-col pr-4 lg:px-6 lg:first:pl-0 lg:last:pr-0">
       <div className="truncate text-[11.5px] font-medium text-ink3">{label}</div>
-      <div className="mt-2 flex max-w-full items-baseline gap-1.5">
+      <div className="mt-1.5 flex max-w-full items-baseline gap-1.5">
         <span
           className={cx(
-            "num truncate text-[28px] leading-none font-semibold tracking-[-0.03em] sm:text-[30px]",
+            "num truncate text-[26px] leading-none font-semibold tracking-[-0.03em] sm:text-[28px]",
             empty ? "text-ink3" : "text-ink",
           )}
         >
@@ -850,7 +849,7 @@ function KpiCell({
         ) : null}
       </div>
       {progress !== undefined ? (
-        <div className="mt-2.5 h-[4px] w-full overflow-hidden rounded-full bg-well">
+        <div className="mt-1.5 h-[4px] w-full overflow-hidden rounded-full bg-well">
           <div
             className="h-full rounded-full transition-[width] duration-500 ease-[var(--ease-spring)]"
             style={{
@@ -861,7 +860,7 @@ function KpiCell({
         </div>
       ) : null}
       {sub ? (
-        <div className="mt-auto pt-2 truncate text-[11px] text-ink3">{sub}</div>
+        <div className="mt-auto truncate pt-1.5 text-[11px] text-ink3">{sub}</div>
       ) : null}
     </div>
   );
@@ -933,7 +932,7 @@ function RequestRow({ row }: { row: RecentRow }) {
           if (ok) toast("success", "请求摘要已复制");
         });
       }}
-      className="group -mx-2 grid h-[38px] items-center gap-2.5 rounded-[9px] px-2 text-left transition-colors hover:bg-well/45 tactile"
+      className="group -mx-2 grid h-[32px] items-center gap-2.5 rounded-[9px] px-2 text-left transition-colors hover:bg-well/45 tactile"
       style={{ gridTemplateColumns: "60px 64px minmax(0,1fr) 62px 84px 60px 14px" }}
       title="点击复制请求摘要"
     >
@@ -1008,7 +1007,7 @@ function RuntimeSpecList({
 
   return (
     <div className="mt-3 flex flex-col divide-y divide-line/70">
-      <div className="py-2.5">
+      <div className="py-2">
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[12px] text-ink3">内存占用</span>
           <span
@@ -1039,7 +1038,7 @@ function RuntimeSpecList({
         ) : null}
       </div>
 
-      <div className="py-2.5">
+      <div className="py-2">
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[12px] text-ink3">KV 缓存命中</span>
           <span
@@ -1061,21 +1060,14 @@ function RuntimeSpecList({
         </div>
       </div>
 
-      <SpecRow label="首字 / 预填充">
-        <span className="num text-[12.5px] font-medium text-ink2">
-          <span className={latestTtft ? "text-ink" : "text-ink3/60"}>
-            {latestTtft ? `${Math.round(latestTtft)} ms` : "—"}
-          </span>
-          <span className="mx-1.5 text-ink3/50">·</span>
-          <span
-            className={
-              running && runtime?.avgPrefillTps ? "text-ink" : "text-ink3/60"
-            }
-          >
-            {running && runtime?.avgPrefillTps
-              ? `${compact(runtime.avgPrefillTps)} tok/s`
-              : "—"}
-          </span>
+      <SpecRow label="首字延迟">
+        <span
+          className={cx(
+            "num text-[12.5px] font-medium",
+            latestTtft ? "text-ink" : "text-ink3/60",
+          )}
+        >
+          {latestTtft ? `${Math.round(latestTtft)} ms` : "—"}
         </span>
       </SpecRow>
 
@@ -1129,135 +1121,9 @@ function RuntimeSpecList({
 
 function SpecRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex h-10 items-center justify-between gap-3">
+    <div className="flex h-9 items-center justify-between gap-3">
       <span className="text-[12px] text-ink3">{label}</span>
       <div className="min-w-0 text-right">{children}</div>
-    </div>
-  );
-}
-
-/* ——— 活跃日历 ——— */
-
-function Heatmap({ daily }: { daily: Map<string, number> }) {
-  const [hoveredCell, setHoveredCell] = useState<{
-    key: string;
-    value: number;
-  } | null>(null);
-  const weeks = 20;
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const weekday = (today.getDay() + 6) % 7;
-  const start = new Date(today);
-  start.setDate(today.getDate() - weekday - (weeks - 1) * 7);
-  const cells: Array<{ key: string; date: Date; value: number }> = [];
-  for (let week = 0; week < weeks; week += 1) {
-    for (let day = 0; day < 7; day += 1) {
-      const date = new Date(start);
-      date.setDate(start.getDate() + week * 7 + day);
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-      cells.push({ key, date, value: daily.get(key) ?? 0 });
-    }
-  }
-  const max = Math.max(1, ...cells.map((cell) => cell.value));
-  const level = (value: number) => {
-    if (value <= 0) return 0;
-    const ratio = value / max;
-    if (ratio > 0.66) return 4;
-    if (ratio > 0.38) return 3;
-    if (ratio > 0.15) return 2;
-    return 1;
-  };
-  const monthLabels: Array<{ index: number; label: string }> = [];
-  let lastMonth = -1;
-  for (let week = 0; week < weeks; week += 1) {
-    const date = cells[week * 7].date;
-    if (date.getMonth() !== lastMonth) {
-      monthLabels.push({ index: week, label: `${date.getMonth() + 1}月` });
-      lastMonth = date.getMonth();
-    }
-  }
-
-  const levelBg = (l: number) =>
-    l === 0
-      ? "color-mix(in oklab, var(--ink3) 18%, transparent)"
-      : `color-mix(in oklab, var(--accent-fill) ${[0, 28, 48, 72, 100][l]}%, transparent)`;
-
-  return (
-    <div>
-      <SectionTitle
-        title="活跃日历"
-        meta={!hoveredCell ? "最近 20 周" : undefined}
-        actions={
-          hoveredCell ? (
-            <span className="glass-panel inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[9.5px] text-ink2 animate-fade-in">
-              <span>{hoveredCell.key}</span>
-              <span className="text-ink3">·</span>
-              <span className="font-semibold text-accent">
-                {compactTokens(hoveredCell.value)}
-              </span>
-              <span>tokens</span>
-            </span>
-          ) : null
-        }
-      />
-      <div className="mt-3">
-        <div className="flex gap-1.5">
-          <div className="w-4 shrink-0" />
-          <div className="relative h-[14px] min-w-0 flex-1">
-            {monthLabels.map((label) => (
-              <span
-                key={`${label.label}-${label.index}`}
-                className="absolute top-0 font-mono text-[9px] text-ink3"
-                style={{ left: `${(label.index / weeks) * 100}%` }}
-              >
-                {label.label}
-              </span>
-            ))}
-          </div>
-        </div>
-        <div className="mt-1 flex gap-1.5">
-          <div className="flex w-4 shrink-0 flex-col justify-between py-[2px] font-mono text-[8.5px] text-ink3">
-            <span>一</span>
-            <span>三</span>
-            <span>五</span>
-          </div>
-          <div
-            className="grid min-w-0 flex-1 gap-[3px]"
-            style={{
-              gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))`,
-              gridTemplateRows: "repeat(7, minmax(0, 1fr))",
-              gridAutoFlow: "column",
-            }}
-            onMouseLeave={() => setHoveredCell(null)}
-          >
-            {cells.map((cell) => {
-              const l = level(cell.value);
-              return (
-                <span
-                  key={cell.key}
-                  onMouseEnter={() =>
-                    setHoveredCell({ key: cell.key, value: cell.value })
-                  }
-                  title={`${cell.key} · ${cell.value} tokens`}
-                  className="relative aspect-square w-full cursor-default rounded-[3px] border border-line/70 transition-transform duration-150 ease-[var(--ease-spring-snappy)] hover:z-10 hover:scale-[1.35]"
-                  style={{ background: levelBg(l) }}
-                />
-              );
-            })}
-          </div>
-        </div>
-        <div className="mt-2.5 flex items-center justify-end gap-1.5 font-mono text-[9px] text-ink3">
-          <span>少</span>
-          {[0, 1, 2, 3, 4].map((l) => (
-            <span
-              key={l}
-              className="h-[8px] w-[8px] rounded-[2px]"
-              style={{ background: levelBg(l) }}
-            />
-          ))}
-          <span>多</span>
-        </div>
-      </div>
     </div>
   );
 }
@@ -1321,7 +1187,7 @@ function EndpointRow({ name, url }: { name: string; url: string }) {
           if (ok) toast("success", "接口地址已复制");
         });
       }}
-      className="group -mx-2 flex h-10 w-[calc(100%+16px)] items-center gap-2 rounded-[8px] px-2 text-left transition-colors hover:bg-well/60 tactile"
+      className="group -mx-2 flex h-9 w-[calc(100%+16px)] items-center gap-2 rounded-[8px] px-2 text-left transition-colors hover:bg-well/60 tactile"
       title="点击复制接口地址"
     >
       <span className="w-14 shrink-0 text-[12px] font-medium text-ink">{name}</span>

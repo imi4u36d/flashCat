@@ -31,18 +31,33 @@ A few design decisions explain most "findings":
    token on every launch (`src-tauri/src/control.rs:31`), accepts
    `Authorization: Bearer`, and writes `control.json` with mode 0600
    (`src-tauri/src/control.rs:124`).
-4. **The UI is a Tauri WebView, not a browser.** It loads only frontend assets
-   bundled with the app; there are no remote pages. Remote metadata such as model
+4. **The UI and the built-in browser are separate webviews.** The UI loads only
+   frontend assets bundled with the app. The right-hand browser dock is a second
+   WKWebView in the main window; it loads http(s) remote pages only and gets no Tauri IPC, so a
+   remote page cannot call app commands. App events are emitted to the main webview
+   only, never broadcast into the page being browsed. Remote metadata such as model
    cards is rendered as Markdown text without executing inline HTML. Local images go
    through the asset protocol, scoped to the flashCat support and temporary
    directories. The frontend can call only the Tauri commands registered in
    `commands.rs`.
 5. **File tools are fenced and approved.** Paths must stay inside the current
    workspace (`src-tauri/src/workspaces.rs`), and writes or deletions show a diff and
-   wait for confirmation (`src/components/ToolApproval.tsx`).
+   wait for confirmation (`src/components/ToolApproval.tsx`). That confirmation is per
+   action only in the default permission mode: in "autonomous" a conversation stops asking
+   before writes but still asks before deletes, and in "full permission" it never asks
+   (the user turns these on in the app; the control API cannot switch them). The fence is
+   the same in every mode.
+6. **Browser writes are approved too.** Clicks, typing, key presses, and
+   `browser.eval` ask by default, and stop asking once the conversation is set to
+   autonomous or full permission. Confirming trusts that site for the current thread
+   for one hour; "Trust this site" is the persistent allowlist. Non-http(s) schemes
+   such as `file:` and `javascript:` are never loaded by the browser.
 
 ## Known attack surface (reports welcome)
 
+- **The built-in browser hosts remote content.** A remote page escaping the child
+  webview, reaching Tauri IPC, forging `browser://*` events, bypassing site approval,
+  or using the browser to read local files is a valid finding.
 - **The control API is a command surface.** A token holder can change settings,
   start or stop engines, download models, and read logs. Token leakage, wrong
   permissions, a binding beyond loopback, or a 401 bypass are all valid findings.

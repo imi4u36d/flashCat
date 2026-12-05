@@ -1072,11 +1072,9 @@ fn normalize(path: &Path) -> PathBuf {
 }
 
 fn aggregate_running(state: &Arc<AppState>, engine: &str) -> bool {
-    state
-        .runtime
-        .view(engine)
-        .map(|view| view.is_running())
-        .unwrap_or(false)
+    // Helper slots (the image runtime) load the same pack, so they block a
+    // removal just like the foreground process does.
+    state.runtime.engine_running(engine)
 }
 
 pub fn remove_pack(state: &Arc<AppState>, engine: &str, version: &str) -> Result<(), String> {

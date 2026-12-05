@@ -28,6 +28,7 @@ import {
   useClickOutside,
 } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
+import { isSpeechModel } from "../lib/capabilities";
 import { bytes, displayModel, relativeTime, shortModel } from "../lib/format";
 import type {
   DownloadSource,
@@ -124,6 +125,28 @@ export function ModelsPage() {
   }, [recommendations]);
 
   const useModel = async (engine: EngineView, model: ModelRow) => {
+    // Image models are a drawing capability, not chat weights: using one only
+    // records the default for generate_images. The chat model, its resident
+    // weights and the composer selection all stay untouched.
+    if (isSpeechModel(model)) {
+      toast(
+        "info",
+        `${shortModel(model.id)} 是语音模型，对话里让 AI 用语音回答时会自动使用`,
+      );
+      return;
+    }
+    if (model.capabilities.includes("image")) {
+      setBusy(`use:${engine.id}:${model.id}`);
+      try {
+        await api.setImageModel(engine.id, model.id);
+        toast("info", `${shortModel(model.id)} 已设为默认画图模型，对话中按需调用`);
+      } catch (error) {
+        toast("error", errorMessage(error));
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
     selectEngine(engine.id, model.id);
     if (engine.runtime.state === "ready") {
       if (engine.runtime.model === model.id) return;
@@ -272,6 +295,9 @@ export function ModelsPage() {
                     engine.runtime.model === model.id ||
                     engine.lastModel === model.id;
                   const current = selectedEngineId === engine.id && resident;
+                  const imageDefault =
+                    model.capabilities.includes("image") &&
+                    engine.imageModel === model.id;
                   return (
                     <ModelRowView
                       key={key}
@@ -279,6 +305,7 @@ export function ModelsPage() {
                       index={index}
                       resident={resident}
                       current={current}
+                      imageDefault={imageDefault}
                       memoryGb={recMeta.get(model.id)?.memoryGb}
                       quant={recMeta.get(model.id)?.quant ?? model.quantization}
                       hidden={hidden.has(key)}
@@ -493,6 +520,7 @@ function ModelRowView({
   index,
   resident,
   current,
+  imageDefault,
   memoryGb,
   quant,
   hidden,
@@ -507,6 +535,7 @@ function ModelRowView({
   index: number;
   resident: boolean;
   current: boolean;
+  imageDefault: boolean;
   memoryGb?: number;
   quant?: string | null;
   hidden: boolean;
@@ -535,6 +564,11 @@ function ModelRowView({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <span className="truncate text-[13.5px] font-semibold text-ink">{displayModel(model.id)}</span>
+          {imageDefault ? (
+            <Pill tone="accent" className="h-[19px] shrink-0 px-1.5 text-[10.5px]">
+              默认画图
+            </Pill>
+          ) : null}
           <button
             type="button"
             onClick={onToggleHidden}
@@ -556,6 +590,8 @@ function ModelRowView({
           <Pill tone="accent" dot className="h-[26px] px-2.5 text-[11.5px]">
             使用中
           </Pill>
+        ) : isSpeechModel(model) ? (
+          <Pill className="h-[26px] shrink-0 px-2.5 text-[11.5px]">语音模型</Pill>
         ) : (
           <Button
             size="xs"
@@ -565,7 +601,7 @@ function ModelRowView({
             onClick={onUse}
             className="min-w-[54px]"
           >
-            使用
+            {model.capabilities.includes("image") ? "设为画图" : "使用"}
           </Button>
         )}
         <div className="relative" ref={ref}>

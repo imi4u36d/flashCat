@@ -145,8 +145,8 @@ impl PluginRegistry {
                 }
             }
         }
-        // The two first-party packs are also embedded so a release bundle
-        // never loses the toolbox just because Resources/plugins is missing.
+        // First-party packs are also embedded so a release bundle never loses
+        // them just because Resources/plugins is missing.
         for (id, text) in [
             (
                 "com.flashcat.toolbox",
@@ -155,6 +155,10 @@ impl PluginRegistry {
             (
                 "com.flashcat.workspace-organizer",
                 include_str!("../../plugins/com.flashcat.workspace-organizer/plugin.json"),
+            ),
+            (
+                "com.flashcat.web-search",
+                include_str!("../../plugins/com.flashcat.web-search/plugin.json"),
             ),
         ] {
             if seen.contains(id) || removed.iter().any(|removed| removed == id) {
@@ -262,13 +266,14 @@ impl PluginRegistry {
         let mut tools = Vec::new();
         let mut versions = Vec::new();
         let mut available = false;
+        let enabled = self.state.lock().enabled.clone();
         for loaded in self.plugins.lock().iter() {
             let agent_tools = loaded
                 .manifest
                 .capabilities
                 .iter()
                 .any(|capability| capability.eq_ignore_ascii_case("agentTools"));
-            if !agent_tools {
+            if !agent_tools || !*enabled.get(&loaded.manifest.id).unwrap_or(&true) {
                 continue;
             }
             available = true;
@@ -308,5 +313,63 @@ impl PluginRegistry {
         if let Ok(text) = serde_json::to_string_pretty(&*self.state.lock()) {
             let _ = std::fs::write(&self.state_path, text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_paths() -> (Paths, std::path::PathBuf) {
+        let root = std::env::temp_dir().join(format!("flashcat-plugins-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let paths = Paths {
+            home: root.clone(),
+            support: root.clone(),
+            logs: root.clone(),
+        };
+        (paths, root)
+    }
+
+    #[test]
+    fn bundled_web_search_plugin_seeds_both_tools() {
+        let (paths, root) = temp_paths();
+        let registry = PluginRegistry::load(&paths);
+        let seeds = registry.tool_seed_state();
+        assert!(seeds.available);
+        assert!(seeds.tools.iter().any(|tool| tool.id == "web.search"));
+        assert!(seeds.tools.iter().any(|tool| tool.id == "web.fetch"));
+        assert!(registry
+            .list()
+            .iter()
+            .any(|plugin| plugin.id == "com.flashcat.web-search" && plugin.enabled));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn web_search_tools_reach_the_toolbox_schema() {
+        let (paths, root) = temp_paths();
+        let registry = PluginRegistry::load(&paths);
+        let toolbox = crate::toolbox::ToolboxStore::load(&paths, registry.tool_seed_state());
+        let rows = crate::tools::definitions_for(&toolbox.enabled_tools());
+        assert!(rows
+            .iter()
+            .any(|row| row["function"]["name"] == "web.search"));
+        assert!(rows
+            .iter()
+            .any(|row| row["function"]["name"] == "web.fetch"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn disabling_the_plugin_removes_its_seed_tools() {
+        let (paths, root) = temp_paths();
+        let registry = PluginRegistry::load(&paths);
+        registry.set_enabled("com.flashcat.web-search", false);
+        let seeds = registry.tool_seed_state();
+        assert!(!seeds.tools.iter().any(|tool| tool.id == "web.search"));
+        assert!(!seeds.tools.iter().any(|tool| tool.id == "web.fetch"));
+        assert!(seeds.tools.iter().any(|tool| tool.id == "fs.read"));
+        let _ = std::fs::remove_dir_all(root);
     }
 }

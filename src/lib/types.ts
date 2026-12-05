@@ -4,12 +4,91 @@
 export type PageId =
   | "chat"
   | "gallery"
+  | "memory"
   | "overview"
   | "models"
   | "engines"
   | "logs"
   | "settings"
   | "plugins";
+
+export interface BrowserState {
+  exists: boolean;
+  url: string;
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+}
+
+export interface MissionPolicy {
+  allowedHosts: string[];
+  allowInteraction: boolean;
+  allowSubmit: boolean;
+  maxSteps: number;
+  maxMinutes: number;
+  maxTokens: number;
+}
+
+export interface MissionPlanStep {
+  text: string;
+  done: boolean;
+}
+
+export interface MissionJournalEntry {
+  step: number;
+  at: number;
+  action: string;
+  detail: string;
+  url: string;
+  ok: boolean;
+}
+
+export type MissionStatus =
+  | "running"
+  | "paused"
+  | "waiting"
+  | "done"
+  | "failed"
+  | "stopped";
+
+export interface Mission {
+  id: string;
+  goal: string;
+  mode: "goal" | "wander";
+  status: MissionStatus;
+  engine: string;
+  model: string;
+  personaId: string | null;
+  policy: MissionPolicy;
+  plan: MissionPlanStep[];
+  notes: string;
+  journal: MissionJournalEntry[];
+  steps: number;
+  promptTokens: number;
+  completionTokens: number;
+  startedAt: number;
+  updatedAt: number;
+  pausedAt: number | null;
+  finishedAt: number | null;
+  waitReason: string | null;
+  summary: string | null;
+  error: string | null;
+}
+
+export interface MissionDraft {
+  goal: string;
+  engine: string;
+  model: string;
+  personaId?: string | null;
+  allowedHosts: string[];
+  allowInteraction: boolean;
+  allowSubmit: boolean;
+  maxSteps: number;
+  maxMinutes: number;
+  maxTokens: number;
+  mode: "goal" | "wander";
+}
 
 export interface Settings {
   appearance: "system" | "light" | "dark";
@@ -22,6 +101,10 @@ export interface Settings {
   defaultModel: string | null;
   temperature: number;
   topP: number;
+  topK: number;
+  minP: number;
+  presencePenalty: number;
+  repetitionPenalty: number;
   maxTokens: number;
   thinkingMode: "off" | "on";
   reasoningEffort: "low" | "medium" | "high" | "xhigh";
@@ -34,6 +117,103 @@ export interface Settings {
   lastPage: PageId;
   enabledPlugins: Record<string, boolean>;
   reduceMotion: boolean;
+  memoryEnabled: boolean;
+  memoryAutoExtract: boolean;
+  memoryMaxItems: number;
+  memoryCaptureMode: "rich" | "key";
+  defaultPersonaId: string | null;
+  activeVoiceId: string | null;
+  speechStyle: string;
+  assistantIdentity: SelfIdentity;
+  userIdentity: SelfIdentity;
+  /// Hosts where the agent may click/type without a per-action approval.
+  browserTrustedHosts: string[];
+  autonomyWanderEnabled?: boolean;
+  autonomyWanderIntervalMinutes?: number;
+  autonomyWanderLast?: number;
+}
+
+export interface SelfIdentity {
+  name: string;
+  genderAge: string;
+  body: string;
+  appearance: string;
+  style: string;
+  imagePrompt: string;
+  imageSeed: number | null;
+  imageModel: string | null;
+  referenceImages: string[];
+}
+
+export type PersonaIconName =
+  | "persona"
+  | "chat"
+  | "heart"
+  | "bolt"
+  | "terminal"
+  | "book"
+  | "spark";
+
+export interface Persona {
+  id: string;
+  name: string;
+  tagline: string;
+  icon: PersonaIconName | string;
+  systemPrompt: string;
+  temperature: number | null;
+  topP: number | null;
+  topK: number | null;
+  minP: number | null;
+  presencePenalty: number | null;
+  repetitionPenalty: number | null;
+  thinkingMode: "off" | "on" | null;
+  reasoningEffort: "low" | "medium" | "high" | "xhigh" | null;
+  identity: SelfIdentity;
+  builtin: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PersonaDraft {
+  name: string;
+  tagline: string;
+  icon: string;
+  systemPrompt: string;
+  temperature: number | null;
+  topP: number | null;
+  topK: number | null;
+  minP: number | null;
+  presencePenalty: number | null;
+  repetitionPenalty: number | null;
+  thinkingMode: "off" | "on" | null;
+  reasoningEffort: "low" | "medium" | "high" | "xhigh" | null;
+  identity?: SelfIdentity;
+}
+
+export type VoiceGender = "female" | "male" | "other";
+
+export interface VoicePreset {
+  id: string;
+  name: string;
+  gender: VoiceGender | string;
+  tagline: string;
+  style: string;
+  voice: string | null;
+  seed: number | null;
+  sampleText: string;
+  builtin: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface VoiceDraft {
+  name: string;
+  gender: VoiceGender | string;
+  tagline: string;
+  style: string;
+  voice: string | null;
+  seed: number | null;
+  sampleText: string;
 }
 
 export interface PackView {
@@ -53,6 +233,8 @@ export interface RuntimeView {
   startedAt: number | null;
   error: string | null;
   version: string | null;
+  /// Background helper process (currently the resident image runtime).
+  auxiliary: boolean;
   loadedModels: string[];
   activeRequests: number | null;
   waitingRequests: number | null;
@@ -209,6 +391,8 @@ export interface EngineView {
   enabled: boolean;
   autoStart: boolean;
   lastModel: string | null;
+  /// Last model loaded by the background image helper for this engine.
+  imageModel: string | null;
   configuredPort: number | null;
   tuning: Tuning;
   draftAssignments: Record<string, string> | null;
@@ -293,9 +477,20 @@ export interface ChatMessage {
   imagePaths: string[];
   imagePath: string | null;
   imageNote: string | null;
+  imageSeed?: number | null;
+  imageModel?: string | null;
   videoPath: string | null;
   videoNote: string | null;
+  speechPaths: string[];
+  speechPath: string | null;
+  speechNote: string | null;
 }
+
+/// Per-conversation permission mode. `default` asks before every write, move,
+/// delete and page interaction; `autonomous` runs ordinary writes and page
+/// interactions on its own but still asks before a delete; `full` runs
+/// everything. Read-only tools never ask.
+export type PermissionMode = "default" | "autonomous" | "full";
 
 export interface ChatThread {
   id: string;
@@ -303,6 +498,10 @@ export interface ChatThread {
   updatedAt: number;
   pinnedAt: number | null;
   workspaceId: string | null;
+  personaId: string | null;
+  voiceReplies: boolean;
+  memoryEnabled: boolean;
+  permissionMode: PermissionMode;
   messages: ChatMessage[];
 }
 
@@ -416,6 +615,51 @@ export interface SkillDetail {
   resources: SkillResource[];
 }
 
+export type MemoryCategory =
+  | "profile"
+  | "preference"
+  | "moment"
+  | "relationship"
+  | "work"
+  | "other";
+
+export type MemorySource = "manual" | "tool" | "auto";
+
+export interface MemoryMedia {
+  id: string;
+  kind: "image" | "sticker" | "video" | string;
+  path: string;
+  mime: string;
+  sourceUrl: string;
+  alt: string;
+}
+
+export interface MemoryItem {
+  id: string;
+  content: string;
+  category: MemoryCategory | string;
+  tags: string[];
+  pinned: boolean;
+  enabled: boolean;
+  source: MemorySource | string;
+  sourceThreadId: string | null;
+  sourceThreadTitle: string | null;
+  sourceUrl?: string | null;
+  body?: string | null;
+  media?: MemoryMedia[];
+  createdAt: number;
+  updatedAt: number;
+  lastRecalledAt: number | null;
+  recallCount: number;
+}
+
+export interface MemoryImportResult {
+  added: number;
+  updated: number;
+  skipped: number;
+  total: number;
+}
+
 export interface DownloadTask {
   id: string;
   engine: string;
@@ -523,6 +767,9 @@ export interface AppSnapshot {
   workspaces: Workspace[];
   plugins: PluginView[];
   skills: SkillView[];
+  memories: MemoryItem[];
+  personas: Persona[];
+  voices: VoicePreset[];
   downloads: DownloadTask[];
   gateway: GatewayView;
   metrics: MetricsSnapshot;
@@ -564,6 +811,7 @@ export interface SendReceipt {
   threadId: string;
   turnId: string;
   workspaceId?: string | null;
+  personaId?: string | null;
   user: ChatMessage;
   assistant: ChatMessage;
 }

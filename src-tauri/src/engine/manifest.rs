@@ -229,12 +229,12 @@ impl Manifest {
         if !self.capabilities.is_empty() {
             let mut capabilities = normalize_capabilities(&self.capabilities);
             // Media support belongs to the binary, not to a launch profile, and
-            // older mlx-serve packs never listed `image` even though the engine
-            // serves /v1/images/generations. Keep the built-in media
-            // capabilities so the composer's 画图 mode and the model-callable
-            // drawing tool do not disappear on those packs.
+            // older mlx-serve packs never listed `image` or `speech` even though
+            // the engine serves /v1/images/generations and /v1/audio/speech.
+            // Keep the built-in media capabilities so the model-callable
+            // drawing/voice tools do not disappear on those packs.
             for capability in &fallback.capabilities {
-                if matches!(capability.as_str(), "image" | "video")
+                if matches!(capability.as_str(), "image" | "video" | "speech")
                     && !capabilities.contains(capability)
                 {
                     capabilities.push(capability.clone());
@@ -581,6 +581,10 @@ mod tests {
             .capabilities
             .iter()
             .any(|capability| capability == "image"));
+        assert!(descriptor
+            .capabilities
+            .iter()
+            .any(|capability| capability == "speech"));
         assert!(descriptor
             .capabilities
             .iter()

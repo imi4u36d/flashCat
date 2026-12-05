@@ -69,7 +69,8 @@ com.flashcat.toolbox/
 
 可用的 `operation` 由 Host 提供：`fs.list`、`fs.read`、`fs.search`、`fs.stat`、
 `fs.write`、`fs.copy`、`fs.move`、`fs.mkdir`、`fs.delete`、`filter.extensions`、
-`template`。写入类操作每次执行前都会请求用户确认。
+`template`、`web.search`、`web.fetch`。写入类操作每次执行前都会请求用户确认；
+`web.*` 只读，不需要工作目录，读取网页时会拒绝本机与内网地址。
 
 `metaAction`（`list` / `get` / `create` / `update` / `delete` / `test`）是
 Host 内置的工具管理入口，配方步骤必须为空。

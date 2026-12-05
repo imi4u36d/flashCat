@@ -30,6 +30,17 @@ const MAX_TOOL_CHARS: usize = 60_000;
 const MAX_CATALOG: usize = 60;
 const MAX_DESCRIPTION_CHARS: usize = 240;
 
+const BUILTIN_SKILLS: &[(&str, &str)] = &[
+    (
+        "persona-craft",
+        include_str!("../skills/persona-craft/SKILL.md"),
+    ),
+    (
+        "voice-craft",
+        include_str!("../skills/voice-craft/SKILL.md"),
+    ),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     User,
@@ -153,6 +164,31 @@ impl SkillRegistry {
         };
         registry.rescan();
         registry
+    }
+
+    /// Install bundled skills into the user skills root the first time they
+    /// are seen. Existing directories and skills the user explicitly removed
+    /// into `removed-skills/` are left untouched so user edits stick.
+    pub fn seed_builtins(&self) {
+        let mut seeded = false;
+        for (id, content) in BUILTIN_SKILLS {
+            let target = self.support_root.join(id);
+            let removed = self.removed_root.join(id);
+            if target.exists() || removed.exists() {
+                continue;
+            }
+            if std::fs::create_dir_all(&target).is_err() {
+                continue;
+            }
+            if std::fs::write(target.join(ENTRY), content).is_ok() {
+                seeded = true;
+            } else {
+                let _ = std::fs::remove_dir_all(&target);
+            }
+        }
+        if seeded {
+            self.rescan();
+        }
     }
 
     pub fn rescan(&self) {
@@ -1297,5 +1333,50 @@ mod tests {
         assert_eq!(front, Some("name: a\ndescription: b\n"));
         assert!(body.contains("---"));
         assert!(body.contains("more"));
+    }
+
+    #[test]
+    fn seed_builtins_installs_once_and_respects_user_edits_and_removal() {
+        let root = temp_root();
+        let store = registry(&root);
+        assert!(store.resolve(None).is_empty());
+
+        store.seed_builtins();
+        let seeded = store.resolve(None);
+        assert!(seeded.iter().any(|skill| skill.id == "persona-craft"));
+        assert!(seeded.iter().any(|skill| skill.id == "voice-craft"));
+
+        // User edits to the seeded skill must survive subsequent seed calls.
+        let skill_md = skill_root(&root).join("persona-craft/SKILL.md");
+        std::fs::write(
+            &skill_md,
+            "---\nname: persona-craft\ndescription: custom\n---\ncustom body\n",
+        )
+        .unwrap();
+        store.rescan();
+        store.seed_builtins();
+        assert_eq!(
+            store
+                .resolve(None)
+                .into_iter()
+                .find(|s| s.id == "persona-craft")
+                .unwrap()
+                .description,
+            "custom"
+        );
+
+        // Removing the skill moves it to removed_root; seeding must not force-reinstall it.
+        store.remove("user", "persona-craft", None).unwrap();
+        assert!(!store
+            .resolve(None)
+            .iter()
+            .any(|skill| skill.id == "persona-craft"));
+        store.seed_builtins();
+        assert!(!store
+            .resolve(None)
+            .iter()
+            .any(|skill| skill.id == "persona-craft"));
+
+        let _ = std::fs::remove_dir_all(root);
     }
 }

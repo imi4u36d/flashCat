@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, errorMessage } from "../lib/api";
+import { isImageModel } from "../lib/capabilities";
 import { copyText, cx, shortModel } from "../lib/format";
 import type { EngineView, ModelRow, PageId } from "../lib/types";
 import { useApp } from "../store";
@@ -34,6 +35,7 @@ const pageShortcuts: Array<{
 }> = [
   { id: "chat", label: "对话", icon: "chat", shortcut: "⌘1", keywords: "chat 对话 聊天" },
   { id: "gallery", label: "画廊", icon: "image", shortcut: "⌘2", keywords: "gallery 画廊 图片 视频" },
+  { id: "memory", label: "记忆", icon: "brain", shortcut: "⌘7", keywords: "memory 记忆 点滴 长期记忆 画像" },
   { id: "overview", label: "概览", icon: "overview", shortcut: "⌘3", keywords: "overview 概览 遥测 监控" },
   { id: "models", label: "模型", icon: "models", shortcut: "⌘4", keywords: "models 模型 权重 广场" },
   { id: "engines", label: "引擎", icon: "engines", shortcut: "⌘5", keywords: "engines 引擎 运行时" },
@@ -49,6 +51,7 @@ export function CommandPalette() {
   const gateway = useApp((state) => state.snapshot?.gateway);
   const gatewayPort = useApp((state) => state.snapshot?.settings.gatewayPort ?? 9000);
   const appearance = useApp((state) => state.snapshot?.settings.appearance ?? "system");
+  const memoryEnabled = useApp((state) => state.snapshot?.settings.memoryEnabled ?? true);
   const page = useApp((state) => state.page);
   const setPage = useApp((state) => state.setPage);
   const switchModel = useApp((state) => state.switchModel);
@@ -57,6 +60,9 @@ export function CommandPalette() {
   const fullscreenMode = useApp((state) => state.fullscreenMode);
   const setSidebarCollapsed = useApp((state) => state.setSidebarCollapsed);
   const setModelSquareOpen = useApp((state) => state.setModelSquareOpen);
+  const setSettingsSection = useApp((state) => state.setSettingsSection);
+  const browserDockOpen = useApp((state) => state.browserDockOpen);
+  const setBrowserDockOpen = useApp((state) => state.setBrowserDockOpen);
   const updateSettings = useApp((state) => state.updateSettings);
   const startNewChat = useApp((state) => state.startNewChat);
   const toast = useApp((state) => state.toast);
@@ -155,6 +161,56 @@ export function CommandPalette() {
         },
       },
       {
+        id: "action:browser-dock",
+        group: "快捷操作",
+        label: browserDockOpen ? "收起浏览器侧栏" : "打开浏览器侧栏",
+        subtitle: browserDockOpen
+          ? "回到只有对话的布局"
+          : "在右侧打开网页，和 AI 同时看",
+        keywords: "browser 浏览器 侧栏 网页 web ai 上网 冲浪",
+        icon: "globe",
+        shortcut: "⌘8",
+        active: browserDockOpen,
+        run: () => setBrowserDockOpen(!browserDockOpen),
+      },
+      {
+        id: "action:toggle-memory",
+        group: "快捷操作",
+        label: memoryEnabled ? "关闭长期记忆" : "开启长期记忆",
+        subtitle: memoryEnabled ? "当前已启用跨对话记忆" : "当前已暂停记忆注入与记录",
+        keywords: "memory toggle 记忆 长期记忆 开关",
+        icon: "brain",
+        active: memoryEnabled,
+        run: async () => {
+          await updateSettings({ memoryEnabled: !memoryEnabled });
+          toast("success", !memoryEnabled ? "已开启长期记忆" : "已关闭长期记忆");
+        },
+      },
+      {
+        id: "action:manage-personas",
+        group: "快捷操作",
+        label: "管理人格预设",
+        subtitle: "切换、编辑或新建聊天人格与去 AI 味提示词",
+        keywords: "persona 人格 预设 角色 去AI味 提示词",
+        icon: "persona",
+        run: () => {
+          setSettingsSection("personas");
+          setPage("settings");
+        },
+      },
+      {
+        id: "action:manage-voices",
+        group: "快捷操作",
+        label: "管理语音音色",
+        subtitle: "切换、编辑、新建或试听语音音色预设",
+        keywords: "voice speech tts 声音 音色 语音 预设",
+        icon: "speaker",
+        run: () => {
+          setSettingsSection("voice");
+          setPage("settings");
+        },
+      },
+      {
         id: "action:copy-gateway",
         group: "快捷操作",
         label: "复制本机网关地址",
@@ -226,6 +282,8 @@ export function CommandPalette() {
     const modelItems: PaletteItem[] = [];
     for (const engine of engines) {
       for (const model of engine.models) {
+        // Image weights are a capability, not a chat model to switch to.
+        if (isImageModel(model)) continue;
         const loaded =
           engine.runtime.model === model.id ||
           engine.runtime.loadedModels.includes(model.id);
@@ -254,6 +312,7 @@ export function CommandPalette() {
     gateway,
     gatewayPort,
     appearance,
+    memoryEnabled,
     page,
     selectedModel,
     sidebarCollapsed,

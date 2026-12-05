@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,29 +12,77 @@ use tokio_util::sync::CancellationToken;
 use crate::models::ModelRow;
 use crate::state::AppState;
 
-/// Built-in tool the chat model can call when the active engine also serves
-/// image models. Image generation is not a separate engine: the call hot-swaps
-/// the same runtime to an image pack, generates, and the chat loop swaps back.
-/// The name matches the native app's tool so prompts and transcripts read the
-/// same across branches.
+/// Built-in tool every chat model can call when the app has an installed image
+/// model. Drawing runs on a dedicated MLX-Serve helper process that starts on
+/// the first call and stays resident, so the foreground text engine keeps its
+/// process and weights untouched. The name matches the native app's tool so
+/// prompts and transcripts read the same across branches.
 pub const TOOL_NAME: &str = "generate_images";
+
+/// The engine that owns the image capability. MLX-Serve is the only catalog
+/// engine with `/v1/images/generations`; keeping the id here makes the
+/// capability independent from whichever engine answers the chat.
+pub const IMAGE_ENGINE: &str = "mlx-serve";
 
 /// One tool call draws a small set (a storyboard, character turnarounds); more
 /// than this floods the transcript and the wait.
 pub const MAX_IMAGES_PER_CALL: usize = 4;
 
-#[derive(serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReferenceMode {
+    #[default]
+    Auto,
+    Edit,
+    Variation,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct GenerateOptions<'a> {
+    pub model_hint: Option<&'a str>,
+    pub reference_paths: Vec<String>,
+    pub reference_mode: ReferenceMode,
+    pub strength: Option<f64>,
+    pub seed: Option<u64>,
+    pub size: &'a str,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GeneratedImage {
     pub paths: Vec<String>,
     pub note: String,
+    pub seed: u64,
+    pub model: String,
+    pub used_reference: bool,
+    pub auto_saved_identity: bool,
+    pub auto_saved_user_identity: bool,
 }
 
-/// Installed image packs for one engine, sorted so the default pick is stable
-/// across launches (directory read order is not).
-pub fn image_models(state: &AppState, engine: &str) -> Vec<ModelRow> {
-    let layout = crate::models::pack_layout(&state.paths, engine);
-    let mut rows = crate::models::installed_models(&state.paths, engine, layout)
+pub fn random_seed() -> u64 {
+    ((uuid::Uuid::new_v4().as_u128() as u64) & 0x7fff_ffff).max(1)
+}
+
+/// The installed image engine, or `None` when its runtime pack is missing.
+/// Capability discovery deliberately ignores the current chat engine: a Splash
+/// or MTPLX conversation can draw just as well as an MLX-Serve one.
+pub fn image_engine(state: &AppState) -> Option<String> {
+    let packs = state.packs.read();
+    let pack = packs.latest(IMAGE_ENGINE)?;
+    pack.descriptor()
+        .capabilities
+        .iter()
+        .any(|capability| capability == "image")
+        .then(|| pack.id.clone())
+}
+
+/// Installed image models for the image engine, sorted so the default pick is
+/// stable across launches (directory read order is not).
+pub fn image_models(state: &AppState) -> Vec<ModelRow> {
+    let Some(engine) = image_engine(state) else {
+        return Vec::new();
+    };
+    let layout = crate::models::pack_layout(&state.paths, &engine);
+    let mut rows = crate::models::installed_models(&state.paths, &engine, layout)
         .into_iter()
         .filter(|row| {
             row.capabilities
@@ -45,17 +94,36 @@ pub fn image_models(state: &AppState, engine: &str) -> Vec<ModelRow> {
     rows
 }
 
-/// Function schema handed to engines with `tool-use`. `None` means the engine
-/// has no image pack, so the tool is not advertised at all.
-pub fn tool_definition(models: &[ModelRow]) -> Option<Value> {
+/// The image model a call should use when it did not name one. The last model
+/// served by the helper wins, so a startup after a previous session reuses the
+/// user's choice even though the picker is not part of the chat model list.
+pub fn default_image_model(state: &AppState, models: &[ModelRow]) -> Option<ModelRow> {
+    let slot = crate::engine::runtime::auxiliary_slot(IMAGE_ENGINE);
+    let stored = state.config.read().config(&slot).last_model;
+    let foreground = state
+        .runtime
+        .view(IMAGE_ENGINE)
+        .filter(|view| view.is_running())
+        .and_then(|view| view.model);
+    stored
+        .and_then(|id| models.iter().find(|row| row.id == id).cloned())
+        .or_else(|| foreground.and_then(|id| models.iter().find(|row| row.id == id).cloned()))
+        .or_else(|| models.first().cloned())
+}
+
+/// Function schema handed to models with `tool-use`. `None` means there is no
+/// installed image model, so the tool is not advertised at all.
+pub fn tool_definition(models: &[ModelRow], default: Option<&str>) -> Option<Value> {
     let ids = models.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
-    let default = ids.first()?.clone();
+    let default = default
+        .map(str::to_string)
+        .or_else(|| ids.first().cloned())?;
     Some(json!({
         "type": "function",
         "function": {
             "name": TOOL_NAME,
             "description": format!(
-                "画图并直接显示在对话里。用户想看画面、要插图、表情包、海报或一组分镜时调用，不要只描述画面、也不要说自己没有生图能力。一次给多个 prompts 会画成共用随机种子的系列图，同一角色/画风在各张之间保持一致。可用模型：{}。",
+                "按需画图并直接显示在对话里。只在用户明确想看画面时调用（插图、表情包、海报、头像、分镜、改图等）；普通聊天、写作、代码和推理不要调用，也不要为了展示能力而画。调用前先构思主体、构图、画风、光线与比例，再把完整提示词放进 prompts。一次给多个 prompts 会画成共用随机种子的系列图，同一角色/画风在各张之间保持一致。可用模型：{}。",
                 ids.join("、")
             ),
             "parameters": {
@@ -72,9 +140,42 @@ pub fn tool_definition(models: &[ModelRow]) -> Option<Value> {
                         "type": "string",
                         "description": "画布尺寸，如 1024x1024；整组共用。不确定就省略。"
                     },
+                    "seed": {
+                        "type": "integer",
+                        "description": "随机种子（正整数）。同一 seed 配合相同特征描述可保持同一角色与画风；当 useSelfReference 或 useUserReference 为 true 且省略时自动复用对应锁定 seed。"
+                    },
+                    "useSelfReference": {
+                        "type": "boolean",
+                        "description": "画你自己（自拍、日常照、全身照、换装、特定场景中的你）时必须设为 true；会自动附带已存档形象照作为参考并复用固定 seed 与模型；若尚无存档形象照，会自动将第一张成图锁定为形象证据。"
+                    },
+                    "useUserReference": {
+                        "type": "boolean",
+                        "description": "画用户本人（用户的自拍、头像、日常照、全身照、换装或特定场景中的他/她）时必须设为 true；会自动附带用户已存档的本人照片作为参考并复用其固定 seed 与模型；若尚无本人照片，会自动将第一张成图锁定为用户形象证据。"
+                    },
                     "reference": {
                         "type": "boolean",
                         "description": "用户要求以本轮附件图片为参考（改图、换风格、保持角色）时设为 true；会用第一张附件做底图重绘。"
+                    },
+                    "referenceImage": {
+                        "type": "string",
+                        "description": "可选：显式指定参考图的本地路径（需位于支持目录或本轮附件中）。"
+                    },
+                    "referenceMode": {
+                        "type": "string",
+                        "enum": ["auto", "edit", "variation"],
+                        "description": "参考模式：variation 按 strength 重绘（useSelfReference 默认 0.9，换姿势/换场景优先）；edit 尽量保持原构图只改局部。"
+                    },
+                    "strength": {
+                        "type": "number",
+                        "description": "variation 重绘强度 0.1~0.95；自拍参考默认 0.9，普通底图默认 0.55~0.60。"
+                    },
+                    "saveAsSelfReference": {
+                        "type": "boolean",
+                        "description": "显式将本次生成的第一张图连同 seed 与模型保存为当前角色的主形象照证据。"
+                    },
+                    "saveAsUserReference": {
+                        "type": "boolean",
+                        "description": "显式将本次生成的第一张图连同 seed 与模型保存为用户本人的主形象照证据。"
                     },
                     "model": {
                         "type": "string",
@@ -98,10 +199,16 @@ pub fn guidance(models: &[ModelRow], native: bool) -> String {
         .collect::<Vec<_>>()
         .join("、");
     let mut lines = vec![
-        "你有一个画图工具 generate_images：需要给用户看图时直接调用它，不要只描述画面、也不要先征求同意。"
+        "你默认拥有画图能力 generate_images（本机已装图像模型），但它是能力，不是模式：只有用户明确想看画面时才调用——要插图、头像、表情包、海报、分镜、改图等；普通聊天、写作、代码、解释概念都不要画图，也不要为了展示能力而画。"
+            .to_string(),
+        "决定要画时，先想清楚这张图怎么做：主体与动作、场景与构图、画风与质感、光线与色调、画面比例；在思考里定好这些，再把结论写成完整、可独立执行的 prompt。不要先问「要不要画」，也不要明明该画却只回复一段画面描述而不调用工具。"
             .to_string(),
         format!("可用图像模型：{ids}。"),
-        "画一组系列图时，把每一幕写成一条 prompt 一次调用完，共用同一随机种子；生成需要几十秒，画完图片会自动附在你的回复里，不要重复调用。"
+        "画你自己的照片（自拍、日常照、穿搭照、换场景）时，请务必传入 `useSelfReference: true`：系统会自动附带你的已存档形象照作为参考，默认以 0.9 强度按提示词重绘（保留脸和发型，姿势/场景/动作跟随 prompt），并复用固定 seed 与锁定模型；如果还没有形象照证据，首次生成也会自动把第一张照片与 seed 锁定存档。".to_string(),
+        "画用户本人（用户要求画他/她的自拍、头像、日常照、全身照或换装场景）时，请传入 `useUserReference: true`：系统会自动附带用户已存档的本人照片作为参考，并复用其固定 seed 与锁定模型；如果用户还没有存档照片，首次生成也会自动把第一张照片与 seed 锁定为用户的形象证据。".to_string(),
+        "生图由本机独立的图像引擎完成，不会打断你正在使用的对话模型；第一次调用会加载图像模型，需要更久一些。"
+            .to_string(),
+        "画一组系列图时，把每一幕写成一条 prompt 一次调用完，整组共用同一随机种子（也可显式传 seed）；生成需要几十秒，画完图片会自动附在你的回复里，不要重复调用。"
             .to_string(),
     ];
     if !native {
@@ -113,12 +220,52 @@ pub fn guidance(models: &[ModelRow], native: bool) -> String {
     lines.join("\n")
 }
 
-/// One tool call: resolve prompts/model, draw each prompt, and report every
-/// saved path. `allowance` is what is left of the per-turn image budget.
+fn parse_seed_arg(args: &Value) -> Option<u64> {
+    args.get("seed").and_then(|value| {
+        value.as_u64().filter(|seed| *seed > 0).or_else(|| {
+            value
+                .as_f64()
+                .filter(|f| f.is_finite() && *f >= 1.0)
+                .map(|f| f.round() as u64)
+        })
+    })
+}
+
+fn parse_reference_mode(args: &Value) -> ReferenceMode {
+    match args
+        .get("referenceMode")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("auto")
+    {
+        "edit" => ReferenceMode::Edit,
+        "variation" => ReferenceMode::Variation,
+        // A persona selfie is usually a *new* scene or pose. The engine's edit
+        // mode keeps the reference composition almost unchanged, so a full
+        // scene prompt comes back as the same photo; variation with a high
+        // strength keeps the face while actually following the prompt.
+        _ => ReferenceMode::Variation,
+    }
+}
+
+fn is_allowed_tool_reference(state: &AppState, path: &str, turn_references: &[String]) -> bool {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let candidate = Path::new(trimmed);
+    if !candidate.is_file() {
+        return false;
+    }
+    crate::paths::contains(candidate, &state.paths.support)
+        || turn_references.iter().any(|item| item.trim() == trimmed)
+}
+
+/// One tool call: resolve prompts/model/seed/reference, draw each prompt, and
+/// optionally lock the first generated image as self-identity evidence.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_tool(
     state: &Arc<AppState>,
-    engine: &str,
     args: &Value,
     references: &[String],
     allowance: usize,
@@ -135,10 +282,39 @@ pub async fn run_tool(
         return Err("这一轮已经画满 8 张了，先把这组图交给用户。".into());
     }
     let prompts = prompts.into_iter().take(allowance).collect::<Vec<_>>();
-    let models = image_models(state, engine);
+    let models = image_models(state);
     if models.is_empty() {
-        return Err(format!("{engine} 还没有已安装的图像模型"));
+        return Err(format!("{IMAGE_ENGINE} 还没有已安装的图像模型"));
     }
+
+    let (active_persona, active_identity) =
+        crate::personas::resolve_active_identity(state, thread_id);
+    let user_identity = crate::personas::resolve_user_identity(state);
+    let persona_id = active_persona.as_ref().map(|persona| persona.id.clone());
+    let use_self_reference = args
+        .get("useSelfReference")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let use_user_reference = args
+        .get("useUserReference")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let existing_self_refs_before = active_identity.existing_reference_images();
+    let existing_user_refs_before = user_identity.existing_reference_images();
+    // Drawing the person in the stored photo is the more specific request, so
+    // the user profile wins if a model sets both flags.
+    let reference_identity = if use_user_reference {
+        &user_identity
+    } else {
+        &active_identity
+    };
+    let existing_refs_before = if use_user_reference {
+        &existing_user_refs_before
+    } else {
+        &existing_self_refs_before
+    };
+    let wants_portrait_reference = use_self_reference || use_user_reference;
+
     let model = match args
         .get("model")
         .and_then(Value::as_str)
@@ -159,22 +335,74 @@ pub async fn run_tool(
                         .join("、")
                 )
             })?,
-        None => models[0].clone(),
+        None => {
+            if wants_portrait_reference {
+                reference_identity
+                    .image_model
+                    .as_deref()
+                    .and_then(|locked| models.iter().find(|row| row.id == locked).cloned())
+                    .or_else(|| default_image_model(state, &models))
+                    .unwrap_or_else(|| models[0].clone())
+            } else {
+                default_image_model(state, &models).unwrap_or_else(|| models[0].clone())
+            }
+        }
     };
+
     let size = sanitize_size(args.get("size").and_then(Value::as_str));
-    let reference = if args
+    let explicit_ref = args
+        .get("referenceImage")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let reference_flag = args
         .get("reference")
         .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        references.first().map(String::as_str)
+        .unwrap_or(false);
+
+    let reference_paths: Vec<String> = if let Some(path) = explicit_ref {
+        if !is_allowed_tool_reference(state, path, references) {
+            return Err(format!(
+                "参考图路径不可用或不在允许目录中（支持目录或本轮附件）：{path}"
+            ));
+        }
+        vec![path.to_string()]
+    } else if wants_portrait_reference && !existing_refs_before.is_empty() {
+        existing_refs_before.clone()
+    } else if reference_flag {
+        references
+            .first()
+            .filter(|path| Path::new(path).is_file())
+            .cloned()
+            .into_iter()
+            .collect()
     } else {
-        None
+        Vec::new()
     };
+
+    let reference_mode = parse_reference_mode(args);
+    let strength = args
+        .get("strength")
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0.1, 0.95))
+        // 0.65 still copied the reference pose in testing; 0.9 follows the new
+        // scene while keeping the face. Explicit `strength` always wins.
+        .or_else(|| wants_portrait_reference.then_some(0.9));
+    let resolved_seed = parse_seed_arg(args)
+        .or_else(|| {
+            if wants_portrait_reference {
+                reference_identity.image_seed.filter(|seed| *seed > 0)
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(random_seed);
 
     let total = prompts.len();
     let mut paths = Vec::new();
     let mut notes = Vec::new();
+    let mut used_reference = false;
     let mut failure = None;
     for (index, prompt) in prompts.iter().enumerate() {
         if cancel.is_cancelled() {
@@ -188,12 +416,17 @@ pub async fn run_tool(
                 "phase": format!("正在画第 {}/{} 张", index + 1, total),
             }),
         );
-        match generate(
-            state, engine, &model.id, prompt, reference, &size, thread_id, turn_id, cancel,
-        )
-        .await
-        {
+        let options = GenerateOptions {
+            model_hint: Some(&model.id),
+            reference_paths: reference_paths.clone(),
+            reference_mode,
+            strength,
+            seed: Some(resolved_seed),
+            size: &size,
+        };
+        match generate_with_options(state, prompt, options, thread_id, turn_id, cancel).await {
             Ok(generated) => {
+                used_reference |= generated.used_reference;
                 paths.extend(generated.paths);
                 notes.push(generated.note);
             }
@@ -203,11 +436,73 @@ pub async fn run_tool(
     if paths.is_empty() {
         return Err(failure.unwrap_or_else(|| "没有画出图片".into()));
     }
-    let mut note = format!("{size} · {} 张", paths.len());
+
+    let save_as_self_ref = args.get("saveAsSelfReference").and_then(Value::as_bool);
+    let save_as_user_ref = args.get("saveAsUserReference").and_then(Value::as_bool);
+    // Never invent a face for an empty profile: auto-locking only kicks in once
+    // the user has given us at least a name or appearance to anchor on.
+    let should_save_user = save_as_user_ref.unwrap_or(
+        use_user_reference && !user_identity.is_empty() && existing_user_refs_before.is_empty(),
+    );
+    let should_save_self = !should_save_user
+        && save_as_self_ref.unwrap_or(
+            use_self_reference && !use_user_reference && existing_self_refs_before.is_empty(),
+        );
+    let mut auto_saved_identity = false;
+    let mut auto_saved_user_identity = false;
+    if let Some(first_path) = paths.first() {
+        if should_save_user {
+            if crate::personas::lock_user_reference_image(
+                state,
+                first_path,
+                Some(resolved_seed),
+                Some(&model.id),
+                true,
+                true,
+                references,
+            )
+            .is_ok()
+            {
+                auto_saved_user_identity = true;
+            }
+        } else if should_save_self
+            && crate::personas::lock_reference_image(
+                state,
+                persona_id.as_deref(),
+                first_path,
+                Some(resolved_seed),
+                Some(&model.id),
+                true,
+                true,
+                references,
+            )
+            .is_ok()
+        {
+            auto_saved_identity = true;
+        }
+    }
+
+    let mut note_parts = vec![size.clone()];
+    if paths.len() > 1 {
+        note_parts.push(format!("{} 张", paths.len()));
+    }
+    note_parts.push(format!("seed {resolved_seed}"));
+    if used_reference {
+        note_parts.push("参考形象".into());
+    }
+    let mut note = note_parts.join(" · ");
     if let Some(failure) = failure {
         note.push_str(&format!("（{} 张失败：{failure}）", total - paths.len()));
     }
-    Ok(GeneratedImage { paths, note })
+    Ok(GeneratedImage {
+        paths,
+        note,
+        seed: resolved_seed,
+        model: model.id,
+        used_reference,
+        auto_saved_identity,
+        auto_saved_user_identity,
+    })
 }
 
 fn parse_prompts(args: &Value) -> Vec<String> {
@@ -248,11 +543,10 @@ fn sanitize_size(value: Option<&str>) -> String {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(dead_code, clippy::too_many_arguments)]
 pub async fn generate(
     state: &Arc<AppState>,
-    engine: &str,
-    model: &str,
+    model_hint: Option<&str>,
     prompt: &str,
     reference: Option<&str>,
     size: &str,
@@ -260,33 +554,86 @@ pub async fn generate(
     turn_id: &str,
     cancel: &CancellationToken,
 ) -> Result<GeneratedImage, String> {
+    let options = GenerateOptions {
+        model_hint,
+        reference_paths: reference.map(str::to_string).into_iter().collect(),
+        reference_mode: ReferenceMode::Variation,
+        strength: None,
+        seed: None,
+        size,
+    };
+    generate_with_options(state, prompt, options, thread_id, turn_id, cancel).await
+}
+
+pub async fn generate_with_options(
+    state: &Arc<AppState>,
+    prompt: &str,
+    options: GenerateOptions<'_>,
+    thread_id: &str,
+    turn_id: &str,
+    cancel: &CancellationToken,
+) -> Result<GeneratedImage, String> {
+    let engine = image_engine(state)
+        .ok_or_else(|| format!("{IMAGE_ENGINE} 还没有安装运行时，无法生成图像"))?;
+    let models = image_models(state);
+    if models.is_empty() {
+        return Err(format!("{engine} 还没有已安装的图像模型"));
+    }
+    let model = options
+        .model_hint
+        .and_then(|wanted| models.iter().find(|row| row.id == wanted).cloned())
+        .or_else(|| default_image_model(state, &models))
+        .ok_or_else(|| "没有可用的图像模型".to_string())?;
+
     state.emit(
         "chat://phase",
         json!({"threadId": thread_id, "turnId": turn_id, "phase": "准备图像模型"}),
     );
-    let view = state.runtime.prepare_model(state, engine, model).await?;
-    let port = view.port.ok_or_else(|| "引擎没有可用端口".to_string())?;
-    // 与原生一致：模型就绪后状态从「准备」切到「正在生成图像」；带底图时
-    // 文案换成「正在重绘图像」，用户能看出这一轮吃的是附件。
+    let view = state
+        .runtime
+        .prepare_image_model(state, &engine, &model.id)
+        .await?;
+    let port = view
+        .port
+        .ok_or_else(|| "图像引擎没有可用端口".to_string())?;
+
+    let mut encoded_refs = Vec::new();
+    for path in options.reference_paths.iter().take(4) {
+        if Path::new(path).is_file() {
+            encoded_refs.push(reference_base64(path)?);
+        }
+    }
     state.emit(
         "chat://phase",
         json!({
             "threadId": thread_id,
             "turnId": turn_id,
-            "phase": if reference.is_some() { "正在重绘图像" } else { "正在生成图像" },
+            "phase": if !encoded_refs.is_empty() { "正在重绘图像" } else { "正在生成图像" },
         }),
     );
-    let encoded = match reference {
-        Some(path) => Some(reference_base64(path)?),
-        None => None,
-    };
-    let meter = state.meter.start(engine, model, "image", "flashCat");
-    let started = crate::logs::now_seconds();
-    let result = request_images(state, port, model, prompt, encoded.as_deref(), size, cancel).await;
+
+    let seed = options
+        .seed
+        .filter(|value| *value > 0)
+        .unwrap_or_else(random_seed);
+    let size = sanitize_size(Some(options.size));
+    let meter = state.meter.start(&engine, &model.id, "image", "flashCat");
+    let result = request_images(
+        state,
+        port,
+        &model.id,
+        prompt,
+        &encoded_refs,
+        options.reference_mode,
+        options.strength,
+        seed,
+        &size,
+        cancel,
+    )
+    .await;
     match result {
         Ok(generated) => {
             let _ = state.meter.finish(&meter, 0, 0, 0, None, None);
-            let _ = started;
             Ok(generated)
         }
         Err(error) => {
@@ -310,77 +657,140 @@ fn reference_base64(path: &str) -> Result<String, String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
-async fn request_images(
-    state: &Arc<AppState>,
-    port: u16,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AttemptKind {
+    Edit,
+    Variation,
+    MinimalVariation,
+    TextToImage,
+    MinimalTextToImage,
+}
+
+fn build_image_body(
     model: &str,
     prompt: &str,
-    reference: Option<&str>,
+    reference_b64s: &[String],
+    kind: AttemptKind,
+    strength: Option<f64>,
+    seed: u64,
     size: &str,
-    cancel: &CancellationToken,
-) -> Result<GeneratedImage, String> {
-    let url = format!("http://127.0.0.1:{port}/v1/images/generations");
+) -> Value {
     let mut body = json!({
         "model": model,
         "prompt": prompt,
         "n": 1,
-        "size": size,
-        "response_format": "b64_json",
+        "seed": seed,
     });
-    if let Some(reference) = reference {
-        body["image"] = Value::String(reference.to_string());
-        body["mode"] = Value::String("variation".into());
-        body["strength"] = json!(0.6);
+    if !matches!(
+        kind,
+        AttemptKind::MinimalVariation | AttemptKind::MinimalTextToImage
+    ) {
+        body["size"] = Value::String(size.to_string());
+        body["response_format"] = Value::String("b64_json".to_string());
     }
+    if let Some(primary) = reference_b64s.first() {
+        match kind {
+            AttemptKind::Edit => {
+                body["image"] = Value::String(primary.clone());
+                body["mode"] = Value::String("edit".into());
+                if reference_b64s.len() > 1 {
+                    body["ref_images"] = json!(&reference_b64s[1..]);
+                }
+            }
+            AttemptKind::Variation | AttemptKind::MinimalVariation => {
+                body["image"] = Value::String(primary.clone());
+                body["mode"] = Value::String("variation".into());
+                body["strength"] = json!(strength.unwrap_or(0.55).clamp(0.1, 0.95));
+            }
+            AttemptKind::TextToImage | AttemptKind::MinimalTextToImage => {}
+        }
+    }
+    body
+}
+
+async fn post_image_request(
+    state: &Arc<AppState>,
+    url: &str,
+    body: &Value,
+    cancel: &CancellationToken,
+) -> Result<(reqwest::StatusCode, String), String> {
     let response = tokio::select! {
         _ = cancel.cancelled() => return Err("已取消".into()),
-        result = state.http.post(&url).json(&body).timeout(Duration::from_secs(900)).send() => {
+        result = state.http.post(url).json(body).timeout(Duration::from_secs(900)).send() => {
             result.map_err(|error| format!("请求图像引擎失败：{error}"))?
         }
     };
     let status = response.status();
     let text = response.text().await.unwrap_or_default();
-    if !status.is_success() {
-        // Some local engines accept the OpenAI-shaped request but reject
-        // `size` / `response_format`; retry once with the minimal body while
-        // keeping the reference fields, which are what the user asked for.
-        if status.as_u16() == 400 || status.as_u16() == 422 {
-            let mut minimal = json!({"model": model, "prompt": prompt, "n": 1});
-            if let Some(reference) = reference {
-                minimal["image"] = Value::String(reference.to_string());
-                minimal["mode"] = Value::String("variation".into());
-                minimal["strength"] = json!(0.6);
-            }
-            let retry = tokio::select! {
-                _ = cancel.cancelled() => return Err("已取消".into()),
-                result = state.http.post(&url).json(&minimal).timeout(Duration::from_secs(900)).send() => {
-                    result.map_err(|error| format!("请求图像引擎失败：{error}"))?
-                }
-            };
-            let retry_status = retry.status();
-            let retry_text = retry.text().await.unwrap_or_default();
-            if !retry_status.is_success() {
-                return Err(format!(
-                    "图像引擎返回 {}：{}",
-                    retry_status.as_u16(),
-                    retry_text.chars().take(400).collect::<String>()
-                ));
-            }
-            return decode_response(state, &retry_text, port, cancel).await;
+    Ok((status, text))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn request_images(
+    state: &Arc<AppState>,
+    port: u16,
+    model: &str,
+    prompt: &str,
+    reference_b64s: &[String],
+    reference_mode: ReferenceMode,
+    strength: Option<f64>,
+    seed: u64,
+    size: &str,
+    cancel: &CancellationToken,
+) -> Result<GeneratedImage, String> {
+    let url = format!("http://127.0.0.1:{port}/v1/images/generations");
+    let attempts: Vec<AttemptKind> = if reference_b64s.is_empty() {
+        vec![AttemptKind::TextToImage, AttemptKind::MinimalTextToImage]
+    } else if matches!(reference_mode, ReferenceMode::Edit | ReferenceMode::Auto) {
+        vec![
+            AttemptKind::Edit,
+            AttemptKind::Variation,
+            AttemptKind::MinimalVariation,
+            AttemptKind::TextToImage,
+        ]
+    } else {
+        vec![
+            AttemptKind::Variation,
+            AttemptKind::MinimalVariation,
+            AttemptKind::TextToImage,
+        ]
+    };
+
+    let mut last_status = None;
+    let mut last_text = String::new();
+    for kind in attempts {
+        let body = build_image_body(model, prompt, reference_b64s, kind, strength, seed, size);
+        let (status, text) = post_image_request(state, &url, &body, cancel).await?;
+        if status.is_success() {
+            let used_reference = !reference_b64s.is_empty()
+                && !matches!(
+                    kind,
+                    AttemptKind::TextToImage | AttemptKind::MinimalTextToImage
+                );
+            return decode_response(state, &text, port, model, seed, used_reference, cancel).await;
         }
-        return Err(format!(
-            "图像引擎返回 {}：{}",
-            status.as_u16(),
-            text.chars().take(400).collect::<String>()
-        ));
+        last_status = Some(status);
+        last_text = text;
+        if status.as_u16() != 400 && status.as_u16() != 422 {
+            break;
+        }
     }
-    decode_response(state, &text, port, cancel).await
+
+    let code = last_status.map(|s| s.as_u16()).unwrap_or(500);
+    Err(format!(
+        "图像引擎返回 {}：{}",
+        code,
+        last_text.chars().take(400).collect::<String>()
+    ))
 }
 
 async fn decode_response(
     state: &Arc<AppState>,
     text: &str,
     port: u16,
+    model: &str,
+    seed: u64,
+    used_reference: bool,
     cancel: &CancellationToken,
 ) -> Result<GeneratedImage, String> {
     let value: Value =
@@ -448,6 +858,11 @@ async fn decode_response(
     Ok(GeneratedImage {
         paths: vec![path.display().to_string()],
         note: size,
+        seed,
+        model: model.to_string(),
+        used_reference,
+        auto_saved_identity: false,
+        auto_saved_user_identity: false,
     })
 }
 
@@ -491,17 +906,113 @@ mod tests {
 
     #[test]
     fn tool_schema_is_only_built_when_an_image_pack_exists() {
-        assert!(tool_definition(&[]).is_none());
-        let tool = tool_definition(&[model(
-            "ddalcu/Qwen-Image-2.1-Turbo-MLX-Serve-8bit",
-            &["image"],
-        )])
+        assert!(tool_definition(&[], None).is_none());
+        let tool = tool_definition(
+            &[model(
+                "ddalcu/Qwen-Image-2.1-Turbo-MLX-Serve-8bit",
+                &["image"],
+            )],
+            None,
+        )
         .unwrap();
         assert_eq!(tool["function"]["name"], TOOL_NAME);
         assert_eq!(tool["function"]["parameters"]["required"][0], "prompts");
+        let props = &tool["function"]["parameters"]["properties"];
+        assert!(props.get("seed").is_some());
+        assert!(props.get("useSelfReference").is_some());
+        assert!(props.get("useUserReference").is_some());
+        assert!(props.get("referenceImage").is_some());
+        assert!(props.get("referenceMode").is_some());
+        assert!(props.get("strength").is_some());
+        assert!(props.get("saveAsSelfReference").is_some());
+        assert!(props.get("saveAsUserReference").is_some());
         assert!(tool["function"]["description"]
             .as_str()
             .unwrap()
             .contains("Qwen-Image"));
+    }
+
+    #[test]
+    fn random_seed_produces_positive_31bit_values() {
+        for _ in 0..32 {
+            let seed = random_seed();
+            assert!((1..=0x7fff_ffff).contains(&seed));
+        }
+    }
+
+    #[test]
+    fn reference_mode_defaults_to_variation() {
+        // Selfies are usually a new scene/pose; edit mode returned the same
+        // reference composition in testing.
+        assert_eq!(parse_reference_mode(&json!({})), ReferenceMode::Variation);
+        assert_eq!(
+            parse_reference_mode(&json!({"referenceMode": "edit"})),
+            ReferenceMode::Edit
+        );
+        assert_eq!(
+            parse_reference_mode(&json!({"referenceMode": "variation"})),
+            ReferenceMode::Variation
+        );
+    }
+
+    #[test]
+    fn build_image_body_handles_seed_edit_variation_and_fallbacks() {
+        let refs = vec!["base64-primary".to_string(), "base64-extra".to_string()];
+
+        let edit = build_image_body(
+            "model-a",
+            "selfie in cafe",
+            &refs,
+            AttemptKind::Edit,
+            None,
+            20260421,
+            "1024x1024",
+        );
+        assert_eq!(edit["seed"], 20260421);
+        assert_eq!(edit["image"], "base64-primary");
+        assert_eq!(edit["mode"], "edit");
+        assert_eq!(edit["ref_images"], json!(["base64-extra"]));
+        assert_eq!(edit["size"], "1024x1024");
+
+        let variation = build_image_body(
+            "model-a",
+            "selfie in cafe",
+            &refs,
+            AttemptKind::Variation,
+            Some(2.0),
+            42,
+            "832x1216",
+        );
+        assert_eq!(variation["seed"], 42);
+        assert_eq!(variation["mode"], "variation");
+        assert_eq!(variation["strength"], 0.95);
+        assert!(variation.get("ref_images").is_none());
+
+        let minimal_var = build_image_body(
+            "model-a",
+            "p",
+            &refs,
+            AttemptKind::MinimalVariation,
+            None,
+            99,
+            "1024x1024",
+        );
+        assert_eq!(minimal_var["seed"], 99);
+        assert_eq!(minimal_var["mode"], "variation");
+        assert!(minimal_var.get("size").is_none());
+        assert!(minimal_var.get("response_format").is_none());
+
+        let t2i = build_image_body(
+            "model-a",
+            "p",
+            &refs,
+            AttemptKind::TextToImage,
+            None,
+            100,
+            "1024x1024",
+        );
+        assert_eq!(t2i["seed"], 100);
+        assert!(t2i.get("image").is_none());
+        assert!(t2i.get("mode").is_none());
     }
 }

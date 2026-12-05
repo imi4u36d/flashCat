@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
+use chrono::{DateTime, Datelike, Local, Weekday};
 use futures_util::StreamExt;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -66,8 +67,15 @@ pub struct ChatMessage {
     pub image_paths: Vec<String>,
     pub image_path: Option<String>,
     pub image_note: Option<String>,
+    pub image_seed: Option<u64>,
+    pub image_model: Option<String>,
     pub video_path: Option<String>,
     pub video_note: Option<String>,
+    /// WAVs spoken by `generate_speech` during this turn. The first one is the
+    /// primary bubble; all of them stay replayable in the transcript.
+    pub speech_paths: Vec<String>,
+    pub speech_path: Option<String>,
+    pub speech_note: Option<String>,
 }
 
 impl ChatMessage {
@@ -102,7 +110,7 @@ impl ChatMessage {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ChatThread {
     pub id: String,
@@ -110,7 +118,42 @@ pub struct ChatThread {
     pub updated_at: f64,
     pub pinned_at: Option<f64>,
     pub workspace_id: Option<String>,
+    pub persona_id: Option<String>,
+    /// Per-conversation voice replies. The composer switch writes this, and
+    /// every assistant turn in the thread speaks its final answer.
+    pub voice_replies: bool,
+    /// Per-conversation memory switch. It belongs to the thread because the
+    /// composer toggle must survive page switches and restarts; history written
+    /// before the switch existed reads back as `true`, like a fresh thread.
+    #[serde(default = "default_memory_enabled")]
+    pub memory_enabled: bool,
+    /// Per-conversation permission mode: which tool calls pause for an approval
+    /// dialog and which run on their own (see `permissions.rs`). The composer
+    /// picker writes it, and `tools::request_approval` reads it per call.
+    #[serde(default)]
+    pub permission_mode: crate::permissions::PermissionMode,
     pub messages: Vec<ChatMessage>,
+}
+
+fn default_memory_enabled() -> bool {
+    true
+}
+
+impl Default for ChatThread {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            title: String::new(),
+            updated_at: 0.0,
+            pinned_at: None,
+            workspace_id: None,
+            persona_id: None,
+            voice_replies: false,
+            memory_enabled: true,
+            permission_mode: crate::permissions::PermissionMode::Default,
+            messages: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -127,6 +170,7 @@ pub struct SendReceipt {
     pub thread_id: String,
     pub turn_id: String,
     pub workspace_id: Option<String>,
+    pub persona_id: Option<String>,
     pub user: ChatMessage,
     pub assistant: ChatMessage,
 }
@@ -417,6 +461,81 @@ impl ChatStore {
         self.persist_threads(&threads);
     }
 
+    pub fn set_persona(&self, thread_id: &str, persona_id: Option<String>) {
+        let mut state = self.state.lock();
+        if let Some(thread) = state
+            .threads
+            .iter_mut()
+            .find(|thread| thread.id == thread_id)
+        {
+            thread.persona_id = persona_id;
+        }
+        let threads = state.threads.clone();
+        drop(state);
+        self.persist_threads(&threads);
+    }
+
+    /// Unbind every thread that was using `persona_id`; returns whether
+    /// anything changed so callers can decide to emit a chat snapshot.
+    pub fn clear_persona(&self, persona_id: &str) -> bool {
+        let mut state = self.state.lock();
+        let mut changed = false;
+        for thread in state.threads.iter_mut() {
+            if thread.persona_id.as_deref() == Some(persona_id) {
+                thread.persona_id = None;
+                changed = true;
+            }
+        }
+        let threads = state.threads.clone();
+        drop(state);
+        if changed {
+            self.persist_threads(&threads);
+        }
+        changed
+    }
+
+    pub fn set_voice_replies(&self, thread_id: &str, enabled: bool) {
+        let mut state = self.state.lock();
+        if let Some(thread) = state
+            .threads
+            .iter_mut()
+            .find(|thread| thread.id == thread_id)
+        {
+            thread.voice_replies = enabled;
+        }
+        let threads = state.threads.clone();
+        drop(state);
+        self.persist_threads(&threads);
+    }
+
+    pub fn set_memory_enabled(&self, thread_id: &str, enabled: bool) {
+        let mut state = self.state.lock();
+        if let Some(thread) = state
+            .threads
+            .iter_mut()
+            .find(|thread| thread.id == thread_id)
+        {
+            thread.memory_enabled = enabled;
+        }
+        let threads = state.threads.clone();
+        drop(state);
+        self.persist_threads(&threads);
+    }
+
+    pub fn set_permission_mode(&self, thread_id: &str, mode: crate::permissions::PermissionMode) {
+        let mut state = self.state.lock();
+        if let Some(thread) = state
+            .threads
+            .iter_mut()
+            .find(|thread| thread.id == thread_id)
+        {
+            thread.permission_mode = mode;
+        }
+        let threads = state.threads.clone();
+        drop(state);
+        self.persist_threads(&threads);
+    }
+
     #[allow(dead_code)]
     pub fn clear_workspace(&self, workspace_id: &str) {
         let mut state = self.state.lock();
@@ -470,6 +589,27 @@ impl ChatStore {
             .and_then(|thread| thread.workspace_id.clone())
     }
 
+    pub fn thread_persona(&self, thread_id: &str) -> Option<String> {
+        self.state
+            .lock()
+            .threads
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .and_then(|thread| thread.persona_id.clone())
+    }
+
+    /// The conversation's permission mode. A thread that cannot be found keeps
+    /// asking, so an unknown id never widens what runs unattended.
+    pub fn thread_permission(&self, thread_id: &str) -> crate::permissions::PermissionMode {
+        self.state
+            .lock()
+            .threads
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .map(|thread| thread.permission_mode)
+            .unwrap_or_default()
+    }
+
     pub fn thread_messages(&self, thread_id: &str) -> Vec<ChatMessage> {
         self.state
             .lock()
@@ -478,6 +618,19 @@ impl ChatStore {
             .find(|thread| thread.id == thread_id)
             .map(|thread| thread.messages.clone())
             .unwrap_or_default()
+    }
+
+    pub fn thread_title(&self, thread_id: &str) -> Option<String> {
+        self.state
+            .lock()
+            .threads
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .map(|thread| thread.title.clone())
+    }
+
+    pub fn has_active_turns(&self) -> bool {
+        !self.state.lock().cancellations.is_empty()
     }
 
     fn persist_threads(&self, threads: &[ChatThread]) {
@@ -537,6 +690,19 @@ pub struct StreamOutcome {
     pub image_paths: Vec<String>,
     /// Canvas/count caption for those images (e.g. `1024x1024 · 3 张`).
     pub image_note: Option<String>,
+    pub image_seed: Option<u64>,
+    pub image_model: Option<String>,
+    /// A video recalled from media memory during this turn.
+    pub video_path: Option<String>,
+    pub video_note: Option<String>,
+    /// WAVs spoken by `generate_speech` during this turn, plus the caption and
+    /// the last spoken text (used as the transcript when the model wrote none).
+    pub speech_paths: Vec<String>,
+    pub speech_note: Option<String>,
+    pub speech_text: Option<String>,
+    /// True when the reply already played through the native player while it
+    /// was streamed; the caller must not autoplay the first WAV again.
+    pub speech_played: bool,
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
     pub cached_tokens: u64,
@@ -553,12 +719,19 @@ pub struct StreamRequest<'a> {
     pub thread_id: &'a str,
     pub turn_id: &'a str,
     pub cancel: CancellationToken,
+    pub use_memory: bool,
+    /// The per-conversation voice switch. It changes the prompt so actions can
+    /// be kept in annotations the TTS filter skips.
+    pub voice_replies: bool,
 }
 
 pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, String> {
     let state = request.state;
     let messages = state.chat.thread_messages(request.thread_id);
-    let workspace = state.chat.thread_workspace(request.thread_id);
+    let workspace = state
+        .chat
+        .thread_workspace(request.thread_id)
+        .filter(|id| state.workspaces.contains(id));
     let descriptor = state
         .packs
         .read()
@@ -569,26 +742,42 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         .capabilities
         .iter()
         .any(|capability| capability == "tool-use");
-    // A workspace and the enabled toolbox decide whether filesystem tools
-    // exist; skills are directory instructions and also work without a
-    // workspace. `tool-use` only picks the wire format: engines that never
-    // declared it still get the catalog and answer with a ```tool block.
-    let toolbox_allowed = workspace.is_some() && crate::tools::available(state, request.thread_id);
+    // The enabled toolbox decides which tools exist. Filesystem recipes need a
+    // workspace, while `web.*` recipes also run in plain conversations;
+    // `definitions` filters accordingly. Skills are directory instructions and
+    // also work without a workspace. `tool-use` only picks the wire format:
+    // engines that never declared it still get the catalog and answer with a
+    // ```tool block.
+    let toolbox_allowed = crate::tools::available(state);
     let skills = state.skills.resolve(workspace.as_deref());
-    // The active engine is the only one running, so an image pack it serves is
-    // the only one a tool call can hot-swap in. Advertise `generate_images`
-    // only when such a pack exists; the model should not promise what the
-    // engine on this port cannot load.
-    let image_models = if descriptor
-        .capabilities
-        .iter()
-        .any(|capability| capability == "image")
-    {
-        crate::images::image_models(state, request.engine)
+    // Drawing is an app-level capability backed by its own MLX-Serve helper
+    // runtime, so every chat model gets `generate_images` whenever an image
+    // model is installed. It does not hot-swap this engine.
+    let image_models = crate::images::image_models(state);
+    let default_image = crate::images::default_image_model(state, &image_models);
+    let image_tool = crate::images::tool_definition(
+        &image_models,
+        default_image.as_ref().map(|row| row.id.as_str()),
+    );
+    // Speech is the same app-level pattern: a separate MLX-Serve helper keeps
+    // the chat weights resident, and every chat model can ask to speak. While
+    // the conversation's voice switch is on the final answer is synthesized
+    // automatically, so `generate_speech` is not advertised: the reply itself
+    // is the script and the model must not split it into a caption + audio.
+    let (speech_models, speech_tool, voice_speech_model) = if request.voice_replies {
+        // The voice reply is synthesized from the answer itself, sentence by
+        // sentence while the model writes. Keep the model here even though
+        // the tool is not advertised.
+        let models = crate::tts::speech_models(state);
+        let default = crate::tts::default_speech_model(state, &models);
+        (Vec::new(), None, default)
     } else {
-        Vec::new()
+        let models = crate::tts::speech_models(state);
+        let default = crate::tts::default_speech_model(state, &models);
+        let tool =
+            crate::tts::tool_definition(&models, default.as_ref().map(|row| row.id.as_str()));
+        (models, tool, None)
     };
-    let image_tool = crate::images::tool_definition(&image_models);
     // Images attached to the user's message double as references when the
     // model asks for a repaint instead of a fresh prompt.
     let turn_images = messages
@@ -623,6 +812,22 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         "chat://phase",
         json!({"threadId": request.thread_id, "turnId": request.turn_id, "phase": ""}),
     );
+    // Voice replies are spoken as they are written: complete sentences go to
+    // the speech helper while the chat model is still streaming, so the first
+    // WAV starts one sentence into the answer instead of after the last one.
+    // VoiceDesign cannot keep one timbre across separate requests, so it gets
+    // a warmed helper and one request for the whole answer instead.
+    // The helper is warmed on the first delta, after prompt processing.
+    let mut speech_pipeline = voice_speech_model.as_ref().map(|model| {
+        crate::tts::SpeechPipeliner::start(
+            state.clone(),
+            model.clone(),
+            request.thread_id.to_string(),
+            request.turn_id.to_string(),
+            request.cancel.clone(),
+            crate::tts::supports_sentence_streaming(state, model),
+        )
+    });
     let client = &state.http;
     let meter_id = state
         .meter
@@ -640,19 +845,82 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
     let mut rounds = 0;
     let mut generated_images: Vec<String> = Vec::new();
     let mut generated_note: Option<String> = None;
+    let mut generated_image_seed: Option<u64> = None;
+    let mut generated_image_model: Option<String> = None;
+    let mut generated_video: Option<String> = None;
+    let mut generated_video_note: Option<String> = None;
+    let mut generated_speech: Vec<String> = Vec::new();
+    let mut speech_note: Option<String> = None;
+    let mut speech_text: Option<String> = None;
     // Same budget as the native app: a turn can draw eight images even when
     // the model keeps asking for one more.
     let mut image_allowance = 8usize;
+    // Four spoken lines is already a long voice reply; more is a tool loop.
+    let mut speech_allowance = crate::tts::MAX_SPEECH_PER_CALL;
 
     // Native parity: eight tool rounds. A skill router may need
     // read-router → read-nested-skill → answer in separate rounds.
+    let initial_settings = state.settings.read().value.clone();
+    let persona_skill_enabled = skills
+        .iter()
+        .any(|skill| skill.id.eq_ignore_ascii_case(crate::personas::SKILL_ID));
+    let voice_skill_enabled = skills
+        .iter()
+        .any(|skill| skill.id.eq_ignore_ascii_case(crate::voices::SKILL_ID));
+    let memory_active = initial_settings.memory_enabled && request.use_memory;
+    let recent_user_messages: Vec<String> = messages
+        .iter()
+        .filter(|message| message.role == "user" && !message.content.trim().is_empty())
+        .rev()
+        .take(4)
+        .map(|message| message.content.clone())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let (memory_prompt_block, memory_guidance_block) = if memory_active {
+        let selection = state
+            .memory
+            .select_for_prompt(&recent_user_messages, initial_settings.memory_max_items);
+        let recalled_ids: Vec<String> =
+            selection.items.iter().map(|item| item.id.clone()).collect();
+        state.memory.touch_recalled(&recalled_ids);
+        (
+            crate::memory::prompt_block(&selection),
+            Some(crate::memory::guidance(
+                tool_capable,
+                &initial_settings.memory_capture_mode,
+            )),
+        )
+    } else {
+        (None, None)
+    };
+
     while rounds < 8 {
         rounds += 1;
         let mut settings = state.settings.read().value.clone();
+        // Re-read on every round: a tool call in round 1 can create, update,
+        // or switch the active persona for subsequent rounds in the same turn.
+        let thread_persona_id = state.chat.thread_persona(request.thread_id);
+        let active_persona = thread_persona_id
+            .as_deref()
+            .and_then(|id| state.personas.get(id));
+        if let Some(persona) = &active_persona {
+            persona.apply_to_settings(&mut settings);
+        }
+        let active_identity = active_persona
+            .as_ref()
+            .map(|persona| persona.identity.clone())
+            .unwrap_or_else(|| settings.assistant_identity.clone());
+        // Re-read on every round: the composer can switch the permission mode
+        // while the turn is running, and the prompt must describe the mode the
+        // next approval request will actually use.
+        let permission_mode = state.chat.thread_permission(request.thread_id);
+        let round_memory_active = settings.memory_enabled && request.use_memory;
         // Re-read on every round: tool.create / delete can change the table in
         // the middle of one turn, and the next request must see it.
         let mut tool_definitions = if toolbox_allowed {
-            crate::tools::definitions(state)
+            crate::tools::definitions(state, workspace.is_some())
         } else {
             Vec::new()
         };
@@ -662,23 +930,85 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         if let Some(tool) = &image_tool {
             tool_definitions.push(tool.clone());
         }
+        if let Some(tool) = &speech_tool {
+            tool_definitions.push(tool.clone());
+        }
+        if round_memory_active {
+            tool_definitions.extend(crate::memory::tool_definitions());
+            tool_definitions.extend(crate::learning::tool_definitions());
+        }
+        if persona_skill_enabled {
+            tool_definitions.extend(crate::personas::tool_definitions());
+        }
+        if voice_skill_enabled {
+            tool_definitions.extend(crate::voices::tool_definitions());
+        }
+        tool_definitions.extend(crate::personas::identity_tool_definitions());
+        tool_definitions.extend(crate::personas::user_identity_tool_definitions());
+        // The in-app browser is global like drawing: no workspace, no plugin.
+        tool_definitions.extend(crate::browser::tool_definitions());
         let tools_enabled = !tool_definitions.is_empty();
-        if tools_enabled {
-            let mut blocks = Vec::new();
-            if toolbox_allowed {
-                if let Some(root) = workspace.as_deref() {
-                    blocks.push(crate::tools::guidance(state, root, tool_capable));
-                }
+        let mut blocks = vec![current_time_context()];
+        if let Some(identity_block) = active_identity.prompt_block(
+            active_persona.as_ref().map(|persona| persona.name.as_str()),
+            image_tool.is_some(),
+        ) {
+            blocks.push(identity_block);
+        }
+        if let Some(block) = settings
+            .user_identity
+            .user_prompt_block(image_tool.is_some())
+        {
+            blocks.push(block);
+        }
+        if let Some(block) = &memory_prompt_block {
+            blocks.push(block.clone());
+        }
+        if toolbox_allowed {
+            blocks.push(crate::tools::guidance(
+                state,
+                workspace.as_deref(),
+                tool_capable,
+                permission_mode,
+            ));
+        }
+        if !skills.is_empty() {
+            blocks.push(crate::skills::guidance(&skills, tool_capable));
+        }
+        if image_tool.is_some() {
+            blocks.push(crate::images::guidance(&image_models, tool_capable));
+        }
+        if speech_tool.is_some() {
+            blocks.push(crate::tts::guidance(&speech_models, tool_capable));
+        }
+        if request.voice_replies {
+            blocks.push(crate::tts::voice_reply_guidance());
+        }
+        if round_memory_active {
+            if let Some(block) = &memory_guidance_block {
+                blocks.push(block.clone());
             }
-            if !skills.is_empty() {
-                blocks.push(crate::skills::guidance(&skills, tool_capable));
-            }
-            if image_tool.is_some() {
-                blocks.push(crate::images::guidance(&image_models, tool_capable));
-            }
-            if let Some(skill) = &invoked_skill {
-                blocks.push(crate::skills::injection(skill));
-            }
+            blocks.push(crate::learning::guidance(tool_capable));
+        }
+        if persona_skill_enabled {
+            blocks.push(crate::personas::guidance(tool_capable));
+        }
+        if voice_skill_enabled {
+            blocks.push(crate::voices::guidance(tool_capable));
+        }
+        blocks.push(crate::personas::identity_guidance(tool_capable));
+        blocks.push(crate::personas::user_identity_guidance(tool_capable));
+        if crate::browser::available() {
+            blocks.push(crate::browser::guidance(
+                tool_capable,
+                toolbox_allowed,
+                permission_mode,
+            ));
+        }
+        if let Some(skill) = &invoked_skill {
+            blocks.push(crate::skills::injection(skill));
+        }
+        if !blocks.is_empty() {
             settings.system_prompt = merge_prompt(&settings.system_prompt, &blocks);
         }
         // Native-format engines take the JSON schema; everyone else sees only
@@ -792,6 +1122,9 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                             round_content.push_str(piece);
                             pending_content.push_str(piece);
                             state.meter.add_text(&meter_id, piece);
+                            if let Some(pipeline) = speech_pipeline.as_mut() {
+                                pipeline.push(piece);
+                            }
                         }
                         if !reason.is_empty() {
                             round_reasoning.push_str(&reason);
@@ -831,6 +1164,9 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                                     if !piece.is_empty() {
                                         round_content.push_str(piece);
                                         pending_content.push_str(piece);
+                                        if let Some(pipeline) = speech_pipeline.as_mut() {
+                                            pipeline.push(piece);
+                                        }
                                     }
                                 }
                                 let reason = reasoning_text(delta);
@@ -912,12 +1248,13 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
             );
             let outcome = execute_call(
                 state,
-                request.engine,
                 request.thread_id,
                 request.turn_id,
                 workspace.as_deref(),
                 &turn_images,
                 image_allowance,
+                speech_allowance,
+                request.voice_replies,
                 call,
                 &request.cancel,
             )
@@ -928,18 +1265,35 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                 if let Some(note) = outcome.note.clone() {
                     generated_note = Some(note);
                 }
-            }
-            // A draw call hot-swapped the runtime to an image pack. Put the
-            // chat model back before the next round; leaving it out makes the
-            // model's own final sentence wait on a reload (or fail with 503).
-            if call.name == crate::images::TOOL_NAME {
-                if let Err(error) = state
-                    .runtime
-                    .prepare_model(state, request.engine, request.model)
-                    .await
-                {
-                    state.log_line("app", "warn", &format!("切回聊天模型失败：{error}"));
+                if outcome.image_seed.is_some() {
+                    generated_image_seed = outcome.image_seed;
                 }
+                if outcome.image_model.is_some() {
+                    generated_image_model = outcome.image_model;
+                }
+            }
+            if let Some(video) = outcome.video.clone() {
+                generated_video = Some(video);
+                if outcome.note.is_some() {
+                    generated_video_note = outcome.note;
+                }
+            }
+            if !outcome.speech.is_empty() {
+                speech_allowance = speech_allowance.saturating_sub(outcome.speech.len());
+                generated_speech.extend(outcome.speech.iter().cloned());
+                if let Some(note) = outcome.speech_note.clone() {
+                    speech_note = Some(note);
+                }
+                if let Some(text) = outcome.speech_text.clone() {
+                    speech_text = Some(text);
+                }
+            }
+            // Helper calls ran on their own runtime; the foreground engine was
+            // never swapped, so only the phase line needs clearing.
+            if call.name == crate::images::TOOL_NAME
+                || call.name == crate::tts::TOOL_NAME
+                || call.name == crate::voices::TOOL_PREVIEW
+            {
                 state.emit(
                     "chat://phase",
                     json!({"threadId": request.thread_id, "turnId": request.turn_id, "phase": ""}),
@@ -1027,6 +1381,20 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         finish_reason.clone(),
         None,
     );
+    // The text is complete; let the last sentence finish synthesizing and
+    // collect the WAVs in speaking order. Speech has its own meter, so the chat
+    // timing above already excludes this wait.
+    let mut speech_played = false;
+    if let Some(pipeline) = speech_pipeline.take() {
+        let streamed = pipeline.finish().await;
+        speech_played = streamed.played;
+        if generated_speech.is_empty() {
+            generated_speech = streamed.paths;
+            if speech_note.is_none() {
+                speech_note = streamed.note;
+            }
+        }
+    }
     Ok(StreamOutcome {
         seconds: elapsed,
         content,
@@ -1035,6 +1403,14 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         tool_results: all_results,
         image_paths: generated_images,
         image_note: generated_note,
+        image_seed: generated_image_seed,
+        image_model: generated_image_model,
+        video_path: generated_video,
+        video_note: generated_video_note,
+        speech_paths: generated_speech,
+        speech_note,
+        speech_text,
+        speech_played,
         prompt_tokens: usage.prompt_tokens,
         completion_tokens: usage.completion_tokens,
         cached_tokens: usage.cached_tokens,
@@ -1051,6 +1427,14 @@ struct CallOutcome {
     images: Vec<String>,
     /// Caption for those images (canvas and count).
     note: Option<String>,
+    image_seed: Option<u64>,
+    image_model: Option<String>,
+    /// A video this call attached (recalled from the agent's media memory).
+    video: Option<String>,
+    /// WAVs this call produced, plus the caption and spoken text.
+    speech: Vec<String>,
+    speech_note: Option<String>,
+    speech_text: Option<String>,
 }
 
 impl CallOutcome {
@@ -1059,6 +1443,12 @@ impl CallOutcome {
             content,
             images: Vec::new(),
             note: None,
+            image_seed: None,
+            image_model: None,
+            video: None,
+            speech: Vec::new(),
+            speech_note: None,
+            speech_text: None,
         }
     }
 }
@@ -1066,12 +1456,13 @@ impl CallOutcome {
 #[allow(clippy::too_many_arguments)]
 async fn execute_call(
     state: &Arc<crate::state::AppState>,
-    engine: &str,
     thread_id: &str,
     turn_id: &str,
     workspace: Option<&str>,
     turn_images: &[String],
     image_allowance: usize,
+    speech_allowance: usize,
+    voice_replies: bool,
     call: &ToolCall,
     cancel: &CancellationToken,
 ) -> CallOutcome {
@@ -1081,7 +1472,6 @@ async fn execute_call(
         let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
         return match crate::images::run_tool(
             state,
-            engine,
             &args,
             turn_images,
             image_allowance,
@@ -1091,17 +1481,74 @@ async fn execute_call(
         )
         .await
         {
+            Ok(generated) => {
+                let extra_identity = if generated.auto_saved_identity {
+                    "已同时把第一张成图与该 seed/模型锁定为你的官方形象照证据。"
+                } else if generated.auto_saved_user_identity {
+                    "已同时把第一张成图与该 seed/模型锁定为用户本人的形象照证据。"
+                } else {
+                    ""
+                };
+                CallOutcome {
+                    content: format!(
+                        "已生成 {} 张图片（{}；seed: {}；模型: {}）：{}。{extra_identity}图片已自动附在你的回复里，不要重复调用。",
+                        generated.paths.len(),
+                        generated.note,
+                        generated.seed,
+                        generated.model,
+                        generated.paths.join("、")
+                    ),
+                    images: generated.paths,
+                    note: Some(generated.note),
+                    image_seed: Some(generated.seed),
+                    image_model: Some(generated.model),
+                    video: None,
+                    speech: Vec::new(),
+                    speech_note: None,
+                    speech_text: None,
+                }
+            }
+            Err(error) => CallOutcome::text(format!("画图失败：{error}")),
+        };
+    }
+    if call.name == crate::tts::TOOL_NAME {
+        // A cached prompt from an older turn may still teach the model the
+        // text protocol. Voice mode synthesizes the final answer itself, so
+        // refuse the tool instead of splitting the answer into caption + WAV.
+        if voice_replies {
+            return CallOutcome::text(
+                "本对话已开启语音回复，最终正文会自动合成为语音，不需要调用 generate_speech。直接写最终回答。"
+                    .into(),
+            );
+        }
+        // Speech is global like drawing: no workspace required, and the
+        // dedicated helper keeps the foreground model loaded.
+        let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
+        return match crate::tts::run_tool(
+            state,
+            &args,
+            speech_allowance,
+            thread_id,
+            turn_id,
+            cancel,
+        )
+        .await
+        {
             Ok(generated) => CallOutcome {
                 content: format!(
-                    "已生成 {} 张图片（{}）：{}。图片已自动附在你的回复里，不要重复调用。",
-                    generated.paths.len(),
-                    generated.note,
-                    generated.paths.join("、")
+                    "语音已生成（{}），已作为可播放的语音消息附在你的回复里。不要重复朗读同一段文字。",
+                    generated.note
                 ),
-                images: generated.paths,
-                note: Some(generated.note),
+                images: Vec::new(),
+                note: None,
+                image_seed: None,
+                image_model: None,
+                video: None,
+                speech: generated.paths,
+                speech_note: Some(generated.note),
+                speech_text: Some(generated.text),
             },
-            Err(error) => CallOutcome::text(format!("画图失败：{error}")),
+            Err(error) => CallOutcome::text(format!("语音生成失败：{error}")),
         };
     }
     if call.name == crate::skills::TOOL_NAME {
@@ -1111,15 +1558,77 @@ async fn execute_call(
             Err(error) => format!("错误：{error}"),
         });
     }
-    let Some(workspace) = workspace else {
-        return CallOutcome::text("没有工作目录，不能使用文件工具。".into());
-    };
+    if crate::learning::is_tool(&call.name) {
+        let outcome = crate::learning::execute_tool(state, thread_id, call, cancel).await;
+        return CallOutcome {
+            content: outcome.content,
+            images: outcome.images,
+            note: outcome.note,
+            image_seed: None,
+            image_model: None,
+            video: outcome.videos.first().cloned(),
+            speech: Vec::new(),
+            speech_note: None,
+            speech_text: None,
+        };
+    }
+    if crate::memory::is_memory_tool(&call.name) {
+        return CallOutcome::text(crate::memory::execute_tool(state, thread_id, call));
+    }
+    if crate::personas::is_persona_tool(&call.name) {
+        return CallOutcome::text(crate::personas::execute_tool(state, thread_id, call));
+    }
+    if crate::voices::is_voice_tool(&call.name) {
+        let outcome = crate::voices::execute_tool(
+            state,
+            thread_id,
+            turn_id,
+            speech_allowance,
+            voice_replies,
+            call,
+            cancel,
+        )
+        .await;
+        return CallOutcome {
+            content: outcome.content,
+            images: Vec::new(),
+            note: None,
+            image_seed: None,
+            image_model: None,
+            video: None,
+            speech: outcome.speech,
+            speech_note: outcome.speech_note,
+            speech_text: outcome.speech_text,
+        };
+    }
+    if crate::personas::is_identity_tool(&call.name) {
+        return CallOutcome::text(crate::personas::execute_identity_tool(
+            state,
+            thread_id,
+            turn_images,
+            call,
+        ));
+    }
+    if crate::personas::is_user_identity_tool(&call.name) {
+        return CallOutcome::text(crate::personas::execute_user_identity_tool(
+            state,
+            turn_images,
+            call,
+        ));
+    }
+    if crate::browser::is_tool(&call.name) {
+        let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
+        return CallOutcome::text(
+            crate::browser::run_tool(state, &call.name, &args, thread_id, turn_id, cancel, false)
+                .await,
+        );
+    }
     CallOutcome::text(
         crate::tools::execute(state, thread_id, turn_id, workspace, call, cancel).await,
     )
 }
 
-fn merge_prompt(base: &str, blocks: &[String]) -> String {
+pub(crate) fn merge_prompt(base: &str, blocks: &[String]) -> String {
     let mut prompt = base.trim().to_string();
     for block in blocks
         .iter()
@@ -1134,7 +1643,40 @@ fn merge_prompt(base: &str, blocks: &[String]) -> String {
     prompt
 }
 
-fn build_request(
+fn weekday_zh(day: Weekday) -> &'static str {
+    match day {
+        Weekday::Mon => "周一",
+        Weekday::Tue => "周二",
+        Weekday::Wed => "周三",
+        Weekday::Thu => "周四",
+        Weekday::Fri => "周五",
+        Weekday::Sat => "周六",
+        Weekday::Sun => "周日",
+    }
+}
+
+pub(crate) fn current_time_context() -> String {
+    let now = Local::now();
+    format!(
+        "【当前时间基准】今天是 {}（{}），本机时区 UTC{}。每条用户消息开头带有发送时间标签（如 [2026-12-04 周五 17:05]），这就是用户说话时的真实本地时间；请自然感知当前早晚、饭点、周末与多轮间隔，不必在回复里刻意重复时间戳。",
+        now.format("%Y-%m-%d"),
+        weekday_zh(now.weekday()),
+        now.format("%:z"),
+    )
+}
+
+fn format_user_timestamp(created_at: Option<f64>) -> Option<String> {
+    let ts = created_at.filter(|value| value.is_finite() && *value > 0.0)?;
+    let dt = DateTime::from_timestamp(ts as i64, 0)?.with_timezone(&Local);
+    Some(format!(
+        "[{} {} {}]",
+        dt.format("%Y-%m-%d"),
+        weekday_zh(dt.weekday()),
+        dt.format("%H:%M")
+    ))
+}
+
+pub(crate) fn build_request(
     settings: &crate::settings::Settings,
     model: &str,
     messages: &[ChatMessage],
@@ -1209,12 +1751,27 @@ fn build_request(
         if content.is_empty() && message.user_image_paths.is_empty() {
             continue;
         }
+        let stamp = if message.role == "user" {
+            format_user_timestamp(message.created_at)
+        } else {
+            None
+        };
         if message.user_image_paths.is_empty() {
-            rows.push(json!({"role": message.role, "content": content}));
+            let final_content = match stamp {
+                Some(tag) => format!("{tag}\n{content}"),
+                None => content,
+            };
+            rows.push(json!({"role": message.role, "content": final_content}));
         } else {
             let mut parts: Vec<Value> = Vec::new();
-            if !content.is_empty() {
-                parts.push(json!({"type": "text", "text": content}));
+            let text_part = match (stamp, content.is_empty()) {
+                (Some(tag), false) => Some(format!("{tag}\n{content}")),
+                (Some(tag), true) => Some(tag),
+                (None, false) => Some(content),
+                (None, true) => None,
+            };
+            if let Some(text) = text_part {
+                parts.push(json!({"type": "text", "text": text}));
             }
             for path in message.user_image_paths.iter().take(4) {
                 if let Some(url) = image_data_url(path) {
@@ -1233,6 +1790,10 @@ fn build_request(
         "stream_options": {"include_usage": true},
         "temperature": settings.temperature,
         "top_p": settings.top_p,
+        "top_k": settings.top_k,
+        "min_p": settings.min_p,
+        "presence_penalty": settings.presence_penalty,
+        "repetition_penalty": settings.repetition_penalty,
     });
     if settings.max_tokens > 0 {
         body["max_tokens"] = json!(settings.max_tokens);
@@ -1393,6 +1954,14 @@ impl Default for StreamOutcome {
             tool_results: Vec::new(),
             image_paths: Vec::new(),
             image_note: None,
+            image_seed: None,
+            image_model: None,
+            video_path: None,
+            video_note: None,
+            speech_paths: Vec::new(),
+            speech_note: None,
+            speech_text: None,
+            speech_played: false,
             prompt_tokens: 0,
             completion_tokens: 0,
             cached_tokens: 0,
@@ -1480,6 +2049,69 @@ mod tests {
     }
 
     #[test]
+    fn memory_switch_defaults_on_and_survives_a_reload() {
+        // History written before the switch existed must read back as "on".
+        let legacy: ChatThread =
+            serde_json::from_str(r#"{"id":"t1","title":"旧对话","updatedAt":1.0,"messages":[]}"#)
+                .unwrap();
+        assert!(legacy.memory_enabled);
+
+        let paths = temp_paths();
+        let store = ChatStore::load(&paths);
+        let saved = store.new_thread(None);
+        store.append(
+            &saved.id,
+            ChatMessage::user("你好".into(), None, Vec::new()),
+        );
+        store.set_memory_enabled(&saved.id, false);
+        let rows: Vec<ChatThread> =
+            serde_json::from_str(&std::fs::read_to_string(paths.history_file()).unwrap()).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].memory_enabled);
+        let _ = std::fs::remove_dir_all(&paths.support);
+    }
+
+    #[test]
+    fn permission_mode_defaults_to_asking_and_stays_per_thread() {
+        // History written before the modes existed must read back as "default":
+        // an old conversation never wakes up with relaxed approvals.
+        let legacy: ChatThread =
+            serde_json::from_str(r#"{"id":"t1","title":"旧对话","updatedAt":1.0,"messages":[]}"#)
+                .unwrap();
+        assert_eq!(
+            legacy.permission_mode,
+            crate::permissions::PermissionMode::Default
+        );
+
+        let paths = temp_paths();
+        let store = ChatStore::load(&paths);
+        let relaxed = store.new_thread(None);
+        store.append(
+            &relaxed.id,
+            ChatMessage::user("你好".into(), None, Vec::new()),
+        );
+        store.set_permission_mode(&relaxed.id, crate::permissions::PermissionMode::Autonomous);
+        // A conversation the picker never touched, and an id that does not
+        // exist, both keep asking.
+        let fresh = store.new_thread(None);
+        assert_eq!(
+            store.thread_permission(&fresh.id),
+            crate::permissions::PermissionMode::Default
+        );
+        assert_eq!(
+            store.thread_permission("missing"),
+            crate::permissions::PermissionMode::Default
+        );
+
+        let reloaded = ChatStore::load(&paths);
+        assert_eq!(
+            reloaded.thread_permission(&relaxed.id),
+            crate::permissions::PermissionMode::Autonomous
+        );
+        let _ = std::fs::remove_dir_all(&paths.support);
+    }
+
+    #[test]
     fn blank_conversations_never_reach_history() {
         let paths = temp_paths();
         let store = ChatStore::load(&paths);
@@ -1529,6 +2161,18 @@ mod tests {
         assert_eq!(snapshot.threads[0].id, "saved");
         assert_eq!(snapshot.active_thread_id, None);
         let _ = std::fs::remove_dir_all(&paths.support);
+    }
+
+    #[test]
+    fn sampling_settings_reach_the_engine_on_every_request() {
+        let settings = crate::settings::Settings::default();
+        let body = build_request(&settings, "m", &[message("user", "hi")], &[], &[]).unwrap();
+        assert_eq!(body["temperature"], 1.0);
+        assert_eq!(body["top_p"], 0.95);
+        assert_eq!(body["top_k"], 20);
+        assert_eq!(body["min_p"], 0.0);
+        assert_eq!(body["presence_penalty"], 0.0);
+        assert_eq!(body["repetition_penalty"], 1.0);
     }
 
     #[test]
@@ -1613,5 +2257,29 @@ mod tests {
         let body = build_request(&settings, "m", &[message("user", "hi")], &extra, &[]).unwrap();
         let rows = body["messages"].as_array().unwrap();
         assert_eq!(rows.last().unwrap()["role"], "tool");
+    }
+
+    #[test]
+    fn user_messages_with_created_at_carry_stable_time_prefix() {
+        let settings = crate::settings::Settings::default();
+        let mut timed = message("user", "我们等下去吃火锅吧");
+        let ts = 1_764_839_100.0;
+        timed.created_at = Some(ts);
+        let untimed = message("user", "hi");
+        let assistant = message("assistant", "好呀");
+
+        let body = build_request(&settings, "m", &[timed, assistant, untimed], &[], &[]).unwrap();
+        let rows = body["messages"].as_array().unwrap();
+        let expected_stamp = format_user_timestamp(Some(ts)).unwrap();
+        assert_eq!(
+            rows[0]["content"].as_str().unwrap(),
+            format!("{expected_stamp}\n我们等下去吃火锅吧")
+        );
+        assert_eq!(rows[1]["content"].as_str().unwrap(), "好呀");
+        assert_eq!(rows[2]["content"].as_str().unwrap(), "hi");
+
+        let ctx = current_time_context();
+        assert!(ctx.contains("【当前时间基准】"));
+        assert!(ctx.contains("UTC"));
     }
 }

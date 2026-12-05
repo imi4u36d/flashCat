@@ -79,6 +79,8 @@ pub fn spawn(state: Arc<AppState>) {
             .route("/v1/chat/stop", post(chat_stop))
             .route("/v1/tools/approvals", get(tool_approvals))
             .route("/v1/tools/approve", post(tool_approve))
+            .route("/v1/browser", get(browser_state))
+            .route("/v1/browser/tool", post(browser_tool))
             .route("/v1/images/generate", post(image_generate))
             .route("/v1/videos/generate", post(video_generate))
             .route("/v1/hub/search", post(hub_search))
@@ -173,7 +175,6 @@ async fn health() -> Response {
 fn engine_rows(state: &AppState) -> Vec<Value> {
     let packs = state.packs.read();
     let config = state.config.read();
-    let runtime = state.runtime.snapshot();
     let active = config.active_id();
     let now = now_seconds();
     crate::engine::catalog_ids()
@@ -181,10 +182,7 @@ fn engine_rows(state: &AppState) -> Vec<Value> {
         .map(|id| {
             let pack = packs.latest(id);
             let entry = config.config(id);
-            let view = runtime
-                .get(id)
-                .cloned()
-                .unwrap_or_else(crate::engine::runtime::EngineRuntimeView::stopped);
+            let view = state.runtime.preferred_view(id);
             let versions: Vec<String> = packs
                 .by_engine
                 .get(id)
@@ -337,12 +335,17 @@ async fn hub_repo(
 
 #[derive(Debug, Deserialize)]
 struct ImageBody {
-    engine: String,
+    /// Accepted for compatibility with older clients; the image engine is an
+    /// app-level capability now, so the chat engine no longer selects it.
+    #[serde(default)]
+    engine: Option<String>,
     model: String,
     prompt: String,
     /// 第一张当成底图重绘；与 Tauri 命令和画图模式同一条路径。
     #[serde(default)]
     images: Option<Vec<String>>,
+    #[serde(default)]
+    seed: Option<u64>,
 }
 
 async fn chat_snapshot(State(state): State<ControlState>, headers: HeaderMap) -> Response {
@@ -366,6 +369,8 @@ struct ChatSendBody {
     images: Option<Vec<String>>,
     #[serde(default)]
     workspace_id: Option<String>,
+    #[serde(default)]
+    voice_replies: Option<bool>,
 }
 
 async fn chat_send(
@@ -383,6 +388,13 @@ async fn chat_send(
         body.text,
         body.images,
         body.workspace_id,
+        None,
+        None,
+        body.voice_replies,
+        // No permission mode on the wire: only the app's own composer can
+        // relax a conversation's approvals. A control client inherits
+        // whatever mode the thread already has.
+        None,
     )
     .await
     {
@@ -444,6 +456,62 @@ async fn tool_approve(
     )
 }
 
+async fn browser_state(State(state): State<ControlState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    json_response(
+        StatusCode::OK,
+        serde_json::to_value(state.app.browser.state()).unwrap_or(Value::Null),
+    )
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserToolBody {
+    /// `browser.open`, `browser.read`, `browser.click`, … — the same names the
+    /// in-app model sees.
+    name: String,
+    #[serde(default)]
+    arguments: Value,
+    #[serde(default)]
+    thread_id: Option<String>,
+}
+
+async fn browser_tool(
+    State(state): State<ControlState>,
+    headers: HeaderMap,
+    Json(body): Json<BrowserToolBody>,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    if !crate::browser::is_tool(&body.name) {
+        return error(StatusCode::BAD_REQUEST, "bad_request", "未知的浏览器工具");
+    }
+    let cancel = CancellationToken::new();
+    let thread = body.thread_id.as_deref().unwrap_or("control");
+    let result = crate::browser::run_tool(
+        &state.app,
+        &body.name,
+        &body.arguments,
+        thread,
+        "control",
+        &cancel,
+        false,
+    )
+    .await;
+    json_response(
+        StatusCode::OK,
+        json!({
+            "ok": true,
+            "result": result,
+            "state": state.app.browser.state(),
+            "pendingApproval": crate::tools::pending(&state.app),
+        }),
+    )
+}
+
 async fn image_generate(
     State(state): State<ControlState>,
     headers: HeaderMap,
@@ -452,19 +520,26 @@ async fn image_generate(
     if !authorized(&state, &headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
     }
+    let _ = body.engine;
     let cancel = CancellationToken::new();
-    let reference = body
-        .images
-        .as_deref()
-        .and_then(|rows| rows.first())
-        .map(String::as_str);
-    match crate::images::generate(
+    let options = crate::images::GenerateOptions {
+        model_hint: Some(&body.model),
+        reference_paths: body
+            .images
+            .as_deref()
+            .and_then(|rows| rows.first())
+            .cloned()
+            .into_iter()
+            .collect(),
+        reference_mode: crate::images::ReferenceMode::Variation,
+        strength: None,
+        seed: body.seed,
+        size: "1024x1024",
+    };
+    match crate::images::generate_with_options(
         &state.app,
-        &body.engine,
-        &body.model,
         &body.prompt,
-        reference,
-        "1024x1024",
+        options,
         "control",
         "control",
         &cancel,
@@ -1070,6 +1145,10 @@ fn config_entries(state: &AppState) -> Vec<Value> {
         json!({"kind": "int", "key": "gatewayPort", "title": "网关端口", "value": settings.gateway_port.to_string(), "mutable": true}),
         json!({"kind": "double", "key": "temperature", "title": "温度", "value": settings.temperature.to_string(), "mutable": true}),
         json!({"kind": "double", "key": "topP", "title": "Top P", "value": settings.top_p.to_string(), "mutable": true}),
+        json!({"kind": "int", "key": "topK", "title": "Top K", "value": settings.top_k.to_string(), "mutable": true}),
+        json!({"kind": "double", "key": "minP", "title": "Min P", "value": settings.min_p.to_string(), "mutable": true}),
+        json!({"kind": "double", "key": "presencePenalty", "title": "存在惩罚", "value": settings.presence_penalty.to_string(), "mutable": true}),
+        json!({"kind": "double", "key": "repetitionPenalty", "title": "重复惩罚", "value": settings.repetition_penalty.to_string(), "mutable": true}),
         json!({"kind": "int", "key": "maxTokens", "title": "最大输出", "value": settings.max_tokens.to_string(), "mutable": true}),
         json!({"kind": "enum", "key": "thinkingMode", "title": "思考模式", "value": settings.thinking_mode, "mutable": true}),
         json!({"kind": "enum", "key": "reasoningEffort", "title": "推理等级", "value": settings.reasoning_effort, "mutable": true}),
@@ -1121,6 +1200,26 @@ async fn set_config(
             .value
             .parse::<f64>()
             .map(|value| next.top_p = value)
+            .map_err(|error| error.to_string()),
+        "topK" => body
+            .value
+            .parse::<i64>()
+            .map(|value| next.top_k = value)
+            .map_err(|error| error.to_string()),
+        "minP" => body
+            .value
+            .parse::<f64>()
+            .map(|value| next.min_p = value)
+            .map_err(|error| error.to_string()),
+        "presencePenalty" => body
+            .value
+            .parse::<f64>()
+            .map(|value| next.presence_penalty = value)
+            .map_err(|error| error.to_string()),
+        "repetitionPenalty" => body
+            .value
+            .parse::<f64>()
+            .map(|value| next.repetition_penalty = value)
             .map_err(|error| error.to_string()),
         "maxTokens" => body
             .value
@@ -1235,7 +1334,7 @@ async fn app_action(
         "quit" => {
             let app = state.app.clone();
             tauri::async_runtime::spawn(async move {
-                app.runtime.kill_all_now();
+                app.runtime.kill_all_now(&app);
                 tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                 app.app.exit(0);
             });

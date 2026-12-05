@@ -23,6 +23,7 @@ import {
   useClickOutside,
 } from "../components/ui";
 import { api, errorMessage, on } from "../lib/api";
+import { isImageModel } from "../lib/capabilities";
 import { bytes, stateLabel } from "../lib/format";
 import type {
   EngineView,
@@ -138,10 +139,21 @@ export function EnginesPage() {
   }, []);
 
   const start = async (engine: EngineView) => {
-    const model = engine.lastModel ?? engine.models[0]?.id ?? null;
+    // Only chat/video weights are foreground engines. Image models are started
+    // by the drawing helper when `generate_images` needs them.
+    const model =
+      [engine.lastModel, ...engine.models.map((row) => row.id)].find(
+        (id) =>
+          Boolean(id) &&
+          !isImageModel(engine.models.find((row) => row.id === id)),
+      ) ?? null;
     if (!model) {
-      toast("warning", "先下载一个模型");
-      setPage("models");
+      if (engine.models.length === 0) {
+        toast("warning", "先下载一个模型");
+        setPage("models");
+      } else {
+        toast("warning", "这个引擎只装了图像模型，画图时会在后台自动启动");
+      }
       return;
     }
     setBusy(`start:${engine.id}`);
@@ -172,7 +184,12 @@ export function EnginesPage() {
   const restart = async (engine: EngineView) => {
     setBusy(`restart:${engine.id}`);
     try {
-      await api.restartEngine(engine.id, engine.runtime.model ?? engine.lastModel);
+      await api.restartEngine(
+        engine.id,
+        engine.runtime.auxiliary
+          ? engine.lastModel
+          : (engine.runtime.model ?? engine.lastModel),
+      );
       toast("success", `${engine.name} 正在重启`);
       setConfirm(null);
     } catch (error) {
@@ -231,13 +248,15 @@ export function EnginesPage() {
                         未安装
                       </Pill>
                     )}
-                    {engine.active && running ? (
+                    {running ? (
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink2">
                         <PulseDot
                           color={runtime.state === "ready" ? "var(--good)" : "var(--warn)"}
                           size={5}
                         />
-                        {stateLabel(runtime.state)}
+                        {runtime.auxiliary
+                          ? `图像服务 · ${stateLabel(runtime.state)}`
+                          : stateLabel(runtime.state)}
                       </span>
                     ) : null}
                     {packIsHeadline && packUpdate ? (

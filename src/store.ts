@@ -4,22 +4,30 @@
 import { create } from "zustand";
 
 import { api, errorMessage, on, type FullscreenMode } from "./lib/api";
+import { IMAGE_SLOT_SUFFIX, isImageModel } from "./lib/capabilities";
 import { copyText, shortModel } from "./lib/format";
+import { sortMissions } from "./lib/missions";
 import { findActiveSidebarPlugin } from "./lib/sidebarOrganizer";
 import type {
   AppSnapshot,
   ApprovalRequest,
+  BrowserState,
   ChatMessage,
   ChatSnapshot,
   ChatThread,
   DownloadTask,
   EngineView,
   LogLine,
+  MemoryItem,
+  Mission,
   PageId,
+  Persona,
+  PermissionMode,
   RuntimeView,
   Settings,
   ToolActivity,
   ToolCall,
+  VoicePreset,
   Workspace,
 } from "./lib/types";
 
@@ -30,7 +38,11 @@ export interface StreamState {
   reasoning: string;
   toolCalls: ToolCall[];
   tools: ToolActivity[];
-  kind: "chat" | "image" | "video";
+  /// Voice segments synthesized while the answer is still streaming. They are
+  /// appended in speaking order and play back to back through the native
+  /// player; `chat://done` carries the same list on the message.
+  speech: { path: string; note: string | null }[];
+  kind: "chat" | "video";
   startedAt: number;
   firstTokenAt: number | null;
 }
@@ -53,11 +65,14 @@ interface Payloads {
     threadId: string;
     turnId: string;
     workspaceId?: string | null;
+    personaId?: string | null;
+    voiceReplies?: boolean;
+    permissionMode?: PermissionMode;
     user: ChatMessage;
     assistant: ChatMessage;
     engine: string;
     model: string;
-    kind?: "chat" | "image" | "video";
+    kind?: "chat" | "video";
   };
   "chat://delta": {
     threadId: string;
@@ -81,6 +96,15 @@ interface Payloads {
   };
   "chat://phase": { threadId: string; turnId: string; phase: string };
   "chat://threads": ChatSnapshot;
+  "chat://speech": {
+    threadId: string;
+    turnId: string;
+    index: number;
+    path: string;
+    note: string | null;
+    text: string;
+  };
+  "speech://state": { path: string; playing: boolean };
   "chat://tool": {
     threadId: string;
     turnId: string;
@@ -89,6 +113,8 @@ interface Payloads {
     result?: string;
   };
   "tool://approval": ApprovalRequest;
+  "browser://state": BrowserState;
+  "browser://activity": { action: string; url: string; title: string };
   "download://progress": DownloadTask;
   "settings://changed": Settings;
   "models://changed": { engine: string; model?: string };
@@ -98,6 +124,10 @@ interface Payloads {
   "tray://copy-gateway": string;
   "metrics://live": { liveTps: number; active: number };
   "window://fullscreen-mode": FullscreenMode;
+  "memory://changed": MemoryItem[];
+  "memory://captured": { items: MemoryItem[]; source: string };
+  "personas://changed": Persona[];
+  "voices://changed": VoicePreset[];
 }
 
 interface AppStore {
@@ -113,6 +143,8 @@ interface AppStore {
   liveDecodeTps: number | null;
   streaming: Record<string, StreamState>;
   chatPhase: { threadId: string; turnId: string; phase: string } | null;
+  /// 当前由后端原生播放器播放的语音文件；null 表示没有在播。
+  speechPlayback: { path: string; playing: boolean } | null;
   toasts: Toast[];
   pendingApproval: ApprovalRequest | null;
   fullscreenMode: FullscreenMode;
@@ -122,11 +154,23 @@ interface AppStore {
   logsPaused: boolean;
   modelSquareOpen: boolean;
   pluginsTab: "plugins" | "skills";
+  settingsSection: string;
   commandPaletteOpen: boolean;
+  /// 内置浏览器的实时状态，由后端 browser://state 驱动。
+  browser: BrowserState;
+  /// AI 操作浏览器时自动展开右侧浏览器栏，让用户看见它在做什么。
+  browserFollow: boolean;
+  /// 右侧浏览器栏是否展开。
+  browserDockOpen: boolean;
+  /// 自主探索任务（含历史），由 mission://state 实时更新。
+  missions: Mission[];
+  /// 对话页的自主探索面板是否展开。关闭面板不会停止正在进行的任务。
+  missionPanelOpen: boolean;
   init: () => Promise<void>;
   refresh: () => Promise<void>;
   setPage: (page: PageId) => void;
   setPluginsTab: (tab: "plugins" | "skills") => void;
+  setSettingsSection: (section: string) => void;
   selectEngine: (engine: string, model?: string | null) => void;
   selectModel: (model: string) => void;
   switchModel: (engineId: string, model: string) => Promise<void>;
@@ -134,8 +178,14 @@ interface AppStore {
   setFullscreenMode: (mode: FullscreenMode) => void;
   setActiveWorkspaceId: (id: string | null) => void;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
-  send: (text: string, images?: string[]) => Promise<boolean>;
-  generateImage: (prompt: string, images?: string[]) => Promise<boolean>;
+  send: (
+    text: string,
+    images?: string[],
+    useMemory?: boolean,
+    personaId?: string | null,
+    voiceReplies?: boolean,
+    permissionMode?: PermissionMode,
+  ) => Promise<boolean>;
   generateVideo: (prompt: string, images?: string[]) => Promise<boolean>;
   stop: (turnId: string) => Promise<void>;
   toast: (kind: Toast["kind"], message: string) => void;
@@ -147,6 +197,11 @@ interface AppStore {
   setLogsPaused: (paused: boolean) => void;
   setModelSquareOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setBrowserFollow: (follow: boolean) => void;
+  setBrowserDockOpen: (open: boolean) => void;
+  setMissions: (missions: Mission[]) => void;
+  upsertMission: (mission: Mission) => void;
+  setMissionPanelOpen: (open: boolean) => void;
   applyChat: (chat: ChatSnapshot) => void;
   startNewChat: (workspaceId?: string | null) => Promise<void>;
   selectPageForThread: (threadId: string) => Promise<void>;
@@ -386,11 +441,18 @@ function engineById(
   return snapshot?.engines.find((engine) => engine.id === id);
 }
 
+/// Image models are a drawing capability, never chat weights. Keep them out of
+/// every fallback so the composer never binds a conversation to an image model.
 function chooseModel(engine: EngineView | undefined): string | null {
   if (!engine) return null;
-  if (engine.runtime.model) return engine.runtime.model;
-  if (engine.lastModel) return engine.lastModel;
-  return engine.models[0]?.id ?? null;
+  const usable = (id: string | null | undefined) =>
+    id && !isImageModel(engine.models.find((row) => row.id === id)) ? id : null;
+  return (
+    usable(engine.runtime.model) ??
+    usable(engine.lastModel) ??
+    engine.models.find((row) => !isImageModel(row))?.id ??
+    null
+  );
 }
 
 function validWorkspaceId(
@@ -425,6 +487,7 @@ export const useApp = create<AppStore>((set, get) => ({
   liveDecodeTps: null,
   streaming: {},
   chatPhase: null,
+  speechPlayback: null,
   toasts: [],
   pendingApproval: null,
   fullscreenMode: "none",
@@ -434,7 +497,20 @@ export const useApp = create<AppStore>((set, get) => ({
   logsPaused: false,
   modelSquareOpen: false,
   pluginsTab: "plugins",
+  settingsSection: "general",
   commandPaletteOpen: false,
+  browser: {
+    exists: false,
+    url: "",
+    title: "",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+  },
+  browserFollow: localStorage.getItem("flashcat.browser.follow") !== "0",
+  browserDockOpen: localStorage.getItem("flashcat.browser.dock") === "1",
+  missions: [],
+  missionPanelOpen: false,
 
   init: async () => {
     if (initialized) return;
@@ -443,9 +519,29 @@ export const useApp = create<AppStore>((set, get) => ({
       on<Payloads["engine://status"]>("engine://status", ({ engineId, runtime }) => {
         const { snapshot, selectedEngine, switchingModel } = get();
         if (!snapshot) return;
-        const engines = snapshot.engines.map((engine) =>
-          engine.id === engineId ? { ...engine, runtime } : engine,
-        );
+        const helperEngineId = engineId.endsWith(IMAGE_SLOT_SUFFIX)
+          ? engineId.slice(0, -IMAGE_SLOT_SUFFIX.length)
+          : null;
+        const targetEngineId = helperEngineId ?? engineId;
+        const engines = snapshot.engines.map((engine) => {
+          if (engine.id !== targetEngineId) return engine;
+          if (helperEngineId) {
+            // A helper-only event must not replace the visible text runtime;
+            // it only refreshes the remembered image model.
+            return {
+              ...engine,
+              imageModel: runtime.model ?? engine.imageModel,
+            };
+          }
+          return {
+            ...engine,
+            runtime,
+            imageModel:
+              runtime.auxiliary && runtime.model
+                ? runtime.model
+                : engine.imageModel,
+          };
+        });
         let selectedModel = get().selectedModel;
         const activeState =
           runtime.state === "starting" ||
@@ -513,6 +609,10 @@ export const useApp = create<AppStore>((set, get) => ({
                 updatedAt: Date.now() / 1000,
                 pinnedAt: null,
                 workspaceId: payload.workspaceId ?? null,
+                personaId: payload.personaId ?? null,
+                voiceReplies: payload.voiceReplies ?? false,
+                memoryEnabled: true,
+                permissionMode: payload.permissionMode ?? "default",
                 messages: [payload.user, payload.assistant],
               },
               ...snapshot.chat.threads,
@@ -536,6 +636,7 @@ export const useApp = create<AppStore>((set, get) => ({
               reasoning: "",
               toolCalls: [],
               tools: [],
+              speech: [],
               kind: payload.kind ?? "chat",
               startedAt: Date.now(),
               firstTokenAt: null,
@@ -602,6 +703,33 @@ export const useApp = create<AppStore>((set, get) => ({
       }),
       on<Payloads["tool://approval"]>("tool://approval", (payload) => {
         set({ pendingApproval: payload });
+      }),
+      on<Payloads["browser://state"]>("browser://state", (payload) => {
+        set({ browser: payload });
+      }),
+      on<Payloads["browser://activity"]>("browser://activity", (payload) => {
+        const state = get();
+        if (!payload.url) return;
+        // 用户没有关掉跟随、也没有弹窗遮住时，把右侧浏览器栏展开。
+        if (
+          state.browserFollow &&
+          !state.browserDockOpen &&
+          !state.pendingApproval &&
+          !state.commandPaletteOpen
+        ) {
+          // 自动展开只属于当前会话，不写 localStorage：用户没有主动开过侧栏
+          // 的话，下次启动仍然保持清爽。
+          set({ browserDockOpen: true });
+        }
+      }),
+      on<Mission>("mission://state", (mission) => {
+        const { missions } = get();
+        set({
+          missions: sortMissions([
+            mission,
+            ...missions.filter((row) => row.id !== mission.id),
+          ]),
+        });
       }),
       on<Payloads["chat://done"]>("chat://done", (payload) => {
         clearPendingDelta(payload.turnId);
@@ -681,6 +809,32 @@ export const useApp = create<AppStore>((set, get) => ({
           },
         });
       }),
+      on<Payloads["speech://state"]>("speech://state", ({ path, playing }) => {
+        if (playing) {
+          set({ speechPlayback: { path, playing: true } });
+          return;
+        }
+        // A stale "ended" from the previous message must not clear the next
+        // voice bubble that already started.
+        if (get().speechPlayback?.path === path) {
+          set({ speechPlayback: null });
+        }
+      }),
+      on<Payloads["chat://speech"]>("chat://speech", (payload) => {
+        const { streaming } = get();
+        const current = streaming[payload.turnId];
+        if (!current) return;
+        if (current.speech.some((chunk) => chunk.path === payload.path)) return;
+        set({
+          streaming: {
+            ...streaming,
+            [payload.turnId]: {
+              ...current,
+              speech: [...current.speech, { path: payload.path, note: payload.note }],
+            },
+          },
+        });
+      }),
       on<Payloads["chat://threads"]>("chat://threads", (chat) => {
         const { snapshot, streaming } = get();
         if (!snapshot) return;
@@ -753,11 +907,44 @@ export const useApp = create<AppStore>((set, get) => ({
           set({ fullscreenMode });
         },
       ),
+      on<Payloads["memory://changed"]>("memory://changed", (memories) => {
+        const { snapshot } = get();
+        if (!snapshot) return;
+        set({ snapshot: { ...snapshot, memories } });
+      }),
+      on<Payloads["personas://changed"]>("personas://changed", (personas) => {
+        const { snapshot } = get();
+        if (!snapshot) return;
+        set({ snapshot: { ...snapshot, personas } });
+      }),
+      on<Payloads["voices://changed"]>("voices://changed", (voices) => {
+        const { snapshot } = get();
+        if (!snapshot) return;
+        set({ snapshot: { ...snapshot, voices } });
+      }),
+      on<Payloads["memory://captured"]>("memory://captured", ({ items }) => {
+        if (!items.length) return;
+        if (items.length === 1) {
+          const text = items[0].content.trim();
+          const preview = text.length > 28 ? `${text.slice(0, 28)}…` : text;
+          get().toast("info", `已记住：${preview}`);
+        } else {
+          get().toast("info", `已记住 ${items.length} 条新点滴`);
+        }
+      }),
     ]);
 
     void api
       .fullscreenMode()
       .then((fullscreenMode) => set({ fullscreenMode }))
+      .catch(() => undefined);
+    void api
+      .browserState()
+      .then((browser) => set({ browser }))
+      .catch(() => undefined);
+    void api
+      .missions()
+      .then((missions) => set({ missions: sortMissions(missions) }))
       .catch(() => undefined);
 
     try {
@@ -798,7 +985,9 @@ export const useApp = create<AppStore>((set, get) => ({
         engineById(snapshot, snapshot.activeEngine ?? "") ??
         snapshot.engines.find((row) => row.installed);
       const model =
-        (engine?.models.some((row) => row.id === selectedModel)
+        (engine?.models.some(
+          (row) => row.id === selectedModel && !isImageModel(row),
+        )
           ? selectedModel
           : null) ?? chooseModel(engine);
       set({
@@ -815,6 +1004,30 @@ export const useApp = create<AppStore>((set, get) => ({
       get().toast("error", errorMessage(error));
     }
   },
+
+  setBrowserFollow: (follow) => {
+    localStorage.setItem("flashcat.browser.follow", follow ? "1" : "0");
+    set({ browserFollow: follow });
+  },
+
+  setBrowserDockOpen: (open) => {
+    localStorage.setItem("flashcat.browser.dock", open ? "1" : "0");
+    set({ browserDockOpen: open });
+  },
+
+  setMissions: (missions) => set({ missions: sortMissions(missions) }),
+
+  upsertMission: (mission) => {
+    const { missions } = get();
+    set({
+      missions: sortMissions([
+        mission,
+        ...missions.filter((row) => row.id !== mission.id),
+      ]),
+    });
+  },
+
+  setMissionPanelOpen: (open) => set({ missionPanelOpen: open }),
 
   setPage: (page) => {
     const { snapshot, page: current } = get();
@@ -858,6 +1071,19 @@ export const useApp = create<AppStore>((set, get) => ({
     }
     const targetEngine = engineById(snapshot, engineId);
     if (!targetEngine) return;
+
+    // Image models are a drawing capability, not chat weights. Picking one only
+    // records the default the `generate_images` tool should use; the chat model
+    // and its resident weights stay untouched.
+    if (isImageModel(targetEngine.models.find((row) => row.id === model))) {
+      try {
+        await api.setImageModel(engineId, model);
+        get().toast("success", `${shortModel(model)} 已设为默认画图模型`);
+      } catch (error) {
+        get().toast("error", errorMessage(error));
+      }
+      return;
+    }
 
     set({
       selectedEngine: engineId,
@@ -934,7 +1160,14 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  send: async (text, images = []) => {
+  send: async (
+    text,
+    images = [],
+    useMemory,
+    personaId,
+    voiceReplies,
+    permissionMode,
+  ) => {
     const { snapshot, selectedEngine, selectedModel, activeWorkspaceId } = get();
     if (!snapshot || !selectedEngine) {
       get().toast("warning", "先选择一个引擎");
@@ -956,6 +1189,10 @@ export const useApp = create<AppStore>((set, get) => ({
         text,
         images,
         workspaceId,
+        useMemory: useMemory ?? snapshot.settings.memoryEnabled,
+        personaId: personaId ?? null,
+        voiceReplies,
+        permissionMode,
       });
       const current = get().snapshot;
       if (current) {
@@ -967,6 +1204,9 @@ export const useApp = create<AppStore>((set, get) => ({
               thread.id === receipt.threadId
                 ? {
                     ...thread,
+                    personaId: receipt.personaId ?? thread.personaId ?? null,
+                    voiceReplies: voiceReplies ?? thread.voiceReplies,
+                    permissionMode: permissionMode ?? thread.permissionMode,
                     messages: appendMessage(
                       appendMessage(thread.messages, receipt.user),
                       receipt.assistant,
@@ -981,6 +1221,10 @@ export const useApp = create<AppStore>((set, get) => ({
                 updatedAt: Date.now() / 1000,
                 pinnedAt: null,
                 workspaceId: receipt.workspaceId ?? workspaceId ?? null,
+                personaId: receipt.personaId ?? personaId ?? null,
+                voiceReplies: voiceReplies ?? false,
+                memoryEnabled: true,
+                permissionMode: permissionMode ?? "default",
                 messages: [receipt.user, receipt.assistant],
               },
               ...current.chat.threads,
@@ -1008,90 +1252,8 @@ export const useApp = create<AppStore>((set, get) => ({
               reasoning: "",
               toolCalls: [],
               tools: [],
+              speech: [],
               kind: "chat",
-              startedAt: Date.now(),
-              firstTokenAt: null,
-            },
-          },
-        });
-      }
-      return true;
-    } catch (error) {
-      get().toast("error", errorMessage(error));
-      return false;
-    }
-  },
-
-  generateImage: async (prompt, images = []) => {
-    const { snapshot, selectedEngine, selectedModel, activeWorkspaceId } = get();
-    if (!snapshot || !selectedEngine || !selectedModel) {
-      get().toast("warning", "先选择一个图像模型");
-      return false;
-    }
-    const workspaceId = resolveWorkspaceForChat(
-      snapshot.chat,
-      snapshot.workspaces,
-      activeWorkspaceId,
-    );
-    try {
-      const receipt = await api.generateImage({
-        engine: selectedEngine,
-        model: selectedModel,
-        prompt,
-        images,
-        workspaceId,
-      });
-      const current = get().snapshot;
-      if (current) {
-        const exists = current.chat.threads.some(
-          (thread) => thread.id === receipt.threadId,
-        );
-        const threads = exists
-          ? current.chat.threads.map((thread) =>
-              thread.id === receipt.threadId
-                ? {
-                    ...thread,
-                    messages: appendMessage(
-                      appendMessage(thread.messages, receipt.user),
-                      receipt.assistant,
-                    ),
-                  }
-                : thread,
-            )
-          : [
-              {
-                id: receipt.threadId,
-                title: receipt.user.content.slice(0, 28) || "新对话",
-                updatedAt: Date.now() / 1000,
-                pinnedAt: null,
-                workspaceId: receipt.workspaceId ?? workspaceId ?? null,
-                messages: [receipt.user, receipt.assistant],
-              },
-              ...current.chat.threads,
-            ];
-        set({
-          snapshot: {
-            ...current,
-            chat: {
-              ...current.chat,
-              activeThreadId: receipt.threadId,
-              conversation: appendMessage(
-                appendMessage(current.chat.conversation, receipt.user),
-                receipt.assistant,
-              ),
-              threads,
-            },
-          },
-          streaming: {
-            ...get().streaming,
-            [receipt.turnId]: {
-              threadId: receipt.threadId,
-              turnId: receipt.turnId,
-              content: "",
-              reasoning: "",
-              toolCalls: [],
-              tools: [],
-              kind: "image",
               startedAt: Date.now(),
               firstTokenAt: null,
             },
@@ -1148,6 +1310,10 @@ export const useApp = create<AppStore>((set, get) => ({
                 updatedAt: Date.now() / 1000,
                 pinnedAt: null,
                 workspaceId: receipt.workspaceId ?? workspaceId ?? null,
+                personaId: receipt.personaId ?? null,
+                voiceReplies: false,
+                memoryEnabled: true,
+                permissionMode: "default" as const,
                 messages: [receipt.user, receipt.assistant],
               },
               ...current.chat.threads,
@@ -1174,6 +1340,7 @@ export const useApp = create<AppStore>((set, get) => ({
               reasoning: "",
               toolCalls: [],
               tools: [],
+              speech: [],
               kind: "video",
               startedAt: Date.now(),
               firstTokenAt: null,
@@ -1329,6 +1496,8 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
+  setSettingsSection: (settingsSection) => set({ settingsSection }),
+
   applyChat: (chat) => {
     const { snapshot, activeWorkspaceId } = get();
     if (!snapshot) return;
@@ -1382,6 +1551,7 @@ function validPage(page: string): page is PageId {
   return [
     "chat",
     "gallery",
+    "memory",
     "overview",
     "models",
     "engines",

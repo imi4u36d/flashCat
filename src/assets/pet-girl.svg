@@ -1,0 +1,483 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 260" fill="none">
+  <defs>
+    <!-- Skin & Blush -->
+    <linearGradient id="skin-grad" x1="120" y1="62" x2="120" y2="154" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF3E7" />
+      <stop offset="68%" stop-color="#FFE6D1" />
+      <stop offset="100%" stop-color="#F9CFAF" />
+    </linearGradient>
+    <linearGradient id="skin-limb" x1="120" y1="150" x2="120" y2="235" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFEAD8" />
+      <stop offset="100%" stop-color="#FAD4B8" />
+    </linearGradient>
+
+    <!-- Hair -->
+    <linearGradient id="hair-main" x1="120" y1="36" x2="120" y2="162" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9A5E40" />
+      <stop offset="55%" stop-color="#7B462E" />
+      <stop offset="100%" stop-color="#5B311F" />
+    </linearGradient>
+    <linearGradient id="hair-back" x1="120" y1="54" x2="120" y2="166" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#74422B" />
+      <stop offset="100%" stop-color="#4E2818" />
+    </linearGradient>
+
+    <!-- Eyes -->
+    <linearGradient id="eye-iris" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2B140A" />
+      <stop offset="55%" stop-color="#562814" />
+      <stop offset="100%" stop-color="#9A4218" />
+    </linearGradient>
+
+    <!-- Cat Ears & Tail -->
+    <linearGradient id="cream-fur" x1="120" y1="24" x2="120" y2="205" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFBF6" />
+      <stop offset="100%" stop-color="#FCE4CE" />
+    </linearGradient>
+    <linearGradient id="ear-inner" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFAC6B" />
+      <stop offset="100%" stop-color="#F97316" />
+    </linearGradient>
+    <linearGradient id="tail-tip" x1="168" y1="172" x2="196" y2="192" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDBA74" />
+      <stop offset="100%" stop-color="#F97316" />
+    </linearGradient>
+
+    <!-- Dress & Shoes -->
+    <linearGradient id="bodice-cream" x1="120" y1="154" x2="120" y2="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#FFF3E6" />
+    </linearGradient>
+    <linearGradient id="skirt-orange" x1="120" y1="174" x2="120" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDBA74" />
+      <stop offset="35%" stop-color="#FB923C" />
+      <stop offset="100%" stop-color="#EA580C" />
+    </linearGradient>
+    <linearGradient id="ribbon-orange" x1="120" y1="158" x2="120" y2="174" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FB923C" />
+      <stop offset="100%" stop-color="#DC4E0F" />
+    </linearGradient>
+    <linearGradient id="shoe-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#EA580C" />
+      <stop offset="100%" stop-color="#9A3412" />
+    </linearGradient>
+
+    <!-- Lightning Hairpin & Sparkles -->
+    <linearGradient id="bolt-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FEF08A" />
+      <stop offset="50%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#F97316" />
+    </linearGradient>
+
+    <!-- Reusable Eye Clip / Glow -->
+    <clipPath id="clip-tail">
+      <path d="M 142 197 C 160 205, 180 202, 191 186 C 198 176, 194 162, 184 164 C 176 166, 178 177, 172 183 C 165 190, 154 190, 143 186 Z" />
+    </clipPath>
+  </defs>
+
+  <!-- 1. Ground Shadow -->
+  <g id="shadow">
+    <ellipse cx="120" cy="245" rx="36" ry="6.5" fill="#432518" fill-opacity="0.14" />
+  </g>
+
+  <!-- 2. Cat Tail -->
+  <g id="tail">
+    <path
+      d="M 142 197 C 160 205, 180 202, 191 186 C 198 176, 194 162, 184 164 C 176 166, 178 177, 172 183 C 165 190, 154 190, 143 186 Z"
+      fill="url(#cream-fur)"
+    />
+    <path
+      d="M 176 163 C 190 158, 202 170, 195 186 C 191 193, 182 196, 177 190 C 179 180, 173 170, 176 163 Z"
+      fill="url(#tail-tip)"
+      clip-path="url(#clip-tail)"
+    />
+    <path
+      d="M 142 197 C 160 205, 180 202, 191 186 C 198 176, 194 162, 184 164 C 176 166, 178 177, 172 183 C 165 190, 154 190, 143 186"
+      stroke="#432518"
+      stroke-width="2.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </g>
+
+  <!-- 3. Back Hair & Twin Buns -->
+  <g id="back-hair">
+    <!-- Left Hair Bun -->
+    <circle cx="60" cy="76" r="15.5" fill="url(#hair-main)" stroke="#432518" stroke-width="2.6" />
+    <path d="M 50 71 C 53 65, 60 64, 65 66" stroke="#C9885B" stroke-width="2.2" stroke-linecap="round" opacity="0.65" />
+
+    <!-- Right Hair Bun -->
+    <circle cx="180" cy="76" r="15.5" fill="url(#hair-main)" stroke="#432518" stroke-width="2.6" />
+    <path d="M 173 66 C 178 64, 185 66, 189 72" stroke="#C9885B" stroke-width="2.2" stroke-linecap="round" opacity="0.65" />
+
+    <!-- Fluffy Back Bob (narrowed slightly at bottom so waving hand reads cleanly) -->
+    <path
+      d="M 74 68 C 60 92, 57 125, 63 147 C 66 156, 76 160, 86 155 L 154 155 C 164 160, 174 156, 177 147 C 183 125, 180 92, 166 68 C 152 50, 88 50, 74 68 Z"
+      fill="url(#hair-back)"
+      stroke="#432518"
+      stroke-width="2.6"
+      stroke-linejoin="round"
+    />
+
+    <!-- Left Bun Ribbon (visible at bun seam) -->
+    <g transform="rotate(-24 72 72)">
+      <path d="M 72 72 C 66 66, 62 71, 69 75 C 62 79, 66 84, 72 78 Z" fill="url(#ribbon-orange)" stroke="#432518" stroke-width="1.9" stroke-linejoin="round" />
+      <path d="M 72 72 C 78 66, 82 71, 75 75 C 82 79, 78 84, 72 78 Z" fill="url(#ribbon-orange)" stroke="#432518" stroke-width="1.9" stroke-linejoin="round" />
+      <circle cx="72" cy="75" r="2.3" fill="#FBBF24" stroke="#432518" stroke-width="1.6" />
+    </g>
+
+    <!-- Right Bun Ribbon (visible at bun seam) -->
+    <g transform="rotate(24 168 72)">
+      <path d="M 168 72 C 162 66, 158 71, 165 75 C 158 79, 162 84, 168 78 Z" fill="url(#ribbon-orange)" stroke="#432518" stroke-width="1.9" stroke-linejoin="round" />
+      <path d="M 168 72 C 174 66, 178 71, 171 75 C 178 79, 174 84, 168 78 Z" fill="url(#ribbon-orange)" stroke="#432518" stroke-width="1.9" stroke-linejoin="round" />
+      <circle cx="168" cy="75" r="2.3" fill="#FBBF24" stroke="#432518" stroke-width="1.6" />
+    </g>
+  </g>
+
+  <!-- 4. Legs, Socks & Mary Jane Shoes -->
+  <g id="legs">
+    <!-- Left Leg -->
+    <rect x="102" y="206" width="11" height="26" rx="5.5" fill="url(#skin-limb)" stroke="#432518" stroke-width="2.4" />
+    <!-- Left Sock -->
+    <path d="M 102 217 L 113 217 L 113 231 C 113 234, 102 234, 102 231 Z" fill="#FFFBF7" stroke="#432518" stroke-width="2.3" />
+    <line x1="103" y1="220.5" x2="112" y2="220.5" stroke="#F97316" stroke-width="2.2" />
+    <!-- Left Shoe -->
+    <path
+      d="M 97 235 C 97 229, 103 228, 108 228 C 113 228, 116 231, 116 236 C 116 241, 112 243, 106 243 C 100 243, 97 240, 97 235 Z"
+      fill="url(#shoe-grad)"
+      stroke="#432518"
+      stroke-width="2.4"
+    />
+    <path d="M 101 232 Q 108 234, 114 232" stroke="#432518" stroke-width="2" stroke-linecap="round" />
+    <ellipse cx="102" cy="237" rx="2.5" ry="1.2" fill="#FDBA74" opacity="0.6" />
+
+    <!-- Right Leg -->
+    <rect x="127" y="206" width="11" height="26" rx="5.5" fill="url(#skin-limb)" stroke="#432518" stroke-width="2.4" />
+    <!-- Right Sock -->
+    <path d="M 127 217 L 138 217 L 138 231 C 138 234, 127 234, 127 231 Z" fill="#FFFBF7" stroke="#432518" stroke-width="2.3" />
+    <line x1="128" y1="220.5" x2="137" y2="220.5" stroke="#F97316" stroke-width="2.2" />
+    <!-- Right Shoe -->
+    <path
+      d="M 124 236 C 124 231, 127 228, 132 228 C 137 228, 143 229, 143 235 C 143 240, 140 243, 134 243 C 128 243, 124 241, 124 236 Z"
+      fill="url(#shoe-grad)"
+      stroke="#432518"
+      stroke-width="2.4"
+    />
+    <path d="M 126 232 Q 132 234, 139 232" stroke="#432518" stroke-width="2" stroke-linecap="round" />
+    <ellipse cx="137" cy="237" rx="2.5" ry="1.2" fill="#FDBA74" opacity="0.6" />
+  </g>
+
+  <!-- 5. Dress (Bodice, Pleated Skirt, Scalloped Lace & Bow) -->
+  <g id="dress">
+    <!-- Scalloped White Underskirt Lace -->
+    <path
+      d="M 79 205 C 79 214, 90 216, 94 210 C 98 217, 109 217, 113 211 C 117 217, 123 217, 127 211 C 131 217, 142 217, 146 210 C 150 216, 161 214, 161 205 Z"
+      fill="#FFFDF9"
+      stroke="#432518"
+      stroke-width="2.3"
+      stroke-linejoin="round"
+    />
+
+    <!-- Flared Pleated Orange Skirt -->
+    <path
+      d="M 98 175 L 142 175 C 151 186, 160 197, 165 207 C 148 212, 92 212, 75 207 C 80 197, 89 186, 98 175 Z"
+      fill="url(#skirt-orange)"
+      stroke="#432518"
+      stroke-width="2.6"
+      stroke-linejoin="round"
+    />
+    <!-- Skirt Pleat Folds -->
+    <path d="M 104 178 C 100 189, 95 198, 92 208" stroke="#9A3412" stroke-width="1.8" stroke-linecap="round" opacity="0.48" />
+    <path d="M 114 178 C 112 189, 110 199, 109 209" stroke="#9A3412" stroke-width="1.8" stroke-linecap="round" opacity="0.48" />
+    <path d="M 126 178 C 128 189, 130 199, 131 209" stroke="#9A3412" stroke-width="1.8" stroke-linecap="round" opacity="0.48" />
+    <path d="M 136 178 C 140 189, 145 198, 148 208" stroke="#9A3412" stroke-width="1.8" stroke-linecap="round" opacity="0.48" />
+
+    <!-- Subtle Skirt Highlight -->
+    <path d="M 101 180 L 96 197" stroke="#FFEDD5" stroke-width="2.4" stroke-linecap="round" opacity="0.5" />
+
+    <!-- Tiny Lightning Badge on Skirt -->
+    <path
+      d="M 145 192 L 139.5 198.5 L 143 198.5 L 141 204 L 147 197 L 143.5 197 Z"
+      fill="url(#bolt-gold)"
+      stroke="#432518"
+      stroke-width="1.4"
+      stroke-linejoin="round"
+    />
+
+    <!-- Cream Bodice -->
+    <path
+      d="M 96 155 C 104 152, 136 152, 144 155 L 144 175 L 96 175 Z"
+      fill="url(#bodice-cream)"
+      stroke="#432518"
+      stroke-width="2.5"
+      stroke-linejoin="round"
+    />
+
+    <!-- Orange Waistband -->
+    <rect x="96" y="171.5" width="48" height="5.5" rx="2.5" fill="url(#ribbon-orange)" stroke="#432518" stroke-width="2.2" />
+
+    <!-- Peter Pan Collar -->
+    <path
+      d="M 104 154 C 103 163, 113 166, 119 161 C 115 156, 110 153, 104 154 Z"
+      fill="#FFFFFF"
+      stroke="#432518"
+      stroke-width="2.2"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M 136 154 C 137 163, 127 166, 121 161 C 125 156, 130 153, 136 154 Z"
+      fill="#FFFFFF"
+      stroke="#432518"
+      stroke-width="2.2"
+      stroke-linejoin="round"
+    />
+
+    <!-- Collar Bow Ribbon -->
+    <path d="M 118 164 L 111 174 L 116.5 172.5 L 119.5 165 Z" fill="url(#ribbon-orange)" stroke="#432518" stroke-width="1.8" stroke-linejoin="round" />
+    <path d="M 122 164 L 129 174 L 123.5 172.5 L 120.5 165 Z" fill="url(#ribbon-orange)" stroke="#432518" stroke-width="1.8" stroke-linejoin="round" />
+    <path d="M 118 162 C 110 157, 106 164, 111 168 C 114 170, 118 167, 119 164 Z" fill="url(#ribbon-orange)" stroke="#432518" stroke-width="2" stroke-linejoin="round" />
+    <path d="M 122 162 C 130 157, 134 164, 129 168 C 126 170, 122 167, 121 164 Z" fill="url(#ribbon-orange)" stroke="#432518" stroke-width="2" stroke-linejoin="round" />
+    <circle cx="120" cy="164" r="3" fill="#FBBF24" stroke="#432518" stroke-width="1.9" />
+  </g>
+
+  <!-- 6. Arms & Puffy Sleeves -->
+  <g id="arms">
+    <!-- Left Arm (Relaxed) -->
+    <path
+      d="M 88 165 C 83 173, 78 180, 77 186 C 76 192, 82 194, 86 190 C 89 187, 92 178, 95 171 Z"
+      fill="url(#skin-limb)"
+      stroke="#432518"
+      stroke-width="2.4"
+      stroke-linejoin="round"
+    />
+    <!-- Left Puffy Sleeve -->
+    <path
+      d="M 97 155 C 87 155, 81 164, 84 171 C 88 175, 95 173, 98 168 Z"
+      fill="#FFFBF5"
+      stroke="#432518"
+      stroke-width="2.4"
+      stroke-linejoin="round"
+    />
+
+    <!-- Right Arm (Waving Cheerfully, clear of hair) -->
+    <path
+      d="M 151 164 C 160 162, 171 157, 178 148 C 182 143, 188 147, 185 153 C 181 162, 169 170, 153 172 Z"
+      fill="url(#skin-limb)"
+      stroke="#432518"
+      stroke-width="2.4"
+      stroke-linejoin="round"
+    />
+    <!-- Cute thumb detail on waving hand -->
+    <path d="M 177 149 C 175 147, 176 144, 179 145" stroke="#432518" stroke-width="2" stroke-linecap="round" />
+    <!-- Right Puffy Sleeve -->
+    <path
+      d="M 143 155 C 153 154, 160 161, 157 169 C 154 174, 146 173, 142 168 Z"
+      fill="#FFFBF5"
+      stroke="#432518"
+      stroke-width="2.4"
+      stroke-linejoin="round"
+    />
+  </g>
+
+  <!-- 7. Neck & Chibi Head -->
+  <g id="head">
+    <!-- Neck -->
+    <path
+      d="M 114 146 L 126 146 L 126 155 C 126 158, 114 158, 114 155 Z"
+      fill="#F5C7A5"
+      stroke="#432518"
+      stroke-width="2.3"
+    />
+    <!-- Plump Chibi Face -->
+    <path
+      d="M 120 59 C 149 59, 170 78, 169 109 C 168 135, 149 152, 120 152 C 91 152, 72 135, 71 109 C 70 78, 91 59, 120 59 Z"
+      fill="url(#skin-grad)"
+      stroke="#432518"
+      stroke-width="2.7"
+      stroke-linejoin="round"
+    />
+  </g>
+
+  <!-- 8. Face Features (Default Happy/Idle) -->
+  <g id="face">
+    <!-- Eyebrows -->
+    <path d="M 88 97.5 Q 95 94.5, 102 97.5" stroke="#5B311F" stroke-width="2.1" stroke-linecap="round" />
+    <path d="M 138 97.5 Q 145 94.5, 152 97.5" stroke="#5B311F" stroke-width="2.1" stroke-linecap="round" />
+
+    <!-- Left Eye -->
+    <g id="eye-left">
+      <ellipse cx="95" cy="113.5" rx="9.2" ry="11" fill="url(#eye-iris)" />
+      <path d="M 85.2 108.5 C 88 100.5, 102 100.5, 104.8 108.5" stroke="#2B140A" stroke-width="2.8" stroke-linecap="round" />
+      <path d="M 84.5 106.5 L 81.8 104.2" stroke="#2B140A" stroke-width="2.2" stroke-linecap="round" />
+      <!-- Warm Amber Lower Crescent Glow -->
+      <path d="M 88.5 118.5 Q 95 123.5, 101.5 118.5 Q 95 120.8, 88.5 118.5 Z" fill="#FB923C" opacity="0.88" />
+      <!-- Crisp Catchlights -->
+      <circle cx="91.2" cy="108.5" r="3.4" fill="#FFFFFF" />
+      <circle cx="99.2" cy="116.8" r="1.6" fill="#FFFFFF" opacity="0.95" />
+    </g>
+
+    <!-- Right Eye -->
+    <g id="eye-right">
+      <ellipse cx="145" cy="113.5" rx="9.2" ry="11" fill="url(#eye-iris)" />
+      <path d="M 135.2 108.5 C 138 100.5, 152 100.5, 154.8 108.5" stroke="#2B140A" stroke-width="2.8" stroke-linecap="round" />
+      <path d="M 155.5 106.5 L 158.2 104.2" stroke="#2B140A" stroke-width="2.2" stroke-linecap="round" />
+      <!-- Warm Amber Lower Crescent Glow -->
+      <path d="M 138.5 118.5 Q 145 123.5, 151.5 118.5 Q 145 120.8, 138.5 118.5 Z" fill="#FB923C" opacity="0.88" />
+      <!-- Crisp Catchlights -->
+      <circle cx="141.2" cy="108.5" r="3.4" fill="#FFFFFF" />
+      <circle cx="149.2" cy="116.8" r="1.6" fill="#FFFFFF" opacity="0.95" />
+    </g>
+
+    <!-- Rosy Blush -->
+    <g id="blush">
+      <ellipse cx="80" cy="126.5" rx="8.5" ry="4.5" fill="#FF8C7A" opacity="0.52" />
+      <line x1="77" y1="128" x2="79" y2="125" stroke="#F46B5A" stroke-width="1.4" stroke-linecap="round" opacity="0.7" />
+      <line x1="81" y1="128" x2="83" y2="125" stroke="#F46B5A" stroke-width="1.4" stroke-linecap="round" opacity="0.7" />
+
+      <ellipse cx="160" cy="126.5" rx="8.5" ry="4.5" fill="#FF8C7A" opacity="0.52" />
+      <line x1="157" y1="128" x2="159" y2="125" stroke="#F46B5A" stroke-width="1.4" stroke-linecap="round" opacity="0.7" />
+      <line x1="161" y1="128" x2="163" y2="125" stroke="#F46B5A" stroke-width="1.4" stroke-linecap="round" opacity="0.7" />
+    </g>
+
+    <!-- Tiny Nose -->
+    <circle cx="120" cy="122" r="1.35" fill="#D48B6A" />
+
+    <!-- Cute Cat "w" Smile -->
+    <path
+      d="M 111.5 130.5 Q 115.8 135.5, 120 130.5 Q 124.2 135.5, 128.5 130.5"
+      stroke="#432518"
+      stroke-width="2.3"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </g>
+
+  <!-- 9. Front Bangs, Side Locks & Ahoge -->
+  <g id="bangs">
+    <!-- Left Cheek Lock -->
+    <path
+      d="M 76 74 C 66 92, 64 118, 70 140 C 74 146, 79 144, 79 135 C 77 120, 77 98, 82 82 Z"
+      fill="url(#hair-main)"
+      stroke="#432518"
+      stroke-width="2.5"
+      stroke-linejoin="round"
+    />
+    <!-- Right Cheek Lock -->
+    <path
+      d="M 164 74 C 174 92, 176 118, 170 140 C 166 146, 161 144, 161 135 C 163 120, 163 98, 158 82 Z"
+      fill="url(#hair-main)"
+      stroke="#432518"
+      stroke-width="2.5"
+      stroke-linejoin="round"
+    />
+
+    <!-- Main Top Hair & Airy Parted Bangs -->
+    <path
+      d="M 120 49
+         C 86 49, 67 72, 70 98
+         C 76 90, 81 82, 86 76
+         C 86 85, 89 91, 95 93
+         C 97 85, 102 78, 109 74
+         C 109 85, 114 93, 120 96
+         C 126 93, 131 85, 131 74
+         C 138 78, 143 85, 145 93
+         C 151 91, 154 85, 154 76
+         C 159 82, 164 90, 170 98
+         C 173 72, 154 49, 120 49 Z"
+      fill="url(#hair-main)"
+      stroke="#432518"
+      stroke-width="2.6"
+      stroke-linejoin="round"
+    />
+
+    <!-- Soft Honey Hair Highlights -->
+    <path d="M 88 68 Q 103 61, 116 66" stroke="#D99B6C" stroke-width="3" stroke-linecap="round" opacity="0.58" />
+    <path d="M 125 66 Q 138 61, 152 68" stroke="#D99B6C" stroke-width="3" stroke-linecap="round" opacity="0.58" />
+
+    <!-- Bouncy Ahoge Curl -->
+    <path
+      d="M 119 49 C 117 38, 126 30, 132 34 C 127 36, 124 42, 125 49"
+      fill="url(#hair-main)"
+      stroke="#432518"
+      stroke-width="2.4"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </g>
+
+  <!-- 10. Cat-Ear Headband (flashCat Signature) -->
+  <g id="cat-ears">
+    <!-- Left Plush Cat Ear -->
+    <path
+      d="M 75 61 C 72 44, 75 28, 84 25 C 94 23, 102 36, 106 51 C 96 53, 84 57, 75 61 Z"
+      fill="url(#cream-fur)"
+      stroke="#432518"
+      stroke-width="2.6"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M 81 54 C 79 44, 81 34, 86 32 C 91 31, 96 39, 98 48 C 92 49, 86 52, 81 54 Z"
+      fill="url(#ear-inner)"
+    />
+
+    <!-- Right Plush Cat Ear -->
+    <path
+      d="M 165 61 C 168 44, 165 28, 156 25 C 146 23, 138 36, 134 51 C 144 53, 156 57, 165 61 Z"
+      fill="url(#cream-fur)"
+      stroke="#432518"
+      stroke-width="2.6"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M 159 54 C 161 44, 159 34, 154 32 C 149 31, 144 39, 142 48 C 148 49, 154 52, 159 54 Z"
+      fill="url(#ear-inner)"
+    />
+
+    <!-- Tangerine Headband Arc (hugs cleanly across front of ear bases) -->
+    <path
+      d="M 75 62 Q 120 45, 165 62"
+      stroke="#432518"
+      stroke-width="6.2"
+      stroke-linecap="round"
+    />
+    <path
+      d="M 75 62 Q 120 45, 165 62"
+      stroke="#FB923C"
+      stroke-width="2.8"
+      stroke-linecap="round"
+    />
+  </g>
+
+  <!-- 11. Golden Lightning Hairpin -->
+  <g id="hairclip" transform="rotate(-10 147 75)">
+    <path
+      d="M 150 65 L 140 76 L 146.5 76 L 143 86 L 154 74 L 147.5 74 Z"
+      fill="url(#bolt-gold)"
+      stroke="#432518"
+      stroke-width="2"
+      stroke-linejoin="round"
+    />
+  </g>
+
+  <!-- 12. Floating Sparkles -->
+  <g id="sparkles">
+    <!-- Top-Left 4-point Sparkle -->
+    <path
+      d="M 41 53 Q 41 61, 49 61 Q 41 61, 41 69 Q 41 61, 33 61 Q 41 61, 41 53 Z"
+      fill="#FBBF24"
+      stroke="#432518"
+      stroke-width="1.3"
+      stroke-linejoin="round"
+    />
+    <!-- Mid-Right 4-point Sparkle -->
+    <path
+      d="M 199 120 Q 199 126, 205 126 Q 199 126, 199 132 Q 199 126, 193 126 Q 199 126, 199 120 Z"
+      fill="#FB923C"
+      stroke="#432518"
+      stroke-width="1.2"
+      stroke-linejoin="round"
+    />
+    <!-- Tiny Accent Dot -->
+    <circle cx="195" cy="54" r="2.6" fill="#FDE047" stroke="#432518" stroke-width="1.2" />
+  </g>
+</svg>

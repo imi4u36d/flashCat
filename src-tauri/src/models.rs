@@ -275,6 +275,43 @@ pub fn model_capabilities(path: &Path, name: &str) -> Vec<String> {
     let config = std::fs::read_to_string(directory.join("config.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    // Speech checkpoints are neither chat nor image models. Qwen3-TTS carries
+    // `tts_model_type`, Kokoro/Ming use their own `model_type`; the directory
+    // name fallback keeps older conversions discoverable too.
+    if let Some(config) = config.as_ref() {
+        let kind = config
+            .get("model_type")
+            .or_else(|| config.get("architecture"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if kind.contains("tts") || kind.contains("kokoro") {
+            return vec!["speech".into()];
+        }
+        if config
+            .get("tts_model_type")
+            .and_then(serde_json::Value::as_str)
+            .is_some()
+        {
+            return vec!["speech".into()];
+        }
+    }
+    if let Some(index) = index.as_ref() {
+        let class = index
+            .get("_class_name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if class.contains("tts") || class.contains("kokoro") {
+            return vec!["speech".into()];
+        }
+    }
+    if ["qwen3-tts", "kokoro", "ming-3.0-tts", "-tts-"]
+        .iter()
+        .any(|token| lower_name.contains(token))
+    {
+        return vec!["speech".into()];
+    }
     if directory.join("video_vae.safetensors").exists() {
         return vec!["video".into()];
     }
@@ -1143,10 +1180,16 @@ pub fn path_within_models(paths: &Paths, target: &Path) -> bool {
 }
 
 pub fn remove_model(paths: &Paths, engine: &str, model: &str) -> Result<(), String> {
+    if engine == "splash" {
+        return remove_splash_model(paths, model);
+    }
     let pack_layout = pack_layout(paths, engine);
     let path = crate::engine::store::model_path(paths, engine, pack_layout, model);
-    if !path_within_models(paths, &path) || !path.exists() {
+    if !path_within_models(paths, &path) {
         return Err("模型路径不在模型目录内".into());
+    }
+    if !path.exists() {
+        return Err(format!("找不到要删除的权重目录：{}", path.display()));
     }
     let shared = crate::sharing::is_shared_link(&path, &paths.shared_models_dir());
     if shared {
@@ -1160,6 +1203,165 @@ pub fn remove_model(paths: &Paths, engine: &str, model: &str) -> Result<(), Stri
         return Err("这是共享副本，请在共享模型里删除".into());
     }
     std::fs::remove_dir_all(&path).map_err(|error| error.to_string())
+}
+
+/// Splash's installer owns the model layout: a repository becomes a selection
+/// symlink into an assembly under `.resolved/<hash>` (or `.selections/<hash>`)
+/// whose files the Hub cache holds. `model_path` only knows the flat/nested
+/// convention, so the pack's own installer removes the installation, including
+/// the cache files nothing else uses.
+fn remove_splash_model(paths: &Paths, model: &str) -> Result<(), String> {
+    let models = paths.engine_models_dir("splash");
+    let installer_error = match run_splash_installer(paths, &models, model) {
+        Ok(()) => return Ok(()),
+        Err(error) => error,
+    };
+    // An assembly whose selection link is already gone (an interrupted
+    // install, or the native app's leftover) has nothing the installer can
+    // unlink; delete the assembly and its dangling links directly.
+    if remove_splash_assemblies(paths, &models, model)? {
+        return Ok(());
+    }
+    // Older builds copied a repository into the nested layout instead of
+    // preparing an assembly; delete that directory too.
+    if remove_splash_directory(paths, &models, model)? {
+        return Ok(());
+    }
+    Err(installer_error)
+}
+
+fn remove_splash_directory(paths: &Paths, models: &Path, model: &str) -> Result<bool, String> {
+    let mut candidates = vec![models.join(model)];
+    let base = paths::repository_base(model);
+    let layout_path = crate::engine::store::model_path(paths, "splash", ModelLayout::Nested, base);
+    if !candidates.contains(&layout_path) {
+        candidates.push(layout_path);
+    }
+    for path in candidates {
+        let inside =
+            paths::contains(&path, models) || paths::contains(&path, &paths.splash_models_dir());
+        if !inside || !path.exists() {
+            continue;
+        }
+        std::fs::remove_dir_all(&path).map_err(|error| error.to_string())?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn run_splash_installer(paths: &Paths, models: &Path, model: &str) -> Result<(), String> {
+    let packs = crate::engine::store::InstalledPacks::scan(paths);
+    let pack = packs
+        .latest("splash")
+        .ok_or_else(|| "Splash 还没有安装运行时 pack".to_string())?;
+    let python = pack.root.join("python/bin/python3");
+    if !python.exists() {
+        return Err("Splash pack 里找不到 python/bin/python3".into());
+    }
+    let output = std::process::Command::new(&python)
+        .arg("-u")
+        .arg("install/models.py")
+        // Selection options before the subcommand: argparse gives everything
+        // after `remove` to the subparser, which only knows its own flags.
+        .arg("--models")
+        .arg(models)
+        .arg("--model")
+        .arg(model)
+        .arg("remove")
+        .current_dir(&pack.root)
+        .output()
+        .map_err(|error| format!("启动 Splash 安装器失败：{error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let detail = stderr
+        .lines()
+        .last()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .unwrap_or("查看日志");
+    Err(format!("Splash 安装器未能删除：{detail}"))
+}
+
+fn splash_record_model(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("model.json")).ok()?;
+    let value = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+    value
+        .get("model")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
+}
+
+fn remove_splash_assemblies(paths: &Paths, models: &Path, model: &str) -> Result<bool, String> {
+    let mut roots = vec![models.to_path_buf()];
+    let legacy = paths.splash_models_dir();
+    if !roots.contains(&legacy) {
+        roots.push(legacy);
+    }
+    // The assemblies first, so their symlinks can still be resolved.
+    let mut assemblies: Vec<PathBuf> = Vec::new();
+    for root in &roots {
+        for folder in [".resolved", ".selections"] {
+            let Ok(entries) = std::fs::read_dir(root.join(folder)) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_dir() || splash_record_model(&path).as_deref() != Some(model) {
+                    continue;
+                }
+                if !paths::contains(&path, root) {
+                    continue;
+                }
+                assemblies.push(path);
+            }
+        }
+    }
+    if assemblies.is_empty() {
+        return Ok(false);
+    }
+    let targets: Vec<PathBuf> = assemblies
+        .iter()
+        .filter_map(|path| path.canonicalize().ok())
+        .collect();
+    // Selection links live one level down (`owner/repo[:variant]`), plus the
+    // hashed ones under `.selections`; drop every link that pointed at the
+    // assemblies before the assemblies themselves.
+    for root in &roots {
+        let Ok(owners) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for owner in owners.flatten() {
+            let owner_path = owner.path();
+            if clean_name(&owner_path).is_none() || !owner_path.is_dir() {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&owner_path) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_symlink() {
+                    continue;
+                }
+                let Ok(target) = path.canonicalize() else {
+                    continue;
+                };
+                if targets.contains(&target) {
+                    std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+                }
+            }
+        }
+    }
+    for path in assemblies {
+        if path.is_symlink() {
+            std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+        } else {
+            std::fs::remove_dir_all(&path).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(true)
 }
 
 pub fn pack_layout(paths: &Paths, engine: &str) -> ModelLayout {
@@ -1232,6 +1434,60 @@ mod tests {
             Some("UD-Q4_K_M")
         );
         assert_eq!(quant_token("Qwen3.8-27B-4bit").as_deref(), Some("4-bit"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn splash_removal_deletes_an_assembly_and_its_selection_link() {
+        let (root, paths) = temp_paths();
+        let models = paths.engine_models_dir("splash");
+        let assembly = models.join(".resolved/deadbeef");
+        std::fs::create_dir_all(&assembly).unwrap();
+        std::fs::write(assembly.join("model.json"), br#"{"model":"acme/repo:Q4"}"#).unwrap();
+        std::fs::write(assembly.join("config.json"), b"{}").unwrap();
+        let selection = models.join("acme/repo:Q4");
+        std::fs::create_dir_all(selection.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&assembly, &selection).unwrap();
+
+        remove_model(&paths, "splash", "acme/repo:Q4").unwrap();
+
+        assert!(!assembly.exists());
+        assert!(std::fs::symlink_metadata(&selection).is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn splash_removal_deletes_legacy_nested_directory() {
+        let (root, paths) = temp_paths();
+        let model = paths.engine_models_dir("splash").join("acme/repo:Q4");
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::write(model.join("model.gguf"), b"weights").unwrap();
+
+        remove_model(&paths, "splash", "acme/repo:Q4").unwrap();
+
+        assert!(!model.exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn tts_checkpoints_are_speech_not_chat() {
+        let root = std::env::temp_dir().join(format!("flashcat-tts-{}", uuid::Uuid::new_v4()));
+        let model = root.join("Qwen3-TTS-12Hz-1.7B-VoiceDesign-8bit");
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::write(
+            model.join("config.json"),
+            br#"{"model_type":"qwen3_tts","tts_model_type":"voice_design"}"#,
+        )
+        .unwrap();
+        std::fs::write(model.join("model.safetensors"), b"tts").unwrap();
+        assert_eq!(model_capabilities(&model, "Qwen3-TTS"), vec!["speech"]);
+        assert_eq!(
+            model_capabilities(&model, "Kokoro-82M")
+                .first()
+                .map(String::as_str),
+            Some("speech")
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 
     fn temp_paths() -> (PathBuf, Paths) {

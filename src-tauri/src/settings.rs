@@ -10,6 +10,13 @@ use crate::paths::Paths;
 
 pub const DEFAULT_GATEWAY_PORT: u16 = 9000;
 
+/// Default spoken voice. VoiceDesign checkpoints take the timbre from free-form
+/// instructions, so this text is both the fallback and what the settings page
+/// edits. The app persona defaults to a mature 御姐 voice rather than a
+/// childlike one.
+pub const DEFAULT_SPEECH_STYLE: &str =
+    "体现四十岁左右成熟御姐的声音：女中音，音色低沉宽厚，胸腔共鸣明显，带一点沙哑烟嗓，语速缓慢从容，不要少女感。";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -23,6 +30,10 @@ pub struct Settings {
     pub default_model: Option<String>,
     pub temperature: f64,
     pub top_p: f64,
+    pub top_k: i64,
+    pub min_p: f64,
+    pub presence_penalty: f64,
+    pub repetition_penalty: f64,
     pub max_tokens: i64,
     pub thinking_mode: String,
     pub reasoning_effort: String,
@@ -35,6 +46,30 @@ pub struct Settings {
     pub last_page: String,
     pub enabled_plugins: BTreeMap<String, bool>,
     pub reduce_motion: bool,
+    pub memory_enabled: bool,
+    pub memory_auto_extract: bool,
+    pub memory_max_items: usize,
+    pub memory_capture_mode: String,
+    pub default_persona_id: Option<String>,
+    pub active_voice_id: Option<String>,
+    /// VoiceDesign instructions for the default spoken voice. Empty falls back
+    /// to [`DEFAULT_SPEECH_STYLE`].
+    pub speech_style: String,
+    #[serde(default = "crate::personas::default_assistant_identity")]
+    pub assistant_identity: crate::personas::SelfIdentity,
+    /// The user's own profile and portrait evidence. Empty until the user fills
+    /// it in on the memory page; used to address them and to draw them
+    /// consistently when they appear in a generated image.
+    pub user_identity: crate::personas::SelfIdentity,
+    /// Sites where the agent may click, type and run page scripts without a
+    /// per-action approval. One host per entry; subdomains are included.
+    pub browser_trusted_hosts: Vec<String>,
+    /// Let the agent spend some idle time browsing on its own. Off by default:
+    /// this is a real choice about letting it act without a fresh mandate.
+    pub autonomy_wander_enabled: bool,
+    pub autonomy_wander_interval_minutes: u32,
+    /// Wall-clock timestamp of the last automatic wander; 0 means never.
+    pub autonomy_wander_last: f64,
 }
 
 impl Default for Settings {
@@ -48,8 +83,12 @@ impl Default for Settings {
             launch_at_login: false,
             default_engine: None,
             default_model: None,
-            temperature: 0.7,
+            temperature: 1.0,
             top_p: 0.95,
+            top_k: 20,
+            min_p: 0.0,
+            presence_penalty: 0.0,
+            repetition_penalty: 1.0,
             max_tokens: 0,
             thinking_mode: "on".into(),
             reasoning_effort: "medium".into(),
@@ -62,6 +101,19 @@ impl Default for Settings {
             last_page: "overview".into(),
             enabled_plugins: BTreeMap::new(),
             reduce_motion: false,
+            memory_enabled: true,
+            memory_auto_extract: true,
+            memory_max_items: 24,
+            memory_capture_mode: "rich".into(),
+            default_persona_id: None,
+            active_voice_id: Some(crate::voices::DEFAULT_VOICE_ID.into()),
+            speech_style: DEFAULT_SPEECH_STYLE.into(),
+            assistant_identity: crate::personas::default_assistant_identity(),
+            user_identity: crate::personas::SelfIdentity::default(),
+            browser_trusted_hosts: Vec::new(),
+            autonomy_wander_enabled: false,
+            autonomy_wander_interval_minutes: 60,
+            autonomy_wander_last: 0.0,
         }
     }
 }
@@ -88,7 +140,7 @@ impl Settings {
         }
     }
 
-    fn clamp(&mut self) {
+    pub(crate) fn clamp(&mut self) {
         if !matches!(self.appearance.as_str(), "system" | "light" | "dark") {
             self.appearance = "system".into();
         }
@@ -102,7 +154,13 @@ impl Settings {
             self.gateway_port = DEFAULT_GATEWAY_PORT;
         }
         self.temperature = self.temperature.clamp(0.0, 2.0);
-        self.top_p = self.top_p.clamp(0.0, 1.0);
+        // Splash refuses a top_p of 0 and a repetition penalty of 0, so the
+        // stored values stay inside what every installed engine accepts.
+        self.top_p = self.top_p.clamp(0.01, 1.0);
+        self.top_k = self.top_k.clamp(0, 1000);
+        self.min_p = self.min_p.clamp(0.0, 1.0);
+        self.presence_penalty = self.presence_penalty.clamp(-2.0, 2.0);
+        self.repetition_penalty = self.repetition_penalty.clamp(0.1, 2.0);
         self.max_tokens = self.max_tokens.max(0);
         if self.thinking_mode != "off" {
             self.thinking_mode = "on".into();
@@ -122,6 +180,47 @@ impl Settings {
             "modelScope" => "modelScope".into(),
             _ => "huggingFace".into(),
         };
+        if self.memory_max_items == 0 {
+            self.memory_max_items = 24;
+        } else {
+            self.memory_max_items = self.memory_max_items.clamp(5, 100);
+        }
+        if self.memory_capture_mode != "key" {
+            self.memory_capture_mode = "rich".into();
+        }
+        self.autonomy_wander_interval_minutes =
+            self.autonomy_wander_interval_minutes.clamp(15, 1440);
+        if !self.autonomy_wander_last.is_finite() || self.autonomy_wander_last < 0.0 {
+            self.autonomy_wander_last = 0.0;
+        }
+        self.default_persona_id = self
+            .default_persona_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(ToString::to_string);
+        self.active_voice_id = self
+            .active_voice_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(ToString::to_string);
+        self.assistant_identity.normalize();
+        self.user_identity.normalize();
+        let mut hosts: Vec<String> = Vec::new();
+        for entry in self.browser_trusted_hosts.iter() {
+            let entry = entry.trim().trim_start_matches('.').to_ascii_lowercase();
+            if entry.is_empty() || entry.contains('/') || entry.contains(char::is_whitespace) {
+                continue;
+            }
+            if !hosts.contains(&entry) {
+                hosts.push(entry);
+            }
+            if hosts.len() >= 100 {
+                break;
+            }
+        }
+        self.browser_trusted_hosts = hosts;
     }
 }
 
@@ -225,6 +324,51 @@ mod tests {
     }
 
     #[test]
+    fn sampling_defaults_follow_the_published_values() {
+        let settings = Settings::default();
+        assert_eq!(settings.temperature, 1.0);
+        assert_eq!(settings.top_p, 0.95);
+        assert_eq!(settings.top_k, 20);
+        assert_eq!(settings.min_p, 0.0);
+        assert_eq!(settings.presence_penalty, 0.0);
+        assert_eq!(settings.repetition_penalty, 1.0);
+    }
+
+    #[test]
+    fn legacy_settings_gain_the_new_sampling_defaults() {
+        let legacy: Settings =
+            serde_json::from_str(r#"{"temperature":0.7,"topP":0.95,"maxTokens":0}"#).unwrap();
+        // A value the file already holds is kept; only the new fields default.
+        assert_eq!(legacy.temperature, 0.7);
+        assert_eq!(legacy.top_k, 20);
+        assert_eq!(legacy.min_p, 0.0);
+        assert_eq!(legacy.presence_penalty, 0.0);
+        assert_eq!(legacy.repetition_penalty, 1.0);
+        assert!(legacy.user_identity.is_empty());
+        assert_eq!(legacy.assistant_identity.name, "小闪");
+    }
+
+    #[test]
+    fn clamp_keeps_sampling_values_servable() {
+        let mut settings = Settings {
+            temperature: 9.0,
+            top_p: 0.0,
+            top_k: -4,
+            min_p: 2.0,
+            presence_penalty: -5.0,
+            repetition_penalty: 0.0,
+            ..Default::default()
+        };
+        settings.clamp();
+        assert_eq!(settings.temperature, 2.0);
+        assert_eq!(settings.top_p, 0.01);
+        assert_eq!(settings.top_k, 0);
+        assert_eq!(settings.min_p, 1.0);
+        assert_eq!(settings.presence_penalty, -2.0);
+        assert_eq!(settings.repetition_penalty, 0.1);
+    }
+
+    #[test]
     fn clamp_migrates_automatic_and_normalizes_effort() {
         let mut legacy = Settings {
             thinking_mode: "automatic".into(),
@@ -258,5 +402,109 @@ mod tests {
             settings.reasoning_effort = effort.into();
             assert_eq!(settings.effective_reasoning_effort(), Some(effort));
         }
+    }
+
+    #[test]
+    fn memory_settings_defaults_and_clamp() {
+        let defaults = Settings::default();
+        assert!(defaults.memory_enabled);
+        assert!(defaults.memory_auto_extract);
+        assert_eq!(defaults.memory_max_items, 24);
+
+        let mut zero = Settings {
+            memory_max_items: 0,
+            ..Default::default()
+        };
+        zero.clamp();
+        assert_eq!(zero.memory_max_items, 24);
+
+        let mut low = Settings {
+            memory_max_items: 2,
+            ..Default::default()
+        };
+        low.clamp();
+        assert_eq!(low.memory_max_items, 5);
+
+        let mut high = Settings {
+            memory_max_items: 999,
+            ..Default::default()
+        };
+        high.clamp();
+        assert_eq!(high.memory_max_items, 100);
+    }
+
+    #[test]
+    fn default_persona_id_defaults_to_none_and_clamps_blank() {
+        let defaults = Settings::default();
+        assert_eq!(defaults.default_persona_id, None);
+
+        let legacy: Settings = serde_json::from_str(r#"{"temperature":0.8}"#).unwrap();
+        assert_eq!(legacy.default_persona_id, None);
+
+        let mut blank = Settings {
+            default_persona_id: Some("   ".into()),
+            ..Default::default()
+        };
+        blank.clamp();
+        assert_eq!(blank.default_persona_id, None);
+
+        let mut valid = Settings {
+            default_persona_id: Some(" casual-friend ".into()),
+            ..Default::default()
+        };
+        valid.clamp();
+        assert_eq!(valid.default_persona_id.as_deref(), Some("casual-friend"));
+    }
+
+    #[test]
+    fn memory_capture_mode_defaults_to_rich_and_normalizes() {
+        let defaults = Settings::default();
+        assert_eq!(defaults.memory_capture_mode, "rich");
+
+        let legacy: Settings = serde_json::from_str(r#"{"memoryEnabled":true}"#).unwrap();
+        assert_eq!(legacy.memory_capture_mode, "rich");
+
+        let mut key_mode = Settings {
+            memory_capture_mode: "key".into(),
+            ..Default::default()
+        };
+        key_mode.clamp();
+        assert_eq!(key_mode.memory_capture_mode, "key");
+
+        let mut unknown = Settings {
+            memory_capture_mode: "everything".into(),
+            ..Default::default()
+        };
+        unknown.clamp();
+        assert_eq!(unknown.memory_capture_mode, "rich");
+    }
+
+    #[test]
+    fn active_voice_id_defaults_and_clamps_blank() {
+        let defaults = Settings::default();
+        assert_eq!(
+            defaults.active_voice_id.as_deref(),
+            Some(crate::voices::DEFAULT_VOICE_ID)
+        );
+
+        let legacy: Settings = serde_json::from_str(r#"{"speechStyle":"custom"}"#).unwrap();
+        assert_eq!(
+            legacy.active_voice_id.as_deref(),
+            Some(crate::voices::DEFAULT_VOICE_ID)
+        );
+
+        let mut blank = Settings {
+            active_voice_id: Some("   ".into()),
+            ..Default::default()
+        };
+        blank.clamp();
+        assert_eq!(blank.active_voice_id, None);
+
+        let mut valid = Settings {
+            active_voice_id: Some(" gentle ".into()),
+            ..Default::default()
+        };
+        valid.clamp();
+        assert_eq!(valid.active_voice_id.as_deref(), Some("gentle"));
     }
 }

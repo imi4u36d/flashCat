@@ -6,6 +6,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type {
   AppSnapshot,
+  BrowserState,
   ChatSnapshot,
   DownloadTask,
   DraftOptions,
@@ -16,8 +17,16 @@ import type {
   ModelRow,
   HubPage,
   HubRepo,
+  MemoryImportResult,
+  MemoryItem,
+  Mission,
+  MissionDraft,
   PackIndexView,
   PackTaskView,
+  Persona,
+  PersonaDraft,
+  PermissionMode,
+  SelfIdentity,
   UpstreamStatus,
   MetricsSnapshot,
   PluginView,
@@ -30,6 +39,8 @@ import type {
   ToolboxTool,
   ToolboxView,
   Tuning,
+  VoiceDraft,
+  VoicePreset,
   Workspace,
 } from "./types";
 
@@ -104,6 +115,22 @@ export const api = {
     call<Recommendation[]>("engine_recommendations", { engine }),
   setDefaultEngine: (engine: string) =>
     call<void>("set_default_engine", { engine }),
+  setImageModel: (engine: string, model: string) =>
+    call<void>("set_image_model", { engine, model }),
+  synthesizeSpeech: (args: {
+    text: string;
+    instructions?: string | null;
+    voice?: string | null;
+    seed?: number | null;
+  }) =>
+    call<string>("synthesize_speech", {
+      text: args.text,
+      instructions: args.instructions ?? null,
+      voice: args.voice ?? null,
+      seed: args.seed ?? null,
+    }),
+  playSpeech: (path: string) => call<void>("play_speech", { path }),
+  stopSpeech: () => call<boolean>("stop_speech"),
 
   models: (engine: string) => call<ModelRow[]>("models", { engine }),
   allModels: () => call<ModelRow[]>("all_models"),
@@ -165,6 +192,17 @@ export const api = {
       threadId,
       workspaceId: workspaceId ?? null,
     }),
+  setChatPersona: (threadId: string, personaId: string | null) =>
+    call<ChatSnapshot>("set_chat_persona", {
+      threadId,
+      personaId,
+    }),
+  setChatVoice: (threadId: string, enabled: boolean) =>
+    call<ChatSnapshot>("set_chat_voice", { threadId, enabled }),
+  setChatMemory: (threadId: string, enabled: boolean) =>
+    call<ChatSnapshot>("set_chat_memory", { threadId, enabled }),
+  setChatPermission: (threadId: string, mode: PermissionMode) =>
+    call<ChatSnapshot>("set_chat_permission", { threadId, mode }),
   clearChat: () => call<ChatSnapshot>("clear_chat"),
   sendMessage: (args: {
     engine: string;
@@ -172,14 +210,18 @@ export const api = {
     text: string;
     images?: string[];
     workspaceId?: string | null;
-  }) => call<SendReceipt>("send_message", args),
-  generateImage: (args: {
-    engine: string;
-    model: string;
-    prompt: string;
-    images?: string[];
-    workspaceId?: string | null;
-  }) => call<SendReceipt>("generate_image", args),
+    useMemory?: boolean;
+    personaId?: string | null;
+    voiceReplies?: boolean;
+    permissionMode?: PermissionMode | null;
+  }) =>
+    call<SendReceipt>("send_message", {
+      ...args,
+      useMemory: args.useMemory ?? true,
+      personaId: args.personaId ?? null,
+      voiceReplies: args.voiceReplies ?? null,
+      permissionMode: args.permissionMode ?? null,
+    }),
   generateVideo: (args: {
     engine: string;
     model: string;
@@ -190,6 +232,40 @@ export const api = {
   stopMessage: (turnId: string) => call<boolean>("stop_message", { turnId }),
   resolveToolApproval: (id: string, approved: boolean) =>
     call<boolean>("resolve_tool_approval", { id, approved }),
+
+  browserOpen: (url: string) => call<BrowserState>("browser_open", { url }),
+  browserNavigate: (url: string) =>
+    call<BrowserState>("browser_navigate", { url }),
+  browserSetBounds: (bounds: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) => call<void>("browser_set_bounds", bounds),
+  browserVisible: (visible: boolean) =>
+    call<void>("browser_visible", { visible }),
+  browserState: () => call<BrowserState>("browser_state"),
+  browserAction: (action: "back" | "forward" | "reload" | "stop") =>
+    call<BrowserState>("browser_action", { action }),
+  browserClose: () => call<void>("browser_close"),
+
+  missions: () => call<Mission[]>("mission_list"),
+  mission: (id: string) => call<Mission | null>("mission_get", { id }),
+  missionStart: (draft: MissionDraft) =>
+    call<Mission>("mission_start", { draft }),
+  missionWander: (args: {
+    engine: string;
+    model: string;
+    personaId?: string | null;
+  }) =>
+    call<Mission>("mission_wander", {
+      engine: args.engine,
+      model: args.model,
+      personaId: args.personaId ?? null,
+    }),
+  missionPause: (id: string) => call<Mission>("mission_pause", { id }),
+  missionResume: (id: string) => call<Mission>("mission_resume", { id }),
+  missionStop: (id: string) => call<Mission>("mission_stop", { id }),
 
   logs: (limit?: number) => call<LogLine[]>("logs", { limit: limit ?? 400 }),
   clearLogs: (source?: string | null) =>
@@ -260,6 +336,100 @@ export const api = {
   toggleImmersiveFullscreen: () =>
     call<FullscreenMode>("toggle_immersive_fullscreen"),
   exitFullscreen: () => call<FullscreenMode>("exit_fullscreen"),
+
+  memories: () => call<MemoryItem[]>("memories"),
+  addMemory: (args: {
+    content: string;
+    category?: string | null;
+    tags?: string[];
+    pinned?: boolean;
+    threadId?: string | null;
+  }) =>
+    call<MemoryItem[]>("add_memory", {
+      content: args.content,
+      category: args.category ?? null,
+      tags: args.tags ?? [],
+      pinned: args.pinned ?? false,
+      threadId: args.threadId ?? null,
+    }),
+  updateMemory: (args: {
+    id: string;
+    content?: string;
+    category?: string;
+    tags?: string[];
+    pinned?: boolean;
+    enabled?: boolean;
+  }) => call<MemoryItem[]>("update_memory", args),
+  deleteMemory: (id: string) => call<MemoryItem[]>("delete_memory", { id }),
+  clearMemories: () => call<MemoryItem[]>("clear_memories"),
+  exportMemories: () => call<string | null>("export_memories"),
+  importMemories: () => call<MemoryImportResult | null>("import_memories"),
+  extractThreadMemories: (args: {
+    engine: string;
+    model: string;
+    threadId: string;
+  }) => call<MemoryItem[]>("extract_thread_memories", args),
+
+  personas: () => call<Persona[]>("personas"),
+  createPersona: (draft: PersonaDraft) =>
+    call<Persona[]>("create_persona", { draft }),
+  updatePersona: (id: string, draft: PersonaDraft) =>
+    call<Persona[]>("update_persona", { id, draft }),
+  duplicatePersona: (id: string) =>
+    call<Persona[]>("duplicate_persona", { id }),
+  deletePersona: (id: string) => call<Persona[]>("delete_persona", { id }),
+  restoreBuiltinPersonas: () => call<Persona[]>("restore_builtin_personas"),
+  resetPersona: (id: string) => call<Persona[]>("reset_persona", { id }),
+
+  voices: () => call<VoicePreset[]>("voices"),
+  createVoice: (draft: VoiceDraft) => call<VoicePreset[]>("create_voice", { draft }),
+  updateVoice: (id: string, draft: VoiceDraft) =>
+    call<VoicePreset[]>("update_voice", { id, draft }),
+  duplicateVoice: (id: string) => call<VoicePreset[]>("duplicate_voice", { id }),
+  deleteVoice: (id: string) => call<VoicePreset[]>("delete_voice", { id }),
+  restoreBuiltinVoices: () => call<VoicePreset[]>("restore_builtin_voices"),
+  resetVoice: (id: string) => call<VoicePreset[]>("reset_voice", { id }),
+  selectVoice: (id: string) => call<Settings>("select_voice", { id }),
+
+  saveIdentityImage: (path: string) => call<string>("save_identity_image", { path }),
+  setIdentityReference: (args: {
+    personaId?: string | null;
+    path: string;
+    seed?: number | null;
+    model?: string | null;
+    setPrimary?: boolean;
+  }) =>
+    call<{ path: string; identity: SelfIdentity; personaId: string | null }>(
+      "set_identity_reference",
+      {
+        personaId: args.personaId ?? null,
+        path: args.path,
+        seed: args.seed ?? null,
+        model: args.model ?? null,
+        setPrimary: args.setPrimary ?? true,
+      },
+    ),
+  generateIdentityPortrait: (args: {
+    personaId?: string | null;
+    prompt?: string | null;
+    seed?: number | null;
+    model?: string | null;
+    useExistingReference?: boolean;
+    referenceImages?: string[] | null;
+    target?: "assistant" | "user";
+  }) =>
+    call<{ path: string; seed: number; model: string; usedReference: boolean }>(
+      "generate_identity_portrait",
+      {
+        personaId: args.personaId ?? null,
+        prompt: args.prompt ?? null,
+        seed: args.seed ?? null,
+        model: args.model ?? null,
+        useExistingReference: args.useExistingReference ?? false,
+        referenceImages: args.referenceImages ?? null,
+        target: args.target ?? "assistant",
+      },
+    ),
 };
 
 export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {

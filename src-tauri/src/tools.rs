@@ -3,7 +3,8 @@
 
 //! Built-in working-directory tools executed by the agent loop. Read-only
 //! calls run automatically; anything that writes, moves or deletes first emits
-//! an approval request and waits for the user. The fence lives in
+//! an approval request and waits for the user, unless the conversation's
+//! permission mode covers it (`permissions.rs`). The fence lives in
 //! `WorkspaceStore::fenced`, so a tool never receives a path outside the
 //! selected directory.
 
@@ -19,6 +20,7 @@ use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::chat::ToolCall;
+use crate::permissions::PermissionMode;
 use crate::state::AppState;
 use crate::toolbox::{ToolDefinition, ToolStep};
 
@@ -38,18 +40,21 @@ pub struct ApprovalRequest {
     pub danger: bool,
 }
 
-pub fn available(state: &Arc<AppState>, thread_id: &str) -> bool {
-    if !state.plugins.has_enabled_agent_tools() || !state.toolbox.available() {
-        return false;
-    }
-    let Some(workspace_id) = state.chat.thread_workspace(thread_id) else {
-        return false;
-    };
-    state.workspaces.contains(&workspace_id)
+/// The toolbox is usable when an agent-tools plugin is enabled. Filesystem
+/// recipes additionally need a bound workspace; `web.*` recipes do not, so
+/// plain conversations still get search and page reading.
+pub fn available(state: &AppState) -> bool {
+    state.plugins.has_enabled_agent_tools() && state.toolbox.available()
 }
 
-pub fn definitions(state: &AppState) -> Vec<Value> {
-    definitions_for(&state.toolbox.enabled_tools())
+pub fn definitions(state: &AppState, workspace: bool) -> Vec<Value> {
+    let tools: Vec<ToolDefinition> = state
+        .toolbox
+        .enabled_tools()
+        .into_iter()
+        .filter(|tool| workspace || crate::toolbox::workspace_free(tool))
+        .collect();
+    definitions_for(&tools)
 }
 
 pub fn definitions_for(tools: &[crate::toolbox::ToolDefinition]) -> Vec<Value> {
@@ -67,7 +72,14 @@ pub fn definitions_for(tools: &[crate::toolbox::ToolDefinition]) -> Vec<Value> {
                     schema["additionalProperties"] = json!(true);
                 }
                 if let Some(default) = parameter.default_value.as_ref() {
-                    schema["default"] = json!(default);
+                    schema["default"] = match parameter.kind.as_str() {
+                        "integer" => default
+                            .parse::<i64>()
+                            .map(|value| json!(value))
+                            .unwrap_or_else(|_| json!(default)),
+                        "boolean" => json!(default.eq_ignore_ascii_case("true")),
+                        _ => json!(default),
+                    };
                 }
                 properties.insert(parameter.name.clone(), schema);
                 if parameter.required {
@@ -94,20 +106,55 @@ pub fn definitions_for(tools: &[crate::toolbox::ToolDefinition]) -> Vec<Value> {
 /// injected while tools are allowed: `native` only decides whether the engine
 /// also receives a `tools` schema, so an engine without `tool-use` still gets
 /// the catalog and the ```tool wire format (see `text_tools::parse`).
-pub fn guidance(state: &AppState, workspace: &str, native: bool) -> String {
-    guidance_for(&state.toolbox.enabled_tools(), workspace, native)
+pub fn guidance(
+    state: &AppState,
+    workspace: Option<&str>,
+    native: bool,
+    mode: PermissionMode,
+) -> String {
+    let tools: Vec<ToolDefinition> = state
+        .toolbox
+        .enabled_tools()
+        .into_iter()
+        .filter(|tool| workspace.is_some() || crate::toolbox::workspace_free(tool))
+        .collect();
+    guidance_inner(&tools, workspace, native, mode)
 }
 
-pub fn guidance_for(tools: &[ToolDefinition], workspace: &str, native: bool) -> String {
-    let mut lines = vec![
-        format!("你正在工作目录「{workspace}」里工作。文件工具只能访问这个目录。"),
-        "写入、移动、删除文件前会请用户确认；被拒绝后不要重复请求。".to_string(),
-    ];
+#[cfg(test)]
+pub fn guidance_for(
+    tools: &[ToolDefinition],
+    workspace: &str,
+    native: bool,
+    mode: PermissionMode,
+) -> String {
+    guidance_inner(tools, Some(workspace), native, mode)
+}
+
+fn guidance_inner(
+    tools: &[ToolDefinition],
+    workspace: Option<&str>,
+    native: bool,
+    mode: PermissionMode,
+) -> String {
+    let mut lines = match workspace {
+        Some(workspace) => vec![
+            format!("你正在工作目录「{workspace}」里工作。文件工具只能访问这个目录。"),
+            approval_line(mode),
+        ],
+        None => vec![
+            "当前对话没有绑定工作目录，只有联网工具可用。".to_string(),
+            "联网搜索和读取网页是只读操作；搜索词和网页地址会发送到外部服务。".to_string(),
+        ],
+    };
     if !native {
         lines.push("每次只输出一个 ```tool 代码块，JSON 使用双引号：".to_string());
-        lines.push(
-            "```tool\n{\"name\":\"fs.list\",\"arguments\":{\"path\":\".\"}}\n```".to_string(),
-        );
+        let example = if workspace.is_some() {
+            "{\"name\":\"fs.list\",\"arguments\":{\"path\":\".\"}}"
+        } else {
+            "{\"name\":\"web.search\",\"arguments\":{\"query\":\"今天的新闻\"}}"
+        };
+        lines.push(format!("```tool\n{example}\n```"));
     }
     lines.push("可用工具：".to_string());
     for tool in tools {
@@ -146,11 +193,24 @@ pub fn guidance_for(tools: &[ToolDefinition], workspace: &str, native: bool) -> 
     lines.join("\n")
 }
 
+/// The one line that tells the model when a tool call pauses for the user. It
+/// has to match `request_approval`, or the model stops to ask for permission
+/// the app would never request (or the other way round).
+fn approval_line(mode: PermissionMode) -> String {
+    match mode {
+        PermissionMode::Default => {
+            "写入、移动、删除文件前会请用户确认；被拒绝后不要重复请求。".to_string()
+        }
+        PermissionMode::Autonomous => "本对话是自主模式：写入、新建、复制、移动文件会直接执行，不必先征求同意；删除文件或工具前仍会请用户确认，被拒绝后不要重复请求。".to_string(),
+        PermissionMode::Full => "本对话是完全权限模式：写入、移动、删除文件都会直接执行，不必先征求同意。删除不可恢复，只在用户明确要求时删除。".to_string(),
+    }
+}
+
 pub async fn execute(
     state: &Arc<AppState>,
     thread_id: &str,
     turn_id: &str,
-    workspace_id: &str,
+    workspace: Option<&str>,
     call: &ToolCall,
     cancel: &CancellationToken,
 ) -> String {
@@ -160,6 +220,9 @@ pub async fn execute(
     if !definition.enabled || !state.plugins.has_enabled_agent_tools() {
         return crate::toolbox::refusal(state, &call.name);
     }
+    if workspace.is_none() && !crate::toolbox::workspace_free(&definition) {
+        return "当前对话没有绑定工作目录，文件工具不可用。".into();
+    }
     let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
     let text = if let Some(action) = definition.meta_action.as_deref() {
         execute_meta(state, thread_id, turn_id, call, action, &args, cancel).await
@@ -168,7 +231,7 @@ pub async fn execute(
             state,
             thread_id,
             turn_id,
-            workspace_id,
+            workspace.unwrap_or_default(),
             call,
             &definition,
             &args,
@@ -201,6 +264,15 @@ async fn execute_builtin(
         "fs.copy" => do_copy(state, thread_id, turn_id, workspace, args, cancel).await,
         "fs.move" => do_move(state, thread_id, turn_id, workspace, args, cancel).await,
         "fs.delete" => do_delete(state, thread_id, turn_id, workspace, args, cancel).await,
+        "web.search" => {
+            let query = arg(args, "query").ok_or_else(|| "缺少搜索词。".to_string())?;
+            let count = arg_usize(args, "count", 6);
+            crate::websearch::search(query, count, cancel).await
+        }
+        "web.fetch" => {
+            let url = arg(args, "url").ok_or_else(|| "缺少网址。".to_string())?;
+            crate::websearch::fetch(url, cancel).await
+        }
         other => Err(format!("不支持的工具 {other}")),
     }
 }
@@ -719,11 +791,18 @@ pub fn resolve(state: &Arc<AppState>, id: &str, approved: bool) -> bool {
     }
 }
 
-async fn request_approval(
+pub(crate) async fn request_approval(
     state: &Arc<AppState>,
     request: ApprovalRequest,
     cancel: &CancellationToken,
 ) -> bool {
+    // The conversation's permission mode decides first. A request it covers
+    // runs as if the user had allowed it, and nothing is registered: there is
+    // no dialog to show and nothing left to time out or cancel.
+    let mode = state.chat.thread_permission(&request.thread_id);
+    if mode.auto_approves(request.danger) {
+        return true;
+    }
     let (sender, receiver) = tokio::sync::oneshot::channel();
     state.approvals.lock().insert(request.id.clone(), sender);
     state
@@ -758,6 +837,17 @@ fn arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 
 fn arg_bool(args: &Value, key: &str) -> bool {
     args.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn arg_usize(args: &Value, key: &str, fallback: usize) -> usize {
+    args.get(key)
+        .and_then(|value| {
+            value
+                .as_u64()
+                .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+        })
+        .map(|value| value as usize)
+        .unwrap_or(fallback)
 }
 
 #[derive(Debug, Clone)]
@@ -1270,15 +1360,87 @@ mod tests {
                 .map(Vec::as_slice)
                 .unwrap_or(&[]),
         );
-        let native = guidance_for(&seeds, "/tmp/project", true);
+        let native = guidance_for(&seeds, "/tmp/project", true, PermissionMode::Default);
         assert!(native.contains("可用工具："));
         assert!(native.contains("- fs.list — "));
         assert!(native.contains("tool.create"));
         assert!(!native.contains("```tool"));
 
-        let text = guidance_for(&seeds, "/tmp/project", false);
+        let text = guidance_for(&seeds, "/tmp/project", false, PermissionMode::Default);
         assert!(text.contains("/tmp/project"));
         assert!(text.contains("```tool\n{\"name\":\"fs.list\""));
+    }
+
+    #[test]
+    fn guidance_tracks_the_conversation_permission_mode() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../plugins/com.flashcat.toolbox/plugin.json"
+        ))
+        .unwrap();
+        let seeds = crate::toolbox::from_manifest_values(
+            manifest
+                .get("tools")
+                .and_then(|tools| tools.as_array())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+        );
+
+        let default = guidance_for(&seeds, "/tmp/project", true, PermissionMode::Default);
+        assert!(default.contains("写入、移动、删除文件前会请用户确认"));
+
+        // The prompt must describe what `request_approval` will do: autonomous
+        // still stops before a delete, full never stops.
+        let autonomous = guidance_for(&seeds, "/tmp/project", true, PermissionMode::Autonomous);
+        assert!(autonomous.contains("自主模式"));
+        assert!(autonomous.contains("删除文件或工具前仍会请用户确认"));
+
+        let full = guidance_for(&seeds, "/tmp/project", true, PermissionMode::Full);
+        assert!(full.contains("完全权限模式"));
+        assert!(!full.contains("会请用户确认"));
+    }
+
+    #[test]
+    fn integer_defaults_are_encoded_as_numbers() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../plugins/com.flashcat.web-search/plugin.json"
+        ))
+        .unwrap();
+        let seeds = crate::toolbox::from_manifest_values(
+            manifest
+                .get("tools")
+                .and_then(|tools| tools.as_array())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+        );
+        let rows = definitions_for(&seeds);
+        let search = rows
+            .iter()
+            .find(|row| row["function"]["name"] == "web.search")
+            .unwrap();
+        assert_eq!(
+            search["function"]["parameters"]["properties"]["count"]["default"],
+            6
+        );
+    }
+
+    #[test]
+    fn guidance_without_a_workspace_teaches_web_search() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../plugins/com.flashcat.web-search/plugin.json"
+        ))
+        .unwrap();
+        let seeds = crate::toolbox::from_manifest_values(
+            manifest
+                .get("tools")
+                .and_then(|tools| tools.as_array())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+        );
+        let text = guidance_inner(&seeds, None, false, PermissionMode::Default);
+        assert!(text.contains("没有绑定工作目录"));
+        assert!(text.contains("- web.search — "));
+        assert!(text.contains("```tool\n{\"name\":\"web.search\""));
+        assert!(!text.contains("fs.list"));
     }
 
     #[test]

@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 
 import { bytes, cx, shortModel } from "../lib/format";
+import { isImageModel, isSpeechModel } from "../lib/capabilities";
 import type { EngineView, ModelRow } from "../lib/types";
 import { FamilyMark } from "./FamilyMark";
 import { Icon } from "./Icon";
@@ -47,6 +48,11 @@ export function ModelPicker({
         })),
       )
       .filter(({ model, engine }) => {
+        // Drawing is a capability, not a chat model. Image weights stay out of
+        // the conversation picker; the generate_images tool picks them itself.
+        if (isImageModel(model)) return false;
+        // Same for voice weights: the generate_speech tool owns them.
+        if (isSpeechModel(model)) return false;
         if (!needle) return true;
         return (
           model.id.toLowerCase().includes(needle) ||

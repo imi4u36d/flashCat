@@ -21,7 +21,7 @@ use crate::paths::Paths;
 
 pub const MAXIMUM_TOOLS: usize = 64;
 pub const MAXIMUM_STEPS: usize = 12;
-pub const ALLOWED_OPERATIONS: [&str; 11] = [
+pub const ALLOWED_OPERATIONS: [&str; 13] = [
     "fs.list",
     "fs.read",
     "fs.search",
@@ -33,8 +33,20 @@ pub const ALLOWED_OPERATIONS: [&str; 11] = [
     "fs.stat",
     "filter.extensions",
     "template",
+    "web.search",
+    "web.fetch",
 ];
 pub const WRITE_OPERATIONS: [&str; 5] = ["fs.write", "fs.copy", "fs.move", "fs.mkdir", "fs.delete"];
+
+/// Recipes that only touch the network do not need a workspace, so they stay
+/// available in plain conversations that were never bound to a directory.
+pub fn workspace_free(tool: &ToolDefinition) -> bool {
+    !tool.steps.is_empty()
+        && tool
+            .steps
+            .iter()
+            .all(|step| step.operation.starts_with("web."))
+}
 
 fn default_parameter_type() -> String {
     "string".into()
@@ -750,5 +762,24 @@ mod tests {
             ..ToolStep::default()
         });
         assert!(store.create(tool).is_err());
+    }
+
+    #[test]
+    fn web_search_manifest_exposes_both_tools_without_a_workspace() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../plugins/com.flashcat.web-search/plugin.json"
+        ))
+        .unwrap();
+        let tools = from_manifest_values(
+            manifest
+                .get("tools")
+                .and_then(|tools| tools.as_array())
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+        );
+        assert_eq!(tools.len(), 2);
+        assert!(tools.iter().any(|tool| tool.id == "web.search"));
+        assert!(tools.iter().any(|tool| tool.id == "web.fetch"));
+        assert!(tools.iter().all(workspace_free));
     }
 }

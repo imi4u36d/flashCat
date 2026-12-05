@@ -21,21 +21,44 @@ pub fn parse(text: &str) -> ParsedText {
     let mut visible = text.to_string();
 
     // 1. Explicit blocks: <tool_call>…</tool_call> and ```tool … ```.
-    for (start, end, inner) in blocks(text) {
-        let parsed = calls_from_inner(&inner);
+    let complete = blocks(text);
+    for (start, end, inner) in &complete {
+        let parsed = calls_from_inner(inner);
         if !parsed.is_empty() {
             calls.extend(parsed);
         }
-        ranges.push((start, end));
+        ranges.push((*start, *end));
     }
 
-    // 2. Inkling 2 frame: <|message_model|>NAME<|content_invoke_tool_json|>{…}
+    // 2. An opening tag whose closing tag never arrived. Qwen4 does this under
+    // plain sampling: the JSON is complete and the model fakes a tool response
+    // after it. Treat everything from the tag on as wire format, otherwise the
+    // raw call JSON lands in the transcript.
+    let complete_ranges: Vec<(usize, usize)> = complete
+        .iter()
+        .map(|(start, end, _)| (*start, *end))
+        .collect();
+    if let Some((start, inner)) = open_call(text, &complete_ranges) {
+        let parsed = calls_from_open(inner);
+        if !parsed.is_empty() {
+            calls.extend(parsed);
+        }
+        // Parsed or not, the model has left prose behind an opening tag: drop
+        // the wire tail so it never reaches the transcript.
+        ranges.push((start, text.len()));
+    }
+
+    // 3. `<tool_response>` is the result side of the same wire format; a model
+    // echo of it is never part of the visible answer.
+    ranges.extend(response_blocks(text));
+
+    // 4. Inkling 2 frame: <|message_model|>NAME<|content_invoke_tool_json|>{…}
     if let Some((start, end, call)) = inkling(text) {
         calls.push(call);
         ranges.push((start, end));
     }
 
-    // 3. Mistral / Llama trailing markers.
+    // 5. Mistral / Llama trailing markers.
     for marker in ["[TOOL_CALLS]", "<|python_tag|>"] {
         if let Some(index) = text.find(marker) {
             let tail = &text[index + marker.len()..];
@@ -50,8 +73,14 @@ pub fn parse(text: &str) -> ParsedText {
     }
 
     ranges.sort_by_key(|(start, _)| *start);
-    ranges.dedup_by(|left, right| left.1 <= right.0);
-    for (start, end) in ranges.into_iter().rev() {
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (start, end) in ranges {
+        match merged.last_mut() {
+            Some(last) if start < last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    for (start, end) in merged.into_iter().rev() {
         if start < visible.len() && end <= visible.len() {
             visible.replace_range(start..end, "");
         }
@@ -91,6 +120,51 @@ fn calls_from_inner(inner: &str) -> Vec<ToolCall> {
         return calls_from_value(&value);
     }
     qwen_calls(trimmed)
+}
+
+/// The text after an opening tag may hold prose or a faked tool response after
+/// the call itself, so take the first JSON value instead of requiring the whole
+/// tail to parse.
+fn calls_from_open(inner: &str) -> Vec<ToolCall> {
+    let trimmed = inner.trim_start();
+    if let Some((value, _)) = first_json_value(trimmed) {
+        let calls = calls_from_value(&value);
+        if !calls.is_empty() {
+            return calls;
+        }
+    }
+    qwen_calls(trimmed)
+}
+
+/// The first `<tool_call>` that is not inside a complete block, with the text
+/// after its tag.
+fn open_call<'a>(text: &'a str, complete: &[(usize, usize)]) -> Option<(usize, &'a str)> {
+    const TAG: &str = "<tool_call>";
+    text.match_indices(TAG)
+        .find(|(index, _)| {
+            !complete
+                .iter()
+                .any(|(start, end)| *start <= *index && *index < *end)
+        })
+        .map(|(index, _)| (index, &text[index + TAG.len()..]))
+}
+
+fn response_blocks(text: &str) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    if let Ok(regex) = regex::Regex::new(r"(?s)<tool_response>.*?</tool_response>") {
+        for matched in regex.find_iter(text) {
+            found.push((matched.start(), matched.end()));
+        }
+    }
+    if let Some(index) = text.find("<tool_response>") {
+        if !found
+            .iter()
+            .any(|(start, end)| *start <= index && index < *end)
+        {
+            found.push((index, text.len()));
+        }
+    }
+    found
 }
 
 fn calls_from_value(value: &Value) -> Vec<ToolCall> {
@@ -272,6 +346,28 @@ mod tests {
         assert_eq!(parsed.calls.len(), 1);
         assert_eq!(parsed.calls[0].name, "fs.read");
         assert!(!parsed.visible.contains("TOOL_CALLS"));
+    }
+
+    #[test]
+    fn unclosed_qwen_block_still_runs_and_hides_wire_text() {
+        let text = "会难过呀，那我就要蹲在角落里画圈圈了。不过你舍不得删我对不对？<tool_call>\n{\"name\":\"memory.save\",\"arguments\":{\"content\":\"傍晚聊到删除\",\"category\":\"moment\"}}\n```\n\nThe above memory.save tool call is valid.";
+        let parsed = parse(text);
+        assert_eq!(parsed.calls.len(), 1);
+        assert_eq!(parsed.calls[0].name, "memory.save");
+        let args: Value = serde_json::from_str(&parsed.calls[0].arguments).unwrap();
+        assert_eq!(args["category"], "moment");
+        assert_eq!(
+            parsed.visible,
+            "会难过呀，那我就要蹲在角落里画圈圈了。不过你舍不得删我对不对？"
+        );
+    }
+
+    #[test]
+    fn tool_response_echo_is_stripped() {
+        let text = "查完了。\n<tool_response>\n{\"ok\":true}\n</tool_response>";
+        let parsed = parse(text);
+        assert!(parsed.calls.is_empty());
+        assert_eq!(parsed.visible, "查完了。");
     }
 
     #[test]

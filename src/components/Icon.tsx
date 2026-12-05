@@ -21,6 +21,7 @@ export type IconName =
   | "arrowDown"
   | "arrowLeft"
   | "play"
+  | "speaker"
   | "stop"
   | "power"
   | "refresh"
@@ -60,7 +61,10 @@ export type IconName =
   | "circleDashed"
   | "dots"
   | "filter"
-  | "slash";
+  | "slash"
+  | "brain"
+  | "heart"
+  | "persona";
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
   name: IconName;
@@ -124,6 +128,12 @@ const paths: Record<IconName, ReactNode> = {
   arrowDown: <path d="M12 5v14m0 0 6-6m-6 6-6-6" />,
   arrowLeft: <path d="M19 12H5m0 0 6-6m-6 6 6 6" />,
   play: <path d="M8 5.6v12.8c0 .7.8 1.1 1.4.7l10-6.4a.85.85 0 0 0 0-1.4l-10-6.4A.85.85 0 0 0 8 5.6Z" fill="currentColor" stroke="none" />,
+  speaker: (
+    <>
+      <path d="M4 9.4h3.1l4.1-3.3a.7.7 0 0 1 1.1.55v10.7a.7.7 0 0 1-1.1.55L7.1 14.6H4a.7.7 0 0 1-.7-.7V10.1a.7.7 0 0 1 .7-.7Z" />
+      <path d="M15.2 9.1a4 4 0 0 1 0 5.8M17.7 6.7a7.4 7.4 0 0 1 0 10.6" />
+    </>
+  ),
   stop: <rect x="7" y="7" width="10" height="10" rx="1.6" fill="currentColor" stroke="none" />,
   power: (
     <>
@@ -309,6 +319,22 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <rect x="4" y="4.5" width="16" height="15" rx="3.5" />
       <path d="M14.2 8.5 9.8 15.5" />
+    </>
+  ),
+  brain: (
+    <>
+      <path d="M12 5.2a3.2 3.2 0 0 0-6.2 1.2A2.8 2.8 0 0 0 4 9.1c0 1 .5 1.9 1.3 2.4a3 3 0 0 0 1 5.2 2.9 2.9 0 0 0 5.7.5V5.2Z" />
+      <path d="M12 5.2a3.2 3.2 0 0 1 6.2 1.2 2.8 2.8 0 0 1 1.8 2.7c0 1-.5 1.9-1.3 2.4a3 3 0 0 1-1 5.2 2.9 2.9 0 0 1-5.7.5" />
+      <path d="M8.5 9.3c.6.4 1.3.4 1.9 0M15.5 9.3c-.6.4-1.3.4-1.9 0M8.2 13.8c.7-.3 1.5-.2 2.1.3M15.8 13.8c-.7-.3-1.5-.2-2.1.3" />
+    </>
+  ),
+  heart: (
+    <path d="M12 20.2s-7.2-4.6-8.6-9.2C2.4 7.7 4.5 4.8 7.6 4.8c1.9 0 3.5 1 4.4 2.5.9-1.5 2.5-2.5 4.4-2.5 3.1 0 5.2 2.9 4.2 6.2-1.4 4.6-8.6 9.2-8.6 9.2Z" />
+  ),
+  persona: (
+    <>
+      <circle cx="12" cy="8.2" r="3.4" />
+      <path d="M5.2 19.6c0-3.3 3-5.6 6.8-5.6s6.8 2.3 6.8 5.6" />
     </>
   ),
 };

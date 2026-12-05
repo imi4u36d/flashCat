@@ -1135,6 +1135,19 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                             if !delta_calls.is_empty() {
                                 merge_tool_calls(&mut round_calls, delta_calls);
                                 pending_tools = true;
+                                // Argument deltas are generated tokens too: an
+                                // fs.write call carries a whole file of prose.
+                                // Feed them to the meter so the live decode rate
+                                // keeps tracking instead of going stale.
+                                for call in delta_calls {
+                                    if let Some(arguments) = call
+                                        .get("function")
+                                        .and_then(|function| function.get("arguments"))
+                                        .and_then(Value::as_str)
+                                    {
+                                        state.meter.add_text(&meter_id, arguments);
+                                    }
+                                }
                             }
                         }
                         if let Some(reason) = delta.get("finish_reason").and_then(Value::as_str) {

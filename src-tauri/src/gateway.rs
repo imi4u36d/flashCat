@@ -509,20 +509,38 @@ impl MeterWalk {
                         .get("reasoning_content")
                         .and_then(Value::as_str)
                         .unwrap_or("");
-                    if (!piece.is_empty() || !reasoning.is_empty()) && self.first_token.is_none() {
+                    // Tool arguments are decoded tokens as well; a write call
+                    // streams a whole file through this delta field.
+                    let arguments: String = delta
+                        .get("tool_calls")
+                        .and_then(Value::as_array)
+                        .map(|calls| {
+                            calls
+                                .iter()
+                                .filter_map(|call| {
+                                    call.get("function")
+                                        .and_then(|function| function.get("arguments"))
+                                        .and_then(Value::as_str)
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if (!piece.is_empty() || !reasoning.is_empty() || !arguments.is_empty())
+                        && self.first_token.is_none()
+                    {
                         self.first_token = Some(now_seconds());
                         self.state.meter.first_token(&self.meter);
                     }
-                    let tokens = ((piece.chars().count() + reasoning.chars().count()) as u64)
+                    let chars = piece.chars().count()
+                        + reasoning.chars().count()
+                        + arguments.chars().count();
+                    let tokens = (chars as u64)
                         .div_ceil(3)
-                        .max(if piece.is_empty() && reasoning.is_empty() {
-                            0
-                        } else {
-                            1
-                        });
+                        .max(if chars == 0 { 0 } else { 1 });
                     self.content_tokens = self.content_tokens.saturating_add(tokens);
                     self.state.meter.add_text(&self.meter, piece);
                     self.state.meter.add_text(&self.meter, reasoning);
+                    self.state.meter.add_text(&self.meter, &arguments);
                 }
             }
         }

@@ -14,7 +14,6 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
@@ -323,7 +322,7 @@ impl PackInstaller {
         if !expected.is_empty() {
             let actual = {
                 let path = archive.clone();
-                tauri::async_runtime::spawn_blocking(move || sha256_file(&path))
+                tauri::async_runtime::spawn_blocking(move || crate::hashing::sha256_file(&path))
                     .await
                     .map_err(|error| error.to_string())??
             };
@@ -918,21 +917,6 @@ async fn download_archive(
     Ok(())
 }
 
-fn sha256_file(path: &Path) -> Result<String, String> {
-    use std::io::Read;
-    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut hash = Sha256::new();
-    let mut buffer = vec![0u8; 1024 * 1024];
-    loop {
-        let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
-        if read == 0 {
-            break;
-        }
-        hash.update(&buffer[..read]);
-    }
-    Ok(hex::encode(hash.finalize()))
-}
-
 fn unpack_pack(
     archive_path: &Path,
     extract_dir: &Path,
@@ -1124,7 +1108,7 @@ mod tests {
         let path = dir.join("abc.txt");
         std::fs::write(&path, b"abc").unwrap();
         assert_eq!(
-            sha256_file(&path).unwrap(),
+            crate::hashing::sha256_file(&path).unwrap(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         let _ = std::fs::remove_dir_all(dir);

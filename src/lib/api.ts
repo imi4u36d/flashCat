@@ -31,6 +31,7 @@ import type {
   MetricsSnapshot,
   PluginView,
   Recommendation,
+  RepoInstall,
   RuntimeView,
   SendReceipt,
   Settings,
@@ -145,26 +146,36 @@ export const api = {
     engine: string,
     repo: string,
     variant?: string | null,
+    companion?: string | null,
     source?: string | null,
+    update?: boolean | null,
   ) =>
     call<DownloadTask>("download_model", {
       engine,
       repo,
       variant: variant ?? null,
+      companion: companion ?? null,
       source: source ?? null,
+      update: update ?? null,
     }),
   downloadSharedModel: (
     engines: string[],
     repo: string,
     variant?: string | null,
+    companion?: string | null,
     source?: string | null,
+    update?: boolean | null,
   ) =>
     call<DownloadTask>("download_shared_model", {
       engines,
       repo,
       variant: variant ?? null,
+      companion: companion ?? null,
       source: source ?? null,
+      update: update ?? null,
     }),
+  repoInstalls: (repo: string) =>
+    call<RepoInstall[]>("repo_installs", { repo }),
   deleteSharedModel: (repo: string) =>
     call<void>("delete_shared_model", { repo }),
   sharedModels: () =>

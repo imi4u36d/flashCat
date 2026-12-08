@@ -323,6 +323,22 @@ export interface HubVariant {
   id: string;
   label: string;
   bytes: number;
+  parts: number;
+  missingParts: number;
+}
+
+export interface HubCompanionOption {
+  id: string;
+  label: string;
+  bytes: number;
+  recommended: boolean;
+}
+
+export interface HubCompanion {
+  kind: "ngram" | string;
+  label: string;
+  required: boolean;
+  options: HubCompanionOption[];
 }
 
 export interface HubRepo {
@@ -331,6 +347,7 @@ export interface HubRepo {
   size: number;
   files: HubFile[];
   variants: HubVariant[];
+  companions: HubCompanion[];
   requiresVariant: boolean;
   gated: boolean;
   tags: string[];
@@ -681,8 +698,29 @@ export interface DownloadTask {
   error: string | null;
   shared: string[] | null;
   source: DownloadSource | string | null;
+  companion: string | null;
+  dedicated: boolean;
+  /// This run diffs an installed copy and transfers only changed files.
+  updating: boolean;
+  /// "verifying" while local files are hashed to decide an update.
+  phase: string;
   startedAt: number;
   updatedAt: number;
+}
+
+/// One local copy of a Hub repository, with the selection it was downloaded
+/// with, so the model square can offer an incremental update.
+export interface RepoInstall {
+  engine: string | null;
+  shared: boolean;
+  destination: string;
+  variant: string | null;
+  companion: string | null;
+  source: DownloadSource | string | null;
+  complete: boolean;
+  modified: number;
+  /// Top-level file names of the installed copy.
+  files: string[];
 }
 
 export interface Hardware {

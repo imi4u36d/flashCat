@@ -25,6 +25,7 @@ import type {
   HubItem,
   HubPage,
   HubRepo,
+  RepoInstall,
 } from "../lib/types";
 import { useApp } from "../store";
 
@@ -64,9 +65,11 @@ export function HubSheet({
   const [result, setResult] = useState<HubPage | null>(null);
   const [loading, setLoading] = useState(false);
   const [selectedRepo, setSelectedRepo] = useState<HubRepo | null>(null);
+  const [installs, setInstalls] = useState<RepoInstall[]>([]);
   const [repoLoading, setRepoLoading] = useState(false);
   const [targetEngine, setTargetEngine] = useState<string>("");
   const [variant, setVariant] = useState("");
+  const [companion, setCompanion] = useState("");
   const [starting, setStarting] = useState(false);
   const [sharedMode, setSharedMode] = useState(false);
   const [sharedTargets, setSharedTargets] = useState<string[]>([]);
@@ -143,6 +146,7 @@ export function HubSheet({
   useEffect(() => {
     if (!open) {
       setSelectedRepo(null);
+      setInstalls([]);
       setQuery("");
       setPageIndex(0);
       setAutoTried(false);
@@ -152,8 +156,12 @@ export function HubSheet({
   const openRepo = async (item: HubItem) => {
     setRepoLoading(true);
     try {
-      const repo = await api.hubRepo(item.id, source);
+      const [repo, localInstalls] = await Promise.all([
+        api.hubRepo(item.id, source),
+        api.repoInstalls(item.id).catch(() => [] as RepoInstall[]),
+      ]);
       setSelectedRepo(repo);
+      setInstalls(localInstalls);
       const compatible = installed.filter(
         (engine) =>
           source !== "modelScope" || sharedMode || engine.id !== "splash",
@@ -162,17 +170,79 @@ export function HubSheet({
         compatible.some((engine) => engine.id === id),
       );
       const fallback = compatible.find((engine) => engine.id === selectedEngineId)?.id;
-      setTargetEngine(suggested ?? fallback ?? compatible[0]?.id ?? "");
       const first = suggested ?? fallback ?? compatible[0]?.id ?? "";
-      setSharedTargets(first ? [first] : []);
-      setSharedMode(false);
-      setVariant(repo.variants[0]?.id ?? "");
+      // An installed copy already has a chosen build and destination;
+      // preselect both so "检查更新" updates it in place instead of silently
+      // switching variants or downloading a second copy.
+      const local = localInstalls.find((row) => row.complete) ?? localInstalls[0];
+      const localEngine =
+        local?.engine && compatible.some((engine) => engine.id === local.engine)
+          ? local.engine
+          : null;
+      setTargetEngine(localEngine ?? suggested ?? fallback ?? compatible[0]?.id ?? "");
+      if (localInstalls.some((row) => row.shared)) {
+        setSharedMode(true);
+        let targets = first ? [first] : [];
+        try {
+          const shared = (await api.sharedModels()).find(
+            (row) => row.repo.toLowerCase() === item.id.toLowerCase(),
+          );
+          const granted = (shared?.engines ?? []).filter((id) =>
+            compatible.some((engine) => engine.id === id),
+          );
+          if (granted.length > 0) targets = granted;
+        } catch {
+          // The local scan is enough to offer the update; keep the fallback.
+        }
+        setSharedTargets(targets);
+      } else {
+        setSharedMode(false);
+        setSharedTargets(first ? [first] : []);
+      }
+      const names = (local?.files ?? [])
+        .filter((name) => !/ngram|mmproj|projector/i.test(name))
+        .map((name) => name.toUpperCase());
+      const detectedVariant =
+        repo.variants
+          .filter((row) => names.some((name) => name.includes(row.id.toUpperCase())))
+          .sort((left, right) => right.id.length - left.id.length)[0]?.id ?? null;
+      const installedVariant =
+        local?.variant && repo.variants.some((row) => row.id === local.variant)
+          ? local.variant
+          : null;
+      setVariant(installedVariant ?? detectedVariant ?? repo.variants[0]?.id ?? "");
+      const group = repo.companions[0];
+      const installedCompanion =
+        local?.companion &&
+        repo.companions.some((row) =>
+          row.options.some((option) => option.id === local.companion),
+        )
+          ? local.companion
+          : null;
+      setCompanion(
+        installedCompanion ?? (group?.required ? (group.options[0]?.id ?? "") : ""),
+      );
     } catch (error) {
       toast("error", errorMessage(error));
     } finally {
       setRepoLoading(false);
     }
   };
+
+  const installedRepo = installs.length > 0;
+  const selectedVariant = selectedRepo?.variants.find((row) => row.id === variant);
+  const companionBytes =
+    selectedRepo?.companions.reduce((total, group) => {
+      const option = group.options.find((row) => row.id === companion);
+      return total + (option?.bytes ?? 0);
+    }, 0) ?? 0;
+  const downloadBytes =
+    (selectedVariant?.bytes ?? selectedRepo?.size ?? 0) + companionBytes;
+  const missingCompanion =
+    selectedRepo?.companions.some(
+      (group) =>
+        group.required && !group.options.some((option) => option.id === companion),
+    ) ?? false;
 
   const download = async () => {
     if (!selectedRepo) return;
@@ -191,15 +261,31 @@ export function HubSheet({
           sharedTargets,
           selectedRepo.id,
           variant || null,
+          companion || null,
           source,
+          installedRepo,
         );
         toast(
           "info",
-          `开始共享下载 ${selectedRepo.id}，授权 ${sharedTargets.length} 个引擎`,
+          installedRepo
+            ? `开始检查更新 ${selectedRepo.id}，只下载有变化的文件`
+            : `开始共享下载 ${selectedRepo.id}，授权 ${sharedTargets.length} 个引擎`,
         );
       } else {
-        await api.downloadModel(targetEngine, selectedRepo.id, variant || null, source);
-        toast("info", `开始下载 ${selectedRepo.id}`);
+        await api.downloadModel(
+          targetEngine,
+          selectedRepo.id,
+          variant || null,
+          companion || null,
+          source,
+          installedRepo,
+        );
+        toast(
+          "info",
+          installedRepo
+            ? `开始检查更新 ${selectedRepo.id}，只下载有变化的文件`
+            : `开始下载 ${selectedRepo.id}`,
+        );
       }
       setSelectedRepo(null);
       onClose();
@@ -274,6 +360,7 @@ export function HubSheet({
                   </span>
                   <Tag>{selectedRepo.format.toUpperCase()}</Tag>
                   {selectedRepo.gated ? <Pill tone="warn">受限仓库</Pill> : null}
+                  {installedRepo ? <Pill tone="good">已安装</Pill> : null}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-ink3">
                   <span className="font-mono">{bytes(selectedRepo.size)}</span>
@@ -283,6 +370,14 @@ export function HubSheet({
                     <>
                       <span>·</span>
                       <span>{selectedRepo.library}</span>
+                    </>
+                  ) : null}
+                  {installedRepo ? (
+                    <>
+                      <span>·</span>
+                      <span className="text-accent">
+                        更新时只替换有变化的文件
+                      </span>
                     </>
                   ) : null}
                 </div>
@@ -298,7 +393,7 @@ export function HubSheet({
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-ink">选择 GGUF 量化</span>
                 <span className="text-[9.5px] text-ink3">
-                  {selectedRepo.variants.length} 个文件
+                  {selectedRepo.variants.length} 个量化
                 </span>
               </div>
               <div className="max-h-[220px] space-y-1 overflow-y-auto pr-1">
@@ -325,6 +420,11 @@ export function HubSheet({
                     <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink">
                       {row.label}
                     </span>
+                    {row.parts > 1 || row.missingParts > 0 ? (
+                      <span className="shrink-0 rounded-full bg-well px-1.5 py-0.5 text-[9px] text-ink3">
+                        {row.parts}/{row.parts + row.missingParts} 分片
+                      </span>
+                    ) : null}
                     <span className="shrink-0 font-mono text-[10px] text-ink3">
                       {bytes(row.bytes)}
                     </span>
@@ -333,6 +433,88 @@ export function HubSheet({
               </div>
             </div>
           ) : null}
+
+          {selectedRepo.companions.map((group) => (
+            <div key={group.kind}>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-ink">{group.label}</span>
+                <span className="text-[9.5px] text-ink3">
+                  {group.required ? "必需 · 补齐缺失分片" : "可选"}
+                </span>
+              </div>
+              {group.required ? (
+                <p className="mb-1.5 text-[10px] leading-4 text-ink3">
+                  这个仓库的量化只发布第 1 分片，第 2 分片是共用的 n-gram 表；下载时会按所选量化改名成
+                  -00002-of-00002.gguf 放进同一目录。
+                </p>
+              ) : null}
+              <div className="max-h-[160px] space-y-1 overflow-y-auto pr-1">
+                {group.required ? null : (
+                  <button
+                    type="button"
+                    onClick={() => setCompanion("")}
+                    className={cx(
+                      "flex w-full items-center gap-3 rounded-[9px] border px-3 py-2 text-left",
+                      companion === ""
+                        ? "border-accent-line bg-accent-soft"
+                        : "border-line hover:border-line-strong",
+                    )}
+                  >
+                    <span
+                      className={cx(
+                        "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+                        companion === ""
+                          ? "border-accent bg-accent text-on-accent"
+                          : "border-line-strong",
+                      )}
+                    >
+                      {companion === "" ? (
+                        <Icon name="check" size={8} strokeWidth={3} />
+                      ) : null}
+                    </span>
+                    <span className="flex-1 text-[11px] text-ink">不附带</span>
+                  </button>
+                )}
+                {group.options.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => setCompanion(option.id)}
+                    className={cx(
+                      "flex w-full items-center gap-3 rounded-[9px] border px-3 py-2 text-left",
+                      companion === option.id
+                        ? "border-accent-line bg-accent-soft"
+                        : "border-line hover:border-line-strong",
+                    )}
+                  >
+                    <span
+                      className={cx(
+                        "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+                        companion === option.id
+                          ? "border-accent bg-accent text-on-accent"
+                          : "border-line-strong",
+                      )}
+                    >
+                      {companion === option.id ? (
+                        <Icon name="check" size={8} strokeWidth={3} />
+                      ) : null}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink">
+                      {option.label}
+                    </span>
+                    {option.recommended ? (
+                      <span className="shrink-0 rounded-full border border-accent-line bg-accent-soft px-1.5 py-0.5 text-[9px] text-accent">
+                        推荐
+                      </span>
+                    ) : null}
+                    <span className="shrink-0 font-mono text-[10px] text-ink3">
+                      {bytes(option.bytes)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
 
           <div className="rounded-[10px] border border-line bg-well/30 px-3 py-2.5">
             <div className="flex items-center justify-between gap-3">
@@ -440,12 +622,13 @@ export function HubSheet({
               loading={starting}
               disabled={
                 Boolean(selectedRepo.error) ||
+                missingCompanion ||
                 (!sharedMode && !targetEngine) ||
                 (sharedMode && sharedTargets.length === 0)
               }
               onClick={() => void download()}
             >
-              下载 {bytes(selectedRepo.size)}
+              {installedRepo ? "检查更新" : `下载 ${bytes(downloadBytes)}`}
             </Button>
           </div>
         </div>

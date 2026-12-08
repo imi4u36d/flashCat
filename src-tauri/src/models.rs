@@ -73,11 +73,17 @@ pub fn installed_models_with_drafts(
     engine: &str,
     layout: ModelLayout,
 ) -> Vec<ModelRow> {
-    let root = paths.engine_models_dir(engine);
-    let mut rows = Vec::new();
+    let mut rows: Vec<ModelRow> = Vec::new();
     let shared_root = paths.shared_models_dir();
-    let entries = std::fs::read_dir(&root).ok();
-    if let Some(entries) = entries {
+    let roots = if engine == "splash" {
+        splash_model_roots(paths)
+    } else {
+        vec![paths.engine_models_dir(engine)]
+    };
+    for root in &roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
         match layout {
             ModelLayout::Nested => {
                 for owner in entries.flatten() {
@@ -106,6 +112,9 @@ pub fn installed_models_with_drafts(
                             continue;
                         };
                         let id = format!("{owner_name}/{repo_name}");
+                        if rows.iter().any(|row| row.id == id) {
+                            continue;
+                        }
                         let shared = crate::sharing::is_shared_link(&repo_path, &shared_root);
                         rows.push(row_for(&id, engine, &repo_path, shared));
                     }
@@ -123,83 +132,87 @@ pub fn installed_models_with_drafts(
                     let Some(name) = clean_name(&path) else {
                         continue;
                     };
+                    if rows.iter().any(|row| row.id == name) {
+                        continue;
+                    }
                     let shared = crate::sharing::is_shared_link(&path, &shared_root);
                     rows.push(row_for(&name, engine, &path, shared));
                 }
             }
         }
-        if engine == "splash" {
-            // Splash keeps prepared assemblies in hidden `.resolved/<hash>` (and a
-            // selected copy under `.selections/<hash>`). Their `model.json` carries
-            // the hub id the launcher takes, so the app must surface them instead of
-            // treating the folder as empty.
-            let mut roots = vec![paths.engine_models_dir(engine)];
-            if paths.models_dir(engine) != paths.engine_models_dir(engine) {
-                roots.push(paths.models_dir(engine));
-            }
-            for root in roots {
-                for folder in [".resolved", ".selections"] {
-                    let root = root.join(folder);
-                    let Ok(entries) = std::fs::read_dir(&root) else {
+    }
+    if engine == "splash" {
+        // Splash keeps prepared assemblies in hidden `.resolved/<hash>` (and a
+        // selected copy under `.selections/<hash>`). Their `model.json` carries
+        // the hub id the launcher takes, so the app must surface them instead of
+        // treating the folder as empty.
+        for root in roots {
+            for folder in [".resolved", ".selections"] {
+                let root = root.join(folder);
+                let Ok(entries) = std::fs::read_dir(&root) else {
+                    continue;
+                };
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if !path.is_dir() {
+                        continue;
+                    }
+                    let Ok(text) = std::fs::read_to_string(path.join("model.json")) else {
                         continue;
                     };
-                    for entry in entries.flatten() {
-                        let path = entry.path();
-                        if !path.is_dir() {
-                            continue;
-                        }
-                        let Ok(text) = std::fs::read_to_string(path.join("model.json")) else {
-                            continue;
-                        };
-                        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-                            continue;
-                        };
-                        let Some(id) = value.get("model").and_then(serde_json::Value::as_str)
-                        else {
-                            continue;
-                        };
-                        if rows.iter().any(|row| row.id == id) {
-                            continue;
-                        }
-                        let bytes = value
-                            .get("files")
-                            .and_then(serde_json::Value::as_object)
-                            .map(|files| {
-                                files
-                                    .values()
-                                    .filter_map(|file| {
-                                        file.get("bytes").and_then(serde_json::Value::as_u64)
-                                    })
-                                    .sum()
-                            })
-                            .unwrap_or_else(|| directory_size(&path));
-                        let modified = std::fs::metadata(&path)
-                            .and_then(|metadata| metadata.modified())
-                            .ok()
-                            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                            .map(|duration| duration.as_secs_f64())
-                            .unwrap_or_default();
-                        let base = id.rsplit('/').next().unwrap_or(id);
-                        rows.push(ModelRow {
-                            id: id.to_string(),
-                            engine: engine.to_string(),
-                            name: base.to_string(),
-                            path: path.display().to_string(),
-                            bytes,
-                            modified,
-                            quantization: quant_token(base),
-                            family: Some(
-                                value
-                                    .get("family")
-                                    .and_then(serde_json::Value::as_str)
-                                    .map(str::to_string)
-                                    .or_else(|| family_name(base))
-                                    .unwrap_or_else(|| "Splash".to_string()),
-                            ),
-                            capabilities: model_capabilities(&path, base),
-                            shared: false,
-                        });
+                    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+                        continue;
+                    };
+                    let Some(id) = value.get("model").and_then(serde_json::Value::as_str) else {
+                        continue;
+                    };
+                    // A local profile's preparation records the target path,
+                    // not a Hub id: the folder or shared link it serves is
+                    // already a row of its own.
+                    if Path::new(id).is_absolute() || id.ends_with(".gguf") {
+                        continue;
                     }
+                    if rows.iter().any(|row| row.id == id) {
+                        continue;
+                    }
+                    let bytes = value
+                        .get("files")
+                        .and_then(serde_json::Value::as_object)
+                        .map(|files| {
+                            files
+                                .values()
+                                .filter_map(|file| {
+                                    file.get("bytes").and_then(serde_json::Value::as_u64)
+                                })
+                                .sum()
+                        })
+                        .unwrap_or_else(|| directory_size(&path));
+                    let modified = std::fs::metadata(&path)
+                        .and_then(|metadata| metadata.modified())
+                        .ok()
+                        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|duration| duration.as_secs_f64())
+                        .unwrap_or_default();
+                    let base = id.rsplit('/').next().unwrap_or(id);
+                    rows.push(ModelRow {
+                        id: id.to_string(),
+                        engine: engine.to_string(),
+                        name: base.to_string(),
+                        path: path.display().to_string(),
+                        bytes,
+                        modified,
+                        quantization: quant_token(base),
+                        family: Some(
+                            value
+                                .get("family")
+                                .and_then(serde_json::Value::as_str)
+                                .map(str::to_string)
+                                .or_else(|| family_name(base))
+                                .unwrap_or_else(|| "Splash".to_string()),
+                        ),
+                        capabilities: model_capabilities(&path, base),
+                        shared: false,
+                    });
                 }
             }
         }
@@ -402,7 +415,15 @@ pub fn quant_token(name: &str) -> Option<String> {
         "Q5_K_M",
         "Q6_K",
         "Q8_0",
+        "IQ3_XXS",
         "IQ3_S",
+        "IQ2_XXS",
+        "IQ2_XS",
+        "IQ2_S",
+        "IQ1_M",
+        "IQ1_S",
+        "Q2_K_XL",
+        "Q2_K",
         "IQ4_XS",
         "Q2_0",
         "BF16",
@@ -487,6 +508,141 @@ pub fn draft_directory(path: &Path) -> Option<PathBuf> {
         return Some(path.to_path_buf());
     }
     draft_child(path)
+}
+
+/// The family prefix a DFlash2 head's repository name carries: the name up to
+/// its `DFlash` marker (`Qwen4-35B-A3B-Dflash2` -> `Qwen4-35B-A3B`). A head
+/// named without one (a bare `DFlash2-Draft`) belongs to no family.
+fn draft_family(name: &str) -> Option<&str> {
+    let index = name.to_ascii_lowercase().find("dflash")?;
+    let prefix = name[..index].trim_end_matches(['-', '_', '.', ' ', '/']);
+    (!prefix.is_empty()).then_some(prefix)
+}
+
+/// Heads whose repository is named after another model than the family it
+/// serves, as the Splash pack's `install/families.py` lists them: the
+/// `Qwen3.5-122B-A10B` family's head is `incoai/Ornith-1.5-122B-DFlash2`, a
+/// fine-tune of it.
+const DRAFT_FAMILY_ALIASES: &[(&str, &str)] = &[("ornith-1.5-122b", "qwen3.5-122b-a10b")];
+
+/// The family name followed by nothing or a separator, so `Qwen4-35B-A3B`
+/// matches `Qwen4-35B-A3B-GSQ-RCO-IQ3_S` but not `Qwen4-35B-A3BX`.
+fn starts_with_family(target: &str, family: &str) -> bool {
+    target
+        .strip_prefix(family)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '_', '.', ' ']))
+}
+
+/// Whether `target` (already lowercase) is a model of the family named by a
+/// draft repository, directly or through one of the pack's aliases.
+fn family_matches(target: &str, family: &str) -> bool {
+    let family = family.to_ascii_lowercase();
+    starts_with_family(target, &family)
+        || DRAFT_FAMILY_ALIASES.iter().any(|(head, target_family)| {
+            *head == family && starts_with_family(target, target_family)
+        })
+}
+
+/// Standalone DFlash2 drafts installed as repositories of their own under an
+/// engine's model roots, as their ids and directories. The model list hides
+/// them (`is_draft_model`), but Splash serves one when `--draft` names it.
+fn installed_drafts(paths: &Paths, engine: &str, layout: ModelLayout) -> Vec<(String, PathBuf)> {
+    let roots = if engine == "splash" {
+        splash_model_roots(paths)
+    } else {
+        vec![paths.engine_models_dir(engine)]
+    };
+    let mut drafts = Vec::new();
+    for root in &roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        match layout {
+            ModelLayout::Nested => {
+                for owner in entries.flatten() {
+                    let owner_path = owner.path();
+                    if !owner_path.is_dir() {
+                        continue;
+                    }
+                    let Some(owner_name) = clean_name(&owner_path) else {
+                        continue;
+                    };
+                    let Ok(repos) = std::fs::read_dir(&owner_path) else {
+                        continue;
+                    };
+                    for repo in repos.flatten() {
+                        let repo_path = repo.path();
+                        if !repo_path.is_dir() {
+                            continue;
+                        }
+                        let Some(repo_name) = clean_name(&repo_path) else {
+                            continue;
+                        };
+                        let id = format!("{owner_name}/{repo_name}");
+                        if !is_draft_model(&id) {
+                            continue;
+                        }
+                        if let Some(directory) = draft_directory(&repo_path) {
+                            drafts.push((id, directory));
+                        }
+                    }
+                }
+            }
+            ModelLayout::Flat | ModelLayout::External => {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if !path.is_dir() {
+                        continue;
+                    }
+                    let Some(name) = clean_name(&path) else {
+                        continue;
+                    };
+                    if !is_draft_model(&name) {
+                        continue;
+                    }
+                    if let Some(directory) = draft_directory(&path) {
+                        drafts.push((name, directory));
+                    }
+                }
+            }
+        }
+    }
+    drafts
+}
+
+/// The installed DFlash2 head released for `model`'s family. A head downloaded
+/// on its own lives beside the target as another repository
+/// (`RadixArk/Qwen4-35B-A3B-Dflash2`), not inside its folder, so Auto must find
+/// it by family name to pass `--draft`; without one Splash refuses to prepare
+/// local files, as it may not reach the Hub for the family's released head.
+fn matching_installed_draft(
+    paths: &Paths,
+    engine: &str,
+    layout: ModelLayout,
+    model: &str,
+) -> Option<PathBuf> {
+    if engine != "splash" {
+        return None;
+    }
+    let base = model.rsplit('/').next().unwrap_or(model);
+    let base = base.split(':').next().unwrap_or(base);
+    let target = base.to_ascii_lowercase();
+    let mut matches: Vec<(String, PathBuf)> = installed_drafts(paths, engine, layout)
+        .into_iter()
+        .filter(|(id, _)| {
+            let name = id.rsplit('/').next().unwrap_or(id);
+            draft_family(name).is_some_and(|family| family_matches(&target, family))
+        })
+        .collect();
+    // Several quants of one head can be installed: the shortest repository
+    // name is the family's release rather than a conversion of it.
+    matches.sort_by(|left, right| {
+        left.0
+            .len()
+            .cmp(&right.0.len())
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    matches.into_iter().next().map(|(_, directory)| directory)
 }
 
 fn draft_path_allowed(paths: &Paths, path: &Path) -> bool {
@@ -694,6 +850,7 @@ pub fn splash_launch_arguments(
     paths: &Paths,
     engine: &str,
     layout: ModelLayout,
+    model: &str,
     files: &SplashLaunchFiles,
     choice: &DraftChoice,
     engine_draft: Option<&str>,
@@ -707,14 +864,13 @@ pub fn splash_launch_arguments(
         }
     }
     let (draft, warning) = if dflash_enabled {
-        resolve_draft_choice(
-            paths,
-            engine,
-            layout,
-            choice,
-            engine_draft,
-            files.draft.clone(),
-        )
+        // A head installed beside the target is found by family, so Auto
+        // works for a model whose folder carries no `draft` child.
+        let automatic = files
+            .draft
+            .clone()
+            .or_else(|| matching_installed_draft(paths, engine, layout, model));
+        resolve_draft_choice(paths, engine, layout, choice, engine_draft, automatic)
     } else {
         (None, None)
     };
@@ -771,15 +927,28 @@ pub fn draft_options(
     } else {
         None
     };
-    let automatic = engine_auto.clone().or(model_auto);
-    let auto_kind = if engine_auto.is_some() {
-        "engine"
-    } else if assembly.is_some() {
-        "assembly"
-    } else if shared.is_some() {
-        "shared"
+    let standalone_auto = if model_auto.is_none() {
+        matching_installed_draft(paths, engine, layout, model)
     } else {
-        "model"
+        None
+    };
+    let (automatic, auto_kind) = if let Some(path) = engine_auto {
+        (Some(path), "engine")
+    } else if let Some(path) = model_auto {
+        (
+            Some(path),
+            if assembly.is_some() {
+                "assembly"
+            } else if shared.is_some() {
+                "shared"
+            } else {
+                "model"
+            },
+        )
+    } else if let Some(path) = standalone_auto {
+        (Some(path), "installed")
+    } else {
+        (None, "model")
     };
     let automatic_view = automatic.as_ref().map(|path| DraftOptionView {
         id: "auto".into(),
@@ -787,6 +956,7 @@ pub fn draft_options(
             "engine" => "引擎设置的草稿头",
             "assembly" => "装配内置草稿头",
             "shared" => "共享权重自带草稿头",
+            "installed" => "已安装的草稿头",
             _ => "模型自带草稿头",
         }
         .into(),
@@ -1146,9 +1316,23 @@ fn py_number(block: &str, key: &str) -> Option<f64> {
     rest[..end].replace('_', "").parse().ok()
 }
 
+/// Both roots Splash models can live in: flashCat's own model root first, then
+/// the pack's own data root. A build flashCat downloads for the local profile
+/// is written under the first; models Splash itself installed stay under the
+/// second.
+pub fn splash_model_roots(paths: &Paths) -> Vec<std::path::PathBuf> {
+    let local = paths.models_dir("splash");
+    let legacy = paths.splash_models_dir();
+    if local == legacy {
+        vec![local]
+    } else {
+        vec![local, legacy]
+    }
+}
+
 /// The prepared Splash assembly for a hub id, if the pack already installed it.
 pub fn resolved_assembly(paths: &Paths, model: &str) -> Option<std::path::PathBuf> {
-    for root in [paths.models_dir("splash"), paths.splash_models_dir()] {
+    for root in splash_model_roots(paths) {
         for folder in [".resolved", ".selections"] {
             let dir = root.join(folder);
             let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -1238,8 +1422,9 @@ fn remove_splash_directory(paths: &Paths, models: &Path, model: &str) -> Result<
         candidates.push(layout_path);
     }
     for path in candidates {
-        let inside =
-            paths::contains(&path, models) || paths::contains(&path, &paths.splash_models_dir());
+        let inside = splash_model_roots(paths)
+            .iter()
+            .any(|root| paths::contains(&path, root));
         if !inside || !path.exists() {
             continue;
         }
@@ -1294,10 +1479,9 @@ fn splash_record_model(dir: &Path) -> Option<String> {
 }
 
 fn remove_splash_assemblies(paths: &Paths, models: &Path, model: &str) -> Result<bool, String> {
-    let mut roots = vec![models.to_path_buf()];
-    let legacy = paths.splash_models_dir();
-    if !roots.contains(&legacy) {
-        roots.push(legacy);
+    let mut roots = splash_model_roots(paths);
+    if !roots.iter().any(|root| root == models) {
+        roots.push(models.to_path_buf());
     }
     // The assemblies first, so their symlinks can still be resolved.
     let mut assemblies: Vec<PathBuf> = Vec::new();
@@ -1434,6 +1618,28 @@ mod tests {
             Some("UD-Q4_K_M")
         );
         assert_eq!(quant_token("Qwen3.8-27B-4bit").as_deref(), Some("4-bit"));
+    }
+
+    #[test]
+    fn splash_scans_its_own_root_and_the_pack_root() {
+        let (root, paths) = temp_paths();
+        let local = paths.models_dir("splash").join("acme/local");
+        let legacy = paths.splash_models_dir().join("acme/legacy");
+        for directory in [&local, &legacy] {
+            std::fs::create_dir_all(directory).unwrap();
+            std::fs::write(directory.join("model.gguf"), b"weights").unwrap();
+        }
+        let ids: Vec<String> = installed_models(&paths, "splash", ModelLayout::Nested)
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        assert!(ids.contains(&"acme/local".to_string()), "{ids:?}");
+        assert!(ids.contains(&"acme/legacy".to_string()), "{ids:?}");
+        assert_eq!(
+            crate::engine::store::model_path(&paths, "splash", ModelLayout::Nested, "acme/legacy"),
+            legacy
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[cfg(unix)]
@@ -1591,6 +1797,7 @@ mod tests {
             &paths,
             "splash",
             ModelLayout::Nested,
+            "acme/main",
             &files,
             &DraftChoice::Auto,
             None,
@@ -1605,6 +1812,7 @@ mod tests {
             &paths,
             "splash",
             ModelLayout::Nested,
+            "acme/main",
             &files,
             &DraftChoice::Off,
             Some("/ignored"),
@@ -1617,6 +1825,7 @@ mod tests {
             &paths,
             "splash",
             ModelLayout::Nested,
+            "acme/main",
             &files,
             &DraftChoice::Custom(standalone.display().to_string()),
             None,
@@ -1630,6 +1839,7 @@ mod tests {
             &paths,
             "splash",
             ModelLayout::Nested,
+            "acme/main",
             &files,
             &DraftChoice::Auto,
             None,
@@ -1642,6 +1852,7 @@ mod tests {
             &paths,
             "splash",
             ModelLayout::Nested,
+            "acme/main",
             &files,
             &DraftChoice::Auto,
             None,
@@ -1649,6 +1860,107 @@ mod tests {
             true,
         );
         assert!(!args.iter().any(|arg| arg == "--mmproj"));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn auto_finds_an_installed_draft_of_the_same_family() {
+        let (root, paths) = temp_paths();
+        let model = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-IQ3_S";
+        let main = paths.models_dir("splash").join(model);
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::write(
+            main.join("Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf"),
+            b"main",
+        )
+        .unwrap();
+        let head = paths
+            .models_dir("splash")
+            .join("RadixArk/Qwen4-35B-A3B-Dflash2");
+        write_draft(&head);
+        // Other families, and a longer name that only shares a prefix, are
+        // not this model's draft.
+        write_draft(&paths.models_dir("splash").join("acme/Qwen3.8-27B-DFlash2"));
+        write_draft(
+            &paths
+                .models_dir("splash")
+                .join("acme/Qwen4-35B-A3BX-Dflash2"),
+        );
+
+        let files = splash_launch_files(&main).unwrap();
+        let (args, warning) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            model,
+            &files,
+            &DraftChoice::Auto,
+            None,
+            true,
+            false,
+        );
+        assert!(warning.is_none());
+        let index = args.iter().position(|arg| arg == "--draft").unwrap();
+        assert_eq!(args[index + 1], head.display().to_string());
+
+        let (args, _) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            model,
+            &files,
+            &DraftChoice::Off,
+            None,
+            true,
+            false,
+        );
+        assert!(!args.iter().any(|arg| arg == "--draft"));
+
+        let options = draft_options(&paths, "splash", model, None, None);
+        let automatic = options.automatic.unwrap();
+        assert_eq!(automatic.path, head.display().to_string());
+        assert_eq!(automatic.kind, "installed");
+        assert_eq!(automatic.label, "已安装的草稿头");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn auto_matches_the_ornith_head_for_the_qwen3_5_family() {
+        let (root, paths) = temp_paths();
+        let model = "mradermacher/Qwen3.5-122B-A10B-GGUF";
+        let main = paths.models_dir("splash").join(model);
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::write(main.join("Qwen3.5-122B-A10B-Q4_K_M.gguf"), b"main").unwrap();
+        let head = paths
+            .models_dir("splash")
+            .join("incoai/Ornith-1.5-122B-DFlash2");
+        write_draft(&head);
+
+        let files = splash_launch_files(&main).unwrap();
+        let (args, _) = splash_launch_arguments(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            model,
+            &files,
+            &DraftChoice::Auto,
+            None,
+            true,
+            false,
+        );
+        let index = args.iter().position(|arg| arg == "--draft").unwrap();
+        assert_eq!(args[index + 1], head.display().to_string());
+
+        // The head serves its own family only.
+        assert!(matching_installed_draft(
+            &paths,
+            "splash",
+            ModelLayout::Nested,
+            "acme/Qwen4-35B-A3B-GSQ"
+        )
+        .is_none());
 
         std::fs::remove_dir_all(root).unwrap();
     }

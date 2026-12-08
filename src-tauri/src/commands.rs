@@ -437,15 +437,23 @@ pub fn download_model(
     engine: String,
     repo: String,
     variant: Option<String>,
+    companion: Option<String>,
     source: Option<String>,
+    update: Option<bool>,
 ) -> Result<DownloadTask, String> {
     let state = state.inner().clone();
     let source = source.unwrap_or_else(|| {
         crate::hub::default_download_source(&state.settings.read().value.hub_source).to_string()
     });
-    let task = state
-        .downloads
-        .start_with_source(&state, &engine, &repo, variant, &source)?;
+    let task = state.downloads.start_with_source(
+        &state,
+        &engine,
+        &repo,
+        variant,
+        companion,
+        &source,
+        update.unwrap_or(false),
+    )?;
     state.emit("download://progress", task.clone());
     Ok(task)
 }
@@ -456,17 +464,30 @@ pub fn download_shared_model(
     engines: Vec<String>,
     repo: String,
     variant: Option<String>,
+    companion: Option<String>,
     source: Option<String>,
+    update: Option<bool>,
 ) -> Result<DownloadTask, String> {
     let state = state.inner().clone();
     let source = source.unwrap_or_else(|| {
         crate::hub::default_download_source(&state.settings.read().value.hub_source).to_string()
     });
-    let task = state
-        .downloads
-        .start_shared_with_source(&state, &engines, &repo, variant, &source)?;
+    let task = state.downloads.start_shared_with_source(
+        &state,
+        &engines,
+        &repo,
+        variant,
+        companion,
+        &source,
+        update.unwrap_or(false),
+    )?;
     state.emit("download://progress", task.clone());
     Ok(task)
+}
+
+#[tauri::command]
+pub fn repo_installs(state: Shared<'_>, repo: String) -> Vec<crate::downloads::RepoInstall> {
+    crate::downloads::installs_for(&state.paths, &repo)
 }
 
 #[tauri::command]
@@ -524,14 +545,18 @@ pub async fn resume_download(state: Shared<'_>, id: String) -> Result<DownloadTa
             engines,
             &task.repo,
             task.variant.clone(),
+            task.companion.clone(),
             task.source.as_deref().unwrap_or("huggingFace"),
+            task.updating,
         )?,
         None => state.downloads.start_with_source(
             &state,
             &task.engine,
             &task.repo,
             task.variant.clone(),
+            task.companion.clone(),
             task.source.as_deref().unwrap_or("huggingFace"),
+            task.updating,
         )?,
     };
     state.log_line("app", "info", &format!("继续下载 {id}"));

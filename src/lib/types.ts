@@ -816,9 +816,11 @@ export interface AppSnapshot {
   startedAt: number;
 }
 
+// Every field here must reach the engine's command line or an HTTP call in
+// src-tauri; a field the backend never reads is a switch the page renders and
+// nothing honors. `Tuning` in engine/manifest.rs carries the matching guard.
 export interface Tuning {
   mtp?: boolean | null;
-  mtpDepth?: number | null;
   loadMtp?: boolean | null;
   mtpQuantBits?: number | null;
   dflash?: boolean | null;
@@ -829,7 +831,6 @@ export interface Tuning {
   idleReleaseOff?: boolean | null;
   pleMemory?: string | null;
   pleSsdOffload?: boolean | null;
-  thinkingBudget?: number | null;
   trustRemoteCode?: boolean | null;
   extraArguments?: string | null;
   prefixCacheDiskGb?: number | null;

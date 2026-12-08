@@ -642,6 +642,12 @@ impl RuntimeManager {
         let _ = std::fs::create_dir_all(&models_dir);
 
         let plan = build_launch_plan(state, &pack, &descriptor, model.as_deref(), port, slot)?;
+        // An engine refuses a conflicting flag pair at argparse time and exits,
+        // which surfaces only as "引擎进程已退出". Name the conflict first.
+        if let Some(conflict) = crate::engine::manifest::check_arguments(&pack.id, &plan.args) {
+            state.log_line(&pack.id, "error", &format!("启动参数冲突：{conflict}"));
+            return Err(conflict);
+        }
         state.log_line(
             engine,
             "info",

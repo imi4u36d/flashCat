@@ -1703,6 +1703,7 @@ pub fn build_launch_plan(
             &state.paths,
             &pack.id,
             descriptor.model_layout,
+            selected,
             files,
             &draft_choice,
             tuning.draft_model.as_deref(),

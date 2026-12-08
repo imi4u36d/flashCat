@@ -857,7 +857,13 @@ struct ModelDownload {
     #[serde(default)]
     engines: Option<Vec<String>>,
     #[serde(default)]
+    companion: Option<String>,
+    #[serde(default)]
     source: Option<String>,
+    /// Re-check an installed copy and transfer only changed files instead of
+    /// answering "already downloaded".
+    #[serde(default)]
+    update: bool,
 }
 
 async fn download_model(
@@ -904,22 +910,32 @@ async fn download_model(
         if targets.is_empty() {
             targets.push(engine.clone());
         }
-        if crate::sharing::is_shared(&state.app.paths, base) {
+        if !body.update && crate::sharing::is_shared(&state.app.paths, base) {
             return error(
                 StatusCode::CONFLICT,
                 "conflict",
                 &format!("「{base}」已经在本机的共享目录里，不用重复下载"),
             );
         }
-        state
-            .app
-            .downloads
-            .start_shared_with_source(&state.app, &targets, base, variant, &source)
+        state.app.downloads.start_shared_with_source(
+            &state.app,
+            &targets,
+            base,
+            variant,
+            body.companion.clone(),
+            &source,
+            body.update,
+        )
     } else {
-        state
-            .app
-            .downloads
-            .start_with_source(&state.app, &engine, base, variant, &source)
+        state.app.downloads.start_with_source(
+            &state.app,
+            &engine,
+            base,
+            variant,
+            body.companion.clone(),
+            &source,
+            body.update,
+        )
     };
     match started {
         Ok(task) => json_response(
@@ -1027,7 +1043,9 @@ async fn download_action(
                             engines,
                             &task.repo,
                             task.variant.clone(),
+                            task.companion.clone(),
                             task.source.as_deref().unwrap_or("huggingFace"),
+                            task.updating,
                         );
                     }
                     None => {
@@ -1036,7 +1054,9 @@ async fn download_action(
                             &task.engine,
                             &task.repo,
                             task.variant.clone(),
+                            task.companion.clone(),
                             task.source.as_deref().unwrap_or("huggingFace"),
+                            task.updating,
                         );
                     }
                 }

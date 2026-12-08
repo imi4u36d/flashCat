@@ -304,8 +304,20 @@ impl EngineConfigStore {
 /// Resolve a selected model id to its on-disk directory. Nested layouts preserve
 /// the repository path (`owner/repo`); flat layouts use `owner--repo`.
 pub fn model_path(paths: &Paths, id: &str, layout: ModelLayout, model: &str) -> PathBuf {
-    let root = paths.engine_models_dir(id);
     let base = paths::repository_base(model);
+    if id == "splash" && layout == ModelLayout::Nested && paths::is_safe_repository(base) {
+        // Splash reads flashCat's model root and the pack's older data root;
+        // prefer whichever actually holds the model, so the root the scanner
+        // picks never hides a download from the launcher.
+        for root in crate::models::splash_model_roots(paths) {
+            let candidate = root.join(base);
+            if candidate.exists() {
+                return candidate;
+            }
+        }
+        return paths.models_dir("splash").join(base);
+    }
+    let root = paths.engine_models_dir(id);
     match layout {
         ModelLayout::Nested if paths::is_safe_repository(base) => root.join(base),
         _ => root.join(paths::model_folder_name(base)),

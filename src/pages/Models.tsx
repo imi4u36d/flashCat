@@ -202,7 +202,7 @@ export function ModelsPage() {
     try {
       const source =
         settings?.hubSource === "hfMirror" ? "hfMirror" : "huggingFace";
-      await api.downloadModel(engine.id, row.repo, row.variant, source);
+      await api.downloadModel(engine.id, row.repo, row.variant, null, source);
       toast("info", `开始下载 ${row.name}`);
     } catch (error) {
       toast("error", errorMessage(error));
@@ -394,11 +394,25 @@ export function ModelsPage() {
         onStart={async (engines, repo, variant, shared, source) => {
           try {
             if (shared) {
-              await api.downloadSharedModel(engines, repo, variant || null, source);
-              toast("info", `开始共享下载 ${repo}，授权 ${engines.length} 个引擎`);
+              await api.downloadSharedModel(
+                engines,
+                repo,
+                variant || null,
+                null,
+                source,
+                true,
+              );
+              toast("info", `开始下载或更新 ${repo}，授权 ${engines.length} 个引擎`);
             } else {
-              await api.downloadModel(engines[0], repo, variant || null, source);
-              toast("info", `开始下载 ${repo}`);
+              await api.downloadModel(
+                engines[0],
+                repo,
+                variant || null,
+                null,
+                source,
+                true,
+              );
+              toast("info", `开始下载或更新 ${repo}`);
             }
             setDownloadOpen(false);
           } catch (error) {
@@ -750,6 +764,11 @@ function DownloadTaskCard({
                   .join("/")}`}
           </Pill>
         ) : null}
+        {task.updating ? (
+          <Pill tone="info" className="h-[17px] px-1.5 text-[8.5px]">
+            增量更新
+          </Pill>
+        ) : null}
         <Pill
           tone={
             task.state === "done"
@@ -763,13 +782,23 @@ function DownloadTaskCard({
           className="ml-auto"
         >
           {task.state === "downloading"
-            ? "下载中"
+            ? task.phase === "verifying"
+              ? "校验中"
+              : task.updating
+                ? "更新中"
+                : "下载中"
             : task.state === "paused"
               ? "已暂停"
               : task.state === "done"
-                ? "已完成"
+                ? task.updating
+                  ? task.total === 0
+                    ? "已是最新"
+                    : "更新完成"
+                  : "已完成"
                 : task.state === "failed"
-                  ? "失败"
+                  ? task.updating
+                    ? "更新失败"
+                    : "失败"
                   : task.state === "cancelled"
                     ? "已取消"
                     : "等待中"}
@@ -777,9 +806,13 @@ function DownloadTaskCard({
       </div>
       <div className="mt-1 flex items-center gap-2 text-[10px] text-ink3">
         <span className="font-mono">
-          {bytes(task.received)} / {bytes(task.total)}
+          {task.state === "done" && task.updating && task.total === 0
+            ? "没有文件变化"
+            : `${bytes(task.received)} / ${bytes(task.total)}`}
         </span>
-        <span className="font-mono">{Math.round(fraction * 100)}%</span>
+        {task.state === "done" && task.updating && task.total === 0 ? null : (
+          <span className="font-mono">{Math.round(fraction * 100)}%</span>
+        )}
         <div className="ml-auto flex items-center gap-1">
           {active ? <IconButton icon="pause" label="暂停" onClick={onPause} /> : null}
           {resumable ? <IconButton icon="play" label="继续" onClick={onResume} /> : null}
@@ -898,8 +931,8 @@ function DraftBindingModal({
         {dflashOff ? (
           <div className="flex gap-2 rounded-[9px] border border-warn/30 bg-warn/5 px-3 py-2 text-[10.5px] leading-4 text-ink2">
             <Icon name="warning" size={13} className="mt-0.5 shrink-0 text-warn" />
-            引擎配置里已关闭「DFlash2 投机解码」。下面保存的绑定会保留，但要先在那里打开，
-            启动时才会传 --draft。
+            引擎配置里已关闭「DFlash2 投机解码」，启动时不会传 --draft；下面保存的绑定会保留，
+            但要先在那里打开才生效。关闭后 Splash 仍会从 HF 缓存解析官方草稿头。
           </div>
         ) : null}
 
@@ -928,14 +961,14 @@ function DraftBindingModal({
                   detail={
                     options.automatic
                       ? `${options.automatic.label} · ${options.automatic.path}`
-                      : "没有检测到模型自带草稿头；按无投机解码启动"
+                      : "没有检测到可用的草稿头；启动时 Splash 会从 HF 缓存解析官方草稿头，缓存里没有时会启动失败"
                   }
                   onClick={() => setChoice("auto")}
                 />
                 <DraftChoiceRow
                   selected={choice === "off"}
-                  title="关闭草稿头"
-                  detail="启动时不传 --draft，即使模型或引擎里有草稿头也不加载"
+                  title="不指定草稿头"
+                  detail="启动时不传 --draft；Splash 仍会从 HF 缓存解析官方草稿头，缓存里没有时会启动失败"
                   onClick={() => setChoice("off")}
                 />
               </div>

@@ -10,6 +10,7 @@ mod downloads;
 mod engine;
 mod fullscreen;
 mod gateway;
+mod hashing;
 mod hub;
 mod images;
 mod learning;
@@ -238,6 +239,7 @@ pub fn run() {
             commands::set_draft_assignment,
             commands::download_model,
             commands::download_shared_model,
+            commands::repo_installs,
             commands::delete_shared_model,
             commands::shared_models,
             commands::download_tasks,

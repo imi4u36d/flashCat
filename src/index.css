@@ -594,8 +594,10 @@ textarea {
   animation: pulse-ring 2.2s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
 }
 
+/* 扫光必须匀速穿过整条进度条：ease-in-out 会让高光在两端几乎停住，
+   循环重置时看起来像跑到头又闪回起点；linear 才能无缝衔接下一轮。 */
 .animate-progress-sheen {
-  animation: progress-sheen 1.8s ease-in-out infinite;
+  animation: progress-sheen 1.8s linear infinite;
 }
 
 .animate-float-slow {

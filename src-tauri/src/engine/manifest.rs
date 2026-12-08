@@ -280,11 +280,17 @@ pub struct LaunchPlan {
 /// Per-engine knobs. Every field is optional: `None` means "leave it to the
 /// pack", so a new field never needs a migration and an old engines.json keeps
 /// decoding.
+///
+/// A field here must reach the engine's command line or an HTTP call. A field
+/// that is only declared and merged is a switch the UI shows and nothing
+/// honors — `thinkingBudget` and `mtpDepth` were exactly that until they were
+/// removed. `every_tuning_field_reaches_an_argument` in this file fails if a
+/// field stops reaching argv, so a new knob cannot be added without its
+/// plumbing.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Tuning {
     pub mtp: Option<bool>,
-    pub mtp_depth: Option<u32>,
     pub load_mtp: Option<bool>,
     pub mtp_quant_bits: Option<u32>,
     pub dflash: Option<bool>,
@@ -295,7 +301,6 @@ pub struct Tuning {
     pub idle_release_off: Option<bool>,
     pub ple_memory: Option<String>,
     pub ple_ssd_offload: Option<bool>,
-    pub thinking_budget: Option<u32>,
     pub trust_remote_code: Option<bool>,
     pub extra_arguments: Option<String>,
     pub prefix_cache_disk_gb: Option<u32>,
@@ -311,12 +316,12 @@ impl Tuning {
                 ..Self::default()
             },
             "omlx" => Self {
-                mtp: Some(true),
-                dflash: Some(false),
-                ple_ssd_offload: Some(true),
-                // oMLX itself defaults this off. flashCat downloads the weights
-                // the user picked, so treat that choice as the trust decision;
-                // the engine settings still expose the switch.
+                // oMLX has no speculative-decode flag on `serve` and no DFlash
+                // head at all; these used to be defaulted on and shown as
+                // switches that changed nothing.
+                // oMLX itself defaults trust_remote_code off. flashCat
+                // downloads the weights the user picked, so treat that choice
+                // as the trust decision; the engine settings expose the switch.
                 trust_remote_code: Some(true),
                 prefix_cache_disk_gb: Some(20),
                 ..Self::default()
@@ -327,7 +332,6 @@ impl Tuning {
                 ..Self::default()
             },
             "mlx-serve" => Self {
-                mtp: Some(true),
                 prefix_cache_disk_gb: Some(20),
                 ..Self::default()
             },
@@ -345,7 +349,6 @@ impl Tuning {
             }
             fill!(
                 mtp,
-                mtp_depth,
                 load_mtp,
                 mtp_quant_bits,
                 dflash,
@@ -356,7 +359,6 @@ impl Tuning {
                 idle_release_off,
                 ple_memory,
                 ple_ssd_offload,
-                thinking_budget,
                 trust_remote_code,
                 extra_arguments,
                 prefix_cache_disk_gb,
@@ -365,6 +367,14 @@ impl Tuning {
         merged
     }
 
+    /// The tuning fields as engine command-line arguments.
+    ///
+    /// Every field of [`Tuning`] must appear here or in a caller outside this
+    /// module (`trust_remote_code` goes through oMLX's admin HTTP API, and
+    /// `dflash` / `draft_model` through `splash_launch_arguments`). A field
+    /// that appears nowhere is a switch the settings page renders and nothing
+    /// honors. `every_tuning_field_reaches_an_argument` below fails when that
+    /// happens.
     pub fn arguments(&self, id: &str, cache_dir: &Path) -> Vec<String> {
         let mut args = Vec::new();
         let gb = self.prefix_cache_disk_gb.filter(|value| *value > 0);
@@ -496,6 +506,90 @@ pub fn split_arguments(value: Option<&str>) -> Vec<String> {
     result
 }
 
+/// A conflict between two flags of the same engine's command line.
+///
+/// Upstream engines refuse these at argparse time and exit, which the app can
+/// only report as "引擎进程已退出" plus the last log line — the user cannot tell
+/// which of their own settings caused it. Checking the assembled argv before
+/// spawn turns that into a name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlagRule {
+    /// The flag that is wrong on its own.
+    pub flag: &'static str,
+    /// The flag that has to be present (or absent) beside it.
+    pub with: &'static str,
+    /// `true` when `with` must be present, `false` when it must be absent.
+    pub requires: bool,
+    /// What to tell the user, naming both flags.
+    pub message: &'static str,
+}
+
+/// The cross-flag rules each engine's own `serve` enforces, transcribed from
+/// the upstream parser so a bad combination is caught before the process starts.
+///
+/// Splash's rules come from `server/serve_options.py:check_serve_arguments`.
+/// oMLX, MTPLX and MLX-Serve have no multi-flag argparse checks of their own,
+/// so they get none here rather than invented ones.
+pub fn flag_rules(engine: &str) -> &'static [FlagRule] {
+    match engine {
+        "splash" => &[
+            FlagRule {
+                flag: "--announce-served-name",
+                with: "--served-model-name",
+                requires: true,
+                message: "--announce-served-name 需要同时给出 --served-model-name",
+            },
+            FlagRule {
+                flag: "--persistent-cache",
+                with: "--max-cache-disk",
+                requires: true,
+                message: "--persistent-cache 需要落盘缓存；把「落盘前缀缓存」设为 0 会关掉它",
+            },
+            FlagRule {
+                flag: "--cache-dir",
+                with: "--persistent-cache",
+                requires: true,
+                message: "--cache-dir 需要 --persistent-cache",
+            },
+            FlagRule {
+                flag: "--recalibrate-ane",
+                with: "--disable-ane",
+                requires: false,
+                message: "--recalibrate-ane 需要神经网络引擎；--disable-ane 会把它关掉",
+            },
+            FlagRule {
+                flag: "--reasoning-effort",
+                with: "--default-reasoning-effort",
+                requires: false,
+                message: "--reasoning-effort 与 --default-reasoning-effort 不能同时给出：前者覆盖每个请求，后者只覆盖没有设置等级的请求",
+            },
+        ],
+        _ => &[],
+    }
+}
+
+/// Check an assembled command line against [`flag_rules`]. Returns the first
+/// conflict's message, or `None` when the argv is consistent.
+///
+/// `args` is the whole argv the engine would be spawned with, so a rule sees
+/// the flags the launch profile contributed as well as the tuning ones.
+pub fn check_arguments(engine: &str, args: &[String]) -> Option<String> {
+    let rules = flag_rules(engine);
+    if rules.is_empty() {
+        return None;
+    }
+    for rule in rules {
+        let has = |flag: &str| args.iter().any(|arg| arg == flag);
+        let present = has(rule.flag);
+        let partner = has(rule.with);
+        let broken = if rule.requires { present && !partner } else { present && partner };
+        if broken {
+            return Some(rule.message.to_string());
+        }
+    }
+    None
+}
+
 pub struct TemplateContext<'a> {
     pub root: &'a Path,
     pub port: u16,
@@ -541,6 +635,68 @@ mod tests {
     }
 
     #[test]
+    fn conflicting_splash_flags_are_caught_before_launch() {
+        // The combination Splash's own check_serve_arguments refuses: a cache
+        // directory without the persistent cache that would use it.
+        let argv: Vec<String> = ["--cache-dir", "/tmp/cache"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let conflict = check_arguments("splash", &argv).expect("a conflict");
+        assert!(conflict.contains("--cache-dir"), "{conflict}");
+        assert!(conflict.contains("--persistent-cache"), "{conflict}");
+    }
+
+    #[test]
+    fn a_consistent_splash_command_line_passes() {
+        // The argv flashCat itself assembles for the default splash tuning:
+        // --max-cache-disk with --persistent-cache and --cache-dir together.
+        let tuning = Tuning {
+            prefix_cache_disk_gb: Some(20),
+            ..Tuning::default()
+        };
+        let argv = tuning.arguments("splash", Path::new("/tmp/cache"));
+        assert_eq!(check_arguments("splash", &argv), None);
+
+        // Turning the disk cache off is the case that breaks --persistent-cache,
+        // and it is exactly what the settings page can produce.
+        let off = Tuning {
+            prefix_cache_disk_gb: Some(0),
+            ..Tuning::default()
+        };
+        let argv = off.arguments("splash", Path::new("/tmp/cache"));
+        assert!(argv.contains(&"--max-cache-disk".to_string()));
+        assert!(!argv.contains(&"--persistent-cache".to_string()));
+        assert_eq!(check_arguments("splash", &argv), None);
+    }
+
+    #[test]
+    fn an_extra_argument_pair_can_still_break_the_launch() {
+        // The rules see the whole argv, so a conflict introduced through
+        // extraArguments is caught the same way as one from a tuning field.
+        let tuning = Tuning {
+            extra_arguments: Some("--cache-dir /tmp/cache".into()),
+            ..Tuning::default()
+        };
+        let argv = tuning.arguments("splash", Path::new("/tmp/cache"));
+        let conflict = check_arguments("splash", &argv).expect("a conflict");
+        assert!(conflict.contains("--cache-dir"), "{conflict}");
+    }
+
+    #[test]
+    fn engines_without_rules_are_never_blocked() {
+        // oMLX, MTPLX and MLX-Serve have no multi-flag argparse checks, so
+        // inventing rules for them would refuse launches upstream allows.
+        for engine in ["omlx", "mtplx", "mlx-serve", "unknown-engine"] {
+            assert!(flag_rules(engine).is_empty());
+            assert_eq!(
+                check_arguments(engine, &["--cache-dir".into(), "/tmp".into()]),
+                None
+            );
+        }
+    }
+
+    #[test]
     fn tuning_merges_defaults_with_saved_fields() {
         let stored = Tuning {
             max_memory: Some("24G".into()),
@@ -566,6 +722,115 @@ mod tests {
             Tuning::effective("omlx", Some(&stored)).trust_remote_code,
             Some(false)
         );
+    }
+
+    /// Every `Tuning` field must reach the engine, or the settings page offers
+    /// a switch that changes nothing. `thinkingBudget` and `mtpDepth` were
+    /// declared, merged, rendered and honored by nothing — the failure this
+    /// test exists to prevent.
+    ///
+    /// `WIRING` names the flag each field produces, per engine, so a field that
+    /// stops being read fails the second assertion. A field missing from
+    /// `WIRING` and `NOT_A_FLAG` fails the first, which is what catches a knob
+    /// added to the struct without its plumbing.
+    #[test]
+    fn every_tuning_field_reaches_an_argument() {
+        /// (field, engine, flag) — a field may appear once per engine that
+        /// reads it. The flags are the ones the upstream `serve` commands
+        /// actually accept. Field keys are the JSON names, matching
+        /// `NOT_A_FLAG` and the field list below.
+        const WIRING: &[(&str, &str, &str)] = &[
+            ("maxMemory", "splash", "--max-memory"),
+            ("maxContext", "splash", "--max-context"),
+            ("languageOnly", "splash", "--language-only"),
+            ("idleReleaseOff", "splash", "--idle-release"),
+            ("pleMemory", "splash", "--ple-memory"),
+            ("pleSsdOffload", "splash", "--ple-memory"),
+            ("prefixCacheDiskGb", "splash", "--max-cache-disk"),
+            ("prefixCacheDiskGb", "omlx", "--paged-ssd-cache-dir"),
+            ("prefixCacheDiskGb", "mtplx", "--ssd-session-cache"),
+            ("prefixCacheDiskGb", "mlx-serve", "--prefix-cache-disk"),
+            ("mtp", "mtplx", "--mtp"),
+            ("loadMtp", "mtplx", "--load-mtp"),
+            ("mtpQuantBits", "mtplx", "--mtp-quant-bits"),
+            ("extraArguments", "splash", "--probe"),
+            ("extraArguments", "omlx", "--probe"),
+            ("extraArguments", "mtplx", "--probe"),
+            ("extraArguments", "mlx-serve", "--probe"),
+        ];
+        /// Fields that reach the engine some other way, with where. oMLX keeps
+        /// `trust_remote_code` as a per-model opt-in pushed over its admin API,
+        /// not a `serve` flag; Splash's draft head is a launch argument the
+        /// model layer builds, not a tuning flag. Keys are the JSON names the
+        /// struct serializes to (`rename_all = "camelCase"`), because that is
+        /// what the field list below yields.
+        const NOT_A_FLAG: &[(&str, &str)] = &[
+            ("trustRemoteCode", "runtime.rs:sync_omlx_trust_remote_code"),
+            ("dflash", "models.rs:splash_launch_arguments"),
+            ("draftModel", "models.rs:splash_launch_arguments"),
+        ];
+
+        let cache = Path::new("/tmp/flashcat-tuning-cache");
+        // Every field set to a value its engine turns into an argument, so a
+        // field that stops being read shows up as a missing flag.
+        let tuning = Tuning {
+            mtp: Some(true),
+            load_mtp: Some(true),
+            mtp_quant_bits: Some(4),
+            dflash: Some(true),
+            draft_model: Some("draft".into()),
+            max_memory: Some("24G".into()),
+            max_context: Some("256K".into()),
+            language_only: Some(true),
+            idle_release_off: Some(true),
+            ple_memory: Some("2G".into()),
+            ple_ssd_offload: Some(true),
+            trust_remote_code: Some(true),
+            extra_arguments: Some("--probe".into()),
+            prefix_cache_disk_gb: Some(20),
+        };
+        let value = serde_json::to_value(&tuning).unwrap();
+        let fields: Vec<String> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        assert!(!fields.is_empty(), "Tuning has no fields");
+
+        // 1. Every field is wired somewhere. A new knob that is only declared
+        //    fails here, which is the case the old code got wrong twice.
+        for field in &fields {
+            let wired = WIRING.iter().any(|(name, _, _)| name == field);
+            let other = NOT_A_FLAG.iter().any(|(name, _)| name == field);
+            assert!(
+                wired || other,
+                "{field} is declared but wired to nothing: add it to WIRING \
+                 with the flag it produces, or to NOT_A_FLAG with the call that \
+                 carries it"
+            );
+        }
+
+        // 2. Every wiring is real: the flag is in the argv that engine gets.
+        for (field, engine, flag) in WIRING {
+            let args = tuning.arguments(engine, cache);
+            assert!(
+                args.iter().any(|argument| argument == flag),
+                "{field} no longer reaches {engine} as {flag}; argv was {args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn engines_without_a_flag_do_not_default_it_on() {
+        // oMLX `serve` has no speculative-decode flag and no DFlash head; a
+        // default of `true` there was a switch the page showed and nothing
+        // could turn off.
+        let omlx = Tuning::defaults_for("omlx");
+        assert_eq!(omlx.mtp, None);
+        assert_eq!(omlx.dflash, None);
+        let mlx_serve = Tuning::defaults_for("mlx-serve");
+        assert_eq!(mlx_serve.mtp, None);
     }
 
     #[test]

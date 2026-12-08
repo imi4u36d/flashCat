@@ -657,8 +657,6 @@ function tuningRows(engine: string): TuningRow[] {
   }
   if (engine === "omlx") {
     rows.push(
-      { key: "mtp", title: "MTP 投机解码", detail: "oMLX 默认开启", type: "bool" },
-      { key: "dflash", title: "DFlash 头", detail: "与 MTP 互斥，优先 DFlash", type: "bool" },
       { key: "trustRemoteCode", title: "允许模型自带代码", detail: "oMLX 会执行权重目录里的 tokenizer / processor 代码；带自定义代码的模型需要，默认开启", type: "bool" },
     );
   }
@@ -674,7 +672,6 @@ function tuningRows(engine: string): TuningRow[] {
   }
   rows.push(
     { key: "prefixCacheDiskGb", title: "落盘前缀缓存", detail: "GB；0 关闭，留空跟随引擎", type: "number", placeholder: "20" },
-    { key: "thinkingBudget", title: "思考预算", detail: "tokens；留空不限制", type: "number", placeholder: "2048" },
     { key: "extraArguments", title: "附加参数", detail: "按 shell 规则分词，直接追加到启动命令", type: "text", placeholder: "--flag value" },
   );
   return rows;

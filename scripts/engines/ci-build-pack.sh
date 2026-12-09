@@ -86,6 +86,13 @@ case "$ENGINE" in
       "$ROOT/scripts/engines/build-mlx-serve-pack.sh" --version "$VERSION" --force
     fi
     ;;
+  omlx)
+    # mlx 0.32.5 tags its macosx_26_0 wheel but ships binaries with minos
+    # 26.2; the build script's deployment-target check catches that. Target
+    # 26.2 so the pack's minMacOS matches what the binaries actually need.
+    "$ROOT/scripts/engines/build-omlx-pack.sh" \
+      --version "$VERSION" --min-macos 26.2 --force
+    ;;
   *)
     "$ROOT/scripts/engines/build-$ENGINE-pack.sh" --version "$VERSION" --force
     ;;

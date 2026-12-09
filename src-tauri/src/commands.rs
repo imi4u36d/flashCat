@@ -584,6 +584,18 @@ pub fn metrics(state: Shared<'_>) -> crate::metrics::MetricsSnapshot {
     state.meter.snapshot()
 }
 
+/// The engine's instant-by-instant reading, for a page that repaints faster
+/// than the poller's own second. Returns nothing when the engine is stopped,
+/// does not answer, or reports no live work — a caller falls back to the
+/// snapshot it already has rather than treating silence as zero.
+#[tauri::command]
+pub async fn engine_throughput(
+    state: Shared<'_>,
+    engine: String,
+) -> Result<Option<crate::engine::runtime::EngineThroughput>, String> {
+    Ok(state.runtime.live_throughput(&state, &engine).await)
+}
+
 #[tauri::command]
 pub fn chat_snapshot(state: Shared<'_>) -> ChatSnapshot {
     state.chat.snapshot()
@@ -1744,11 +1756,13 @@ pub fn model_settings_fields(
     engine: String,
     model: String,
 ) -> Result<Vec<crate::engine::model_settings::ModelSettingView>, String> {
-    let stored = state.config.read().config(&engine).model_settings
+    let stored = state
+        .config
+        .read()
+        .config(&engine)
+        .model_settings
         .as_ref()
-        .map(|map| {
-            crate::engine::model_settings::read(map, &model)
-        })
+        .map(|map| crate::engine::model_settings::read(map, &model))
         .unwrap_or_else(|| serde_json::json!({}));
     Ok(crate::engine::model_settings::views(&engine, &stored))
 }
@@ -1768,7 +1782,10 @@ pub fn update_model_settings(
     }
     state.update_engine_config(&engine, |entry| {
         let mut map = entry.model_settings.take().unwrap_or_default();
-        let stored = map.get(&model).cloned().unwrap_or_else(|| serde_json::json!({}));
+        let stored = map
+            .get(&model)
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
         let mut merged = stored;
         crate::engine::model_settings::apply(&mut merged, &patch);
         if merged.is_object() && merged.as_object().is_some_and(|map| map.is_empty()) {
@@ -1778,7 +1795,11 @@ pub fn update_model_settings(
         }
         entry.model_settings = if map.is_empty() { None } else { Some(map) };
     })?;
-    let stored = state.config.read().config(&engine).model_settings
+    let stored = state
+        .config
+        .read()
+        .config(&engine)
+        .model_settings
         .as_ref()
         .map(|map| crate::engine::model_settings::read(map, &model))
         .unwrap_or_else(|| serde_json::json!({}));
@@ -1800,7 +1821,10 @@ pub fn reset_model_settings(
             }
         }
     })?;
-    Ok(crate::engine::model_settings::views(&engine, &serde_json::json!({})))
+    Ok(crate::engine::model_settings::views(
+        &engine,
+        &serde_json::json!({}),
+    ))
 }
 
 #[tauri::command]

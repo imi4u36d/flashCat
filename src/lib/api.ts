@@ -11,6 +11,7 @@ import type {
   DownloadTask,
   DraftOptions,
   EngineConfig,
+  EngineThroughput,
   EngineView,
   GatewayView,
   LogLine,
@@ -208,6 +209,8 @@ export const api = {
   removeDownload: (id: string) => call<void>("remove_download", { id }),
 
   metrics: () => call<MetricsSnapshot>("metrics"),
+  engineThroughput: (engine: string) =>
+    call<EngineThroughput | null>("engine_throughput", { engine }),
   chatSnapshot: () => call<ChatSnapshot>("chat_snapshot"),
   newChat: (workspaceId?: string | null) =>
     call<ChatSnapshot>("new_chat", { workspaceId: workspaceId ?? null }),

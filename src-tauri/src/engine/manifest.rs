@@ -581,7 +581,11 @@ pub fn check_arguments(engine: &str, args: &[String]) -> Option<String> {
         let has = |flag: &str| args.iter().any(|arg| arg == flag);
         let present = has(rule.flag);
         let partner = has(rule.with);
-        let broken = if rule.requires { present && !partner } else { present && partner };
+        let broken = if rule.requires {
+            present && !partner
+        } else {
+            present && partner
+        };
         if broken {
             return Some(rule.message.to_string());
         }
@@ -785,12 +789,7 @@ mod tests {
             prefix_cache_disk_gb: Some(20),
         };
         let value = serde_json::to_value(&tuning).unwrap();
-        let fields: Vec<String> = value
-            .as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect();
+        let fields: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
         assert!(!fields.is_empty(), "Tuning has no fields");
 
         // 1. Every field is wired somewhere. A new knob that is only declared

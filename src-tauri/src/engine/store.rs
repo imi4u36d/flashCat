@@ -194,6 +194,10 @@ pub struct EngineConfig {
     pub auto_start: bool,
     pub tuning: Option<Tuning>,
     pub draft_assignments: Option<BTreeMap<String, String>>,
+    /// Per-model settings for the engines that have no settings API of their
+    /// own: model id -> field -> value. oMLX keeps these in its own store and
+    /// is not in this map. See `docs/model-settings.md`.
+    pub model_settings: Option<BTreeMap<String, Value>>,
 }
 
 fn default_true() -> bool {
@@ -210,6 +214,7 @@ impl Default for EngineConfig {
             auto_start: false,
             tuning: None,
             draft_assignments: None,
+            model_settings: None,
         }
     }
 }

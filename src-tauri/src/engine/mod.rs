@@ -3,6 +3,8 @@
 
 pub mod descriptor;
 pub mod manifest;
+pub mod model_settings;
+pub mod omlx_admin;
 pub mod runtime;
 pub mod store;
 

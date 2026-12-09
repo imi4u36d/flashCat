@@ -36,6 +36,8 @@ import type {
   DraftOptions,
   EngineView,
   ModelRow,
+  ModelSettingField,
+  OmlxModelSettings,
   Recommendation,
 } from "../lib/types";
 import { useApp } from "../store";
@@ -66,6 +68,7 @@ export function ModelsPage() {
   const [deleteTarget, setDeleteTarget] = useState<{ engine: EngineView; model: ModelRow } | null>(null);
   const [switchTarget, setSwitchTarget] = useState<{ engine: EngineView; model: ModelRow } | null>(null);
   const [draftTarget, setDraftTarget] = useState<{ engine: EngineView; model: ModelRow } | null>(null);
+  const [omlxTarget, setOmlxTarget] = useState<{ engine: EngineView; model: ModelRow } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
 
@@ -325,6 +328,7 @@ export function ModelsPage() {
                           ? () => setDraftTarget({ engine, model })
                           : undefined
                       }
+                      onSettings={() => setOmlxTarget({ engine, model })}
                       onDelete={() => setDeleteTarget({ engine, model })}
                     />
                   );
@@ -480,6 +484,12 @@ export function ModelsPage() {
         onClose={() => setDraftTarget(null)}
       />
 
+      <ModelSettingsDrawer
+        engine={omlxTarget?.engine ?? null}
+        model={omlxTarget?.model ?? null}
+        onClose={() => setOmlxTarget(null)}
+      />
+
       <Modal
         open={Boolean(switchTarget)}
         onClose={() => setSwitchTarget(null)}
@@ -543,6 +553,7 @@ function ModelRowView({
   onToggleHidden,
   onReveal,
   onDraft,
+  onSettings,
   onDelete,
 }: {
   model: ModelRow;
@@ -558,6 +569,7 @@ function ModelRowView({
   onToggleHidden: () => void;
   onReveal: () => void;
   onDraft?: () => void;
+  onSettings?: () => void;
   onDelete: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -640,6 +652,16 @@ function ModelRowView({
                 onClick={() => {
                   setMenuOpen(false);
                   onDraft();
+                }}
+              />
+            ) : null}
+            {onSettings ? (
+              <MenuItem
+                icon="sliders"
+                label="模型设置"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onSettings();
                 }}
               />
             ) : null}
@@ -1249,5 +1271,417 @@ function CustomDownloadModal({
         </p>
       </div>
     </Modal>
+  );
+}
+
+/// Per-model settings, in one drawer for every engine.
+///
+/// Two storage paths behind one interface, because the engines differ:
+///
+/// - **oMLX** owns a settings API. The page reads and writes its store, so a
+///   change made in oMLX's own web UI shows up here and the reverse. oMLX has 63
+///   writable fields across seven sections; only the ones that actually take
+///   effect are shown (see below).
+/// - **Splash, MTPLX, MLX-Serve** take these as `serve` arguments, so the values
+///   live in `engines.json` and land on the next launch. Splash and MTPLX
+///   restart to change models; MLX-Serve picks them up when the model loads.
+///
+/// Sampling defaults are in neither path. Every engine resolves them as "the
+/// request wins" and flashCat's gateway sends all six on every request, so a
+/// per-model value could never take effect. See docs/model-settings.md.
+function ModelSettingsDrawer({
+  engine,
+  model,
+  onClose,
+}: {
+  engine: EngineView | null;
+  model: ModelRow | null;
+  onClose: () => void;
+}) {
+  const toast = useApp((state) => state.toast);
+  const isOmlx = engine?.id === "omlx";
+  const [omlx, setOmlx] = useState<OmlxModelSettings | null>(null);
+  const [fields, setFields] = useState<ModelSettingField[] | null>(null);
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!engine || !model) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setOmlx(null);
+    setFields(null);
+    setDraft({});
+    const load =
+      engine.id === "omlx"
+        ? api.omlxModelSettings(engine.id).then((rows) => {
+            const match = rows.find((item) => item.id === model.id);
+            if (!match) {
+              throw new Error("oMLX 没有列出这个模型；它可能还没有被扫描到。");
+            }
+            setOmlx(match);
+          })
+        : api.modelSettingsFields(engine.id, model.id).then(setFields);
+    load
+      .catch((reason) => {
+        if (!cancelled) setError(errorMessage(reason));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [engine, model]);
+
+  // oMLX's current values live in its settings object; the other engines' in the
+  // rows the backend returned, each already carrying its stored value.
+  const current = useMemo<Record<string, unknown>>(() => {
+    if (isOmlx) return (omlx?.settings ?? {}) as Record<string, unknown>;
+    return Object.fromEntries((fields ?? []).map((field) => [field.key, field.value]));
+  }, [isOmlx, omlx, fields]);
+
+  // Only what the user changed is sent. oMLX's request model tells "field
+  // absent" (leave it) apart from "field sent as null" (reset to its default),
+  // so sending every field would silently reset the ones this page does not
+  // show.
+  const changed = useMemo(() => {
+    const patch: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(draft)) {
+      if (JSON.stringify(value) !== JSON.stringify(current[key])) {
+        patch[key] = value;
+      }
+    }
+    return patch;
+  }, [draft, current]);
+
+  const value = (key: string): unknown => (key in draft ? draft[key] : current[key]);
+
+  const save = async () => {
+    if (!engine || !model) return;
+    setSaving(true);
+    try {
+      if (isOmlx) {
+        const result = await api.updateOmlxModelSettings(engine.id, model.id, changed);
+        // Saving is not applying. A speculative setting needs the model reloaded,
+        // and a busy engine defers that; say which of those happened.
+        toast(
+          result.reloadDeferred ? "warning" : "success",
+          result.reloadDeferred
+            ? "设置已保存，但引擎正在忙，仍在使用旧参数"
+            : result.requiresReload
+              ? result.autoReloaded
+                ? "设置已保存，模型已按新参数重新加载"
+                : "设置已保存，模型已卸载，下次使用时按新参数加载"
+              : "设置已保存",
+        );
+      } else {
+        await api.updateModelSettings(engine.id, model.id, changed);
+        // These are launch arguments: Splash and MTPLX restart to change models,
+        // so the value lands on the next start rather than now.
+        toast("success", "设置已保存，下次启动引擎时生效");
+      }
+      setDraft({});
+      onClose();
+    } catch (reason) {
+      toast("error", errorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reset = async () => {
+    if (!engine || !model) return;
+    setSaving(true);
+    try {
+      if (isOmlx) {
+        await api.resetOmlxModelSettings(engine.id, model.id);
+      } else {
+        await api.resetModelSettings(engine.id, model.id);
+      }
+      setDraft({});
+      toast("success", "已恢复默认设置");
+      onClose();
+    } catch (reason) {
+      toast("error", errorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!engine || !model) return null;
+
+  return (
+    <Drawer
+      open
+      onClose={onClose}
+      title={`模型设置 · ${displayModel(model.id)}`}
+      width={520}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => void reset()} disabled={saving || loading}>
+            恢复默认
+          </Button>
+          <Button
+            variant="primary"
+            loading={saving}
+            disabled={loading || Object.keys(changed).length === 0}
+            onClick={() => void save()}
+          >
+            保存
+          </Button>
+        </>
+      }
+    >
+      {loading ? (
+        <div className="flex h-[160px] items-center justify-center text-[11px] text-ink3">
+          <Spinner size={12} />
+          <span className="ml-2">正在读取模型设置…</span>
+        </div>
+      ) : error ? (
+        <div className="rounded-[9px] border border-bad/30 px-3 py-2.5 text-[11px] leading-5 text-bad">
+          {error}
+        </div>
+      ) : isOmlx && omlx ? (
+        <div className="space-y-5">
+          <div className="rounded-[10px] bg-well/60 px-3 py-2.5 text-[10.5px] leading-4 text-ink3">
+            这些设置存在 oMLX 自己的设置里，在 oMLX 的界面里能看到同样的值。留空表示跟随默认。
+          </div>
+
+          <SettingSection title="基本设置">
+            <SettingText
+              label="模型别名"
+              hint="API 请求可以用这个别名调用，而不必用模型名"
+              value={value("model_alias")}
+              defaultValue={current["model_alias"]}
+              placeholder={model.id}
+              onChange={(next) => setDraft((patch) => ({ ...patch, model_alias: next }))}
+            />
+            <SettingNumber
+              label="上下文窗口"
+              hint="超出这个长度的提示会被拒绝"
+              value={value("max_context_window")}
+              defaultValue={current["max_context_window"]}
+              placeholder={omlx.contextLength ? String(omlx.contextLength) : "默认"}
+              onChange={(next) => setDraft((patch) => ({ ...patch, max_context_window: next }))}
+            />
+            <SettingSwitch
+              label="允许模型自带代码"
+              detail="执行权重目录里的 tokenizer / processor 代码。带自定义代码的模型需要打开。"
+              value={value("trust_remote_code")}
+              defaultValue={current["trust_remote_code"]}
+              onChange={(next) => setDraft((patch) => ({ ...patch, trust_remote_code: next }))}
+            />
+          </SettingSection>
+
+          {/* Sampling defaults are deliberately absent. oMLX resolves them as
+              request > model > global, and flashCat's gateway sends all six on
+              every request (chat.rs and gateway.rs), so a per-model value here
+              could never win. The one path where it would — `force_sampling` —
+              is not something flashCat sends. See docs/model-settings.md. */}
+          <SettingSection
+            title="思考"
+            detail={
+              omlx.reasoningEfforts.length
+                ? `这个模型支持 ${omlx.reasoningEfforts.join(" / ")}`
+                : undefined
+            }
+          >
+            <SettingSwitch
+              label="开启思考"
+              detail={
+                omlx.thinkingDefault == null
+                  ? undefined
+                  : `默认${omlx.thinkingDefault ? "开启" : "关闭"}；改这个要重新加载模型`
+              }
+              value={value("enable_thinking")}
+              defaultValue={current["enable_thinking"]}
+              onChange={(next) => setDraft((patch) => ({ ...patch, enable_thinking: next }))}
+            />
+            <SettingNumber
+              label="思考预算"
+              hint="思考 token 上限；请求自己带预算时以请求为准"
+              value={value("thinking_budget_tokens")}
+              defaultValue={current["thinking_budget_tokens"]}
+              onChange={(next) =>
+                setDraft((patch) => ({ ...patch, thinking_budget_tokens: next }))
+              }
+            />
+            {/* oMLX only reads the budget when this is on, so setting a number
+                alone would be a field that changes nothing. */}
+            <SettingSwitch
+              label="启用思考预算"
+              detail="关掉时上面的数字不生效"
+              value={value("thinking_budget_enabled")}
+              defaultValue={current["thinking_budget_enabled"]}
+              onChange={(next) =>
+                setDraft((patch) => ({ ...patch, thinking_budget_enabled: next }))
+              }
+            />
+          </SettingSection>
+        </div>
+      ) : fields ? (
+        <div className="space-y-5">
+          <div className="rounded-[10px] bg-well/60 px-3 py-2.5 text-[10.5px] leading-4 text-ink3">
+            {engine.id === "mlx-serve"
+              ? "这些设置存在应用里，加载模型时生效。留空表示跟随模型。"
+              : "这些设置存在应用里，作为启动参数下发；换模型或重启引擎时生效。留空表示跟随模型。"}
+          </div>
+
+          <SettingSection title="模型设置">
+            {fields.map((field) =>
+              // An engine with no argument for a setting shows it greyed out and
+              // says why, rather than hiding it: the user can see the capability
+              // exists and what it lacks. Same rule oMLX's own UI follows.
+              field.flag === null ? (
+                <div key={field.key} className="opacity-45">
+                  <div className="text-[12.5px] font-medium text-ink2">{field.title}</div>
+                  <div className="mt-0.5 text-[10.5px] leading-4 text-ink3">
+                    {engine.name} 没有这个启动参数
+                  </div>
+                </div>
+              ) : (
+                <SettingNumber
+                  key={field.key}
+                  label={field.title}
+                  hint={field.detail}
+                  value={value(field.key)}
+                  defaultValue={field.value}
+                  onChange={(next) =>
+                    setDraft((patch) => ({ ...patch, [field.key]: next }))
+                  }
+                />
+              ),
+            )}
+          </SettingSection>
+        </div>
+      ) : null}
+    </Drawer>
+  );
+}
+
+function SettingSection({
+  title,
+  detail,
+  children,
+}: {
+  title: string;
+  detail?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <div className="mb-2">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink3">
+          {title}
+        </div>
+        {detail ? <div className="mt-0.5 text-[10.5px] text-ink3">{detail}</div> : null}
+      </div>
+      <div className="space-y-3">{children}</div>
+    </div>
+  );
+}
+
+/// A numeric setting. An empty field means unset, sent as `null` so oMLX resets
+/// it to its default rather than leaving the previous value in place.
+function SettingNumber({
+  label,
+  hint,
+  value,
+  defaultValue,
+  placeholder,
+  step,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: unknown;
+  defaultValue: unknown;
+  placeholder?: string;
+  step?: number;
+  min?: number;
+  max?: number;
+  onChange: (next: number | null) => void;
+}) {
+  return (
+    <Field label={label} hint={defaultValue != null ? `默认 ${defaultValue}` : hint}>
+      <Input
+        type="number"
+        value={value == null ? "" : String(value)}
+        step={step}
+        min={min}
+        max={max}
+        placeholder={placeholder ?? "默认"}
+        onChange={(event) => {
+          const raw = event.target.value;
+          onChange(raw === "" ? null : Number(raw));
+        }}
+      />
+    </Field>
+  );
+}
+
+function SettingText({
+  label,
+  hint,
+  value,
+  defaultValue,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: unknown;
+  defaultValue: unknown;
+  placeholder?: string;
+  onChange: (next: string | null) => void;
+}) {
+  return (
+    <Field label={label} hint={hint ?? (defaultValue != null ? `默认 ${defaultValue}` : undefined)}>
+      <Input
+        value={value == null ? "" : String(value)}
+        placeholder={placeholder ?? "默认"}
+        onChange={(event) => {
+          const raw = event.target.value.trim();
+          onChange(raw === "" ? null : raw);
+        }}
+      />
+    </Field>
+  );
+}
+
+function SettingSwitch({
+  label,
+  detail,
+  value,
+  defaultValue,
+  onChange,
+}: {
+  label: string;
+  detail?: string;
+  value: unknown;
+  defaultValue: unknown;
+  /// A switch can only turn a setting on or off; going back to "unset" is the
+  /// reset button's job, not this control's.
+  onChange: (next: boolean) => void;
+}) {
+  // An unset tri-state renders as the default but stays unset until touched:
+  // writing the default into the store would make "follow the default"
+  // indistinguishable from "explicitly set to this".
+  const effective =
+    value == null ? defaultValue === true : Boolean(value);
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="min-w-0">
+        <div className="text-[12.5px] font-medium text-ink2">{label}</div>
+        {detail ? <div className="mt-0.5 text-[10.5px] leading-4 text-ink3">{detail}</div> : null}
+      </div>
+      <Switch checked={effective} onChange={onChange} label={label} />
+    </div>
   );
 }

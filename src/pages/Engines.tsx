@@ -655,11 +655,6 @@ function tuningRows(engine: string): TuningRow[] {
       { key: "idleReleaseOff", title: "常驻权重", detail: "空闲时不释放权重", type: "bool" },
     );
   }
-  if (engine === "omlx") {
-    rows.push(
-      { key: "trustRemoteCode", title: "允许模型自带代码", detail: "oMLX 会执行权重目录里的 tokenizer / processor 代码；带自定义代码的模型需要，默认开启", type: "bool" },
-    );
-  }
   if (engine === "mtplx") {
     rows.push(
       { key: "mtp", title: "MTP", detail: "关闭后退化为普通 AR", type: "bool" },

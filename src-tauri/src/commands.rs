@@ -1667,6 +1667,142 @@ pub fn set_engine_tuning(
     Ok(state.config.read().config(&engine))
 }
 
+/// The port an engine is actually serving on. A running process wins over the
+/// configured port, because the app shifts to the next free one when the
+/// configured port is taken.
+fn serving_port(state: &Arc<AppState>, engine: &str) -> Result<u16, String> {
+    if let Some(port) = state
+        .runtime
+        .view(engine)
+        .and_then(|view| view.port)
+        .filter(|port| *port > 0)
+    {
+        return Ok(port);
+    }
+    let packs = state.packs.read();
+    let pack = packs
+        .latest(engine)
+        .ok_or_else(|| format!("{engine} 还没有安装运行时"))?;
+    Ok(state.config.read().port(engine, &pack.descriptor()))
+}
+
+/// oMLX keeps per-model settings in its own store; flashCat reads and writes
+/// that store rather than keeping a second copy. See
+/// `docs/model-settings.md`.
+#[tauri::command]
+pub async fn omlx_model_settings(
+    state: Shared<'_>,
+    engine: String,
+) -> Result<Vec<crate::engine::omlx_admin::OmlxModelSettings>, String> {
+    let state = state.inner().clone();
+    if engine != "omlx" {
+        return Err("模型设置目前只支持 oMLX".into());
+    }
+    let port = serving_port(&state, &engine)?;
+    crate::engine::omlx_admin::models(&state, port).await
+}
+
+#[tauri::command]
+pub async fn update_omlx_model_settings(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+    patch: serde_json::Value,
+) -> Result<crate::engine::omlx_admin::OmlxSettingsResult, String> {
+    let state = state.inner().clone();
+    if engine != "omlx" {
+        return Err("模型设置目前只支持 oMLX".into());
+    }
+    let port = serving_port(&state, &engine)?;
+    let result = crate::engine::omlx_admin::update(&state, port, &model, &patch).await?;
+    state.log_line(&engine, "info", &format!("{model}：{}", result.summary()));
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn reset_omlx_model_settings(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+) -> Result<crate::engine::omlx_admin::OmlxSettingsResult, String> {
+    let state = state.inner().clone();
+    if engine != "omlx" {
+        return Err("模型设置目前只支持 oMLX".into());
+    }
+    let port = serving_port(&state, &engine)?;
+    let result = crate::engine::omlx_admin::reset(&state, port, &model).await?;
+    state.log_line(&engine, "info", &format!("{model}：已恢复默认设置"));
+    Ok(result)
+}
+
+/// The settings the model page offers for one engine, each with the flag it
+/// becomes or the reason it is unavailable. oMLX is served by its own API and
+/// is not in this table.
+#[tauri::command]
+pub fn model_settings_fields(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+) -> Result<Vec<crate::engine::model_settings::ModelSettingView>, String> {
+    let stored = state.config.read().config(&engine).model_settings
+        .as_ref()
+        .map(|map| {
+            crate::engine::model_settings::read(map, &model)
+        })
+        .unwrap_or_else(|| serde_json::json!({}));
+    Ok(crate::engine::model_settings::views(&engine, &stored))
+}
+
+/// Save one model's settings on an engine that stores them in `engines.json`.
+/// Splash and MTPLX apply them the next time the engine starts, because they
+/// restart to change models; MLX-Serve picks them up when the model loads.
+#[tauri::command]
+pub fn update_model_settings(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+    patch: serde_json::Value,
+) -> Result<Vec<crate::engine::model_settings::ModelSettingView>, String> {
+    if model.trim().is_empty() {
+        return Err("没有指定模型".into());
+    }
+    state.update_engine_config(&engine, |entry| {
+        let mut map = entry.model_settings.take().unwrap_or_default();
+        let stored = map.get(&model).cloned().unwrap_or_else(|| serde_json::json!({}));
+        let mut merged = stored;
+        crate::engine::model_settings::apply(&mut merged, &patch);
+        if merged.is_object() && merged.as_object().is_some_and(|map| map.is_empty()) {
+            map.remove(&model);
+        } else {
+            map.insert(model.clone(), merged);
+        }
+        entry.model_settings = if map.is_empty() { None } else { Some(map) };
+    })?;
+    let stored = state.config.read().config(&engine).model_settings
+        .as_ref()
+        .map(|map| crate::engine::model_settings::read(map, &model))
+        .unwrap_or_else(|| serde_json::json!({}));
+    Ok(crate::engine::model_settings::views(&engine, &stored))
+}
+
+/// Clear one model's settings so it follows the model's own defaults again.
+#[tauri::command]
+pub fn reset_model_settings(
+    state: Shared<'_>,
+    engine: String,
+    model: String,
+) -> Result<Vec<crate::engine::model_settings::ModelSettingView>, String> {
+    state.update_engine_config(&engine, |entry| {
+        if let Some(map) = entry.model_settings.as_mut() {
+            map.remove(&model);
+            if map.is_empty() {
+                entry.model_settings = None;
+            }
+        }
+    })?;
+    Ok(crate::engine::model_settings::views(&engine, &serde_json::json!({})))
+}
+
 #[tauri::command]
 pub fn fullscreen_mode(app: tauri::AppHandle) -> String {
     app.get_webview_window("main")

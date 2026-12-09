@@ -15,6 +15,9 @@ import type {
   GatewayView,
   LogLine,
   ModelRow,
+  ModelSettingField,
+  OmlxModelSettings,
+  OmlxSettingsResult,
   HubPage,
   HubRepo,
   MemoryImportResult,
@@ -141,6 +144,24 @@ export const api = {
     call<DraftOptions>("draft_options", { engine, model }),
   setDraftAssignment: (engine: string, model: string, choice: string) =>
     call<EngineView>("set_draft_assignment", { engine, model, choice }),
+
+  // oMLX owns its per-model settings; these read and write that store rather
+  // than a flashCat copy. See docs/model-settings.md.
+  omlxModelSettings: (engine: string) =>
+    call<OmlxModelSettings[]>("omlx_model_settings", { engine }),
+  updateOmlxModelSettings: (engine: string, model: string, patch: Record<string, unknown>) =>
+    call<OmlxSettingsResult>("update_omlx_model_settings", { engine, model, patch }),
+  resetOmlxModelSettings: (engine: string, model: string) =>
+    call<OmlxSettingsResult>("reset_omlx_model_settings", { engine, model }),
+
+  // The engines without a settings API of their own store these in
+  // engines.json and apply them as launch arguments.
+  modelSettingsFields: (engine: string, model: string) =>
+    call<ModelSettingField[]>("model_settings_fields", { engine, model }),
+  updateModelSettings: (engine: string, model: string, patch: Record<string, unknown>) =>
+    call<ModelSettingField[]>("update_model_settings", { engine, model, patch }),
+  resetModelSettings: (engine: string, model: string) =>
+    call<ModelSettingField[]>("reset_model_settings", { engine, model }),
 
   downloadModel: (
     engine: string,

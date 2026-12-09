@@ -14,7 +14,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::engine::descriptor::{Adapter, EngineDescriptor};
+use crate::engine::descriptor::EngineDescriptor;
 use crate::engine::manifest::{Manifest, TemplateContext, Tuning};
 use crate::engine::store::{self, InstalledPack};
 use crate::logs::now_seconds;
@@ -735,11 +735,6 @@ impl RuntimeManager {
             .await;
         match ready {
             Ok(()) => {
-                if descriptor.adapter == Adapter::Omlx {
-                    if let Some(model) = model.as_deref().filter(|model| !model.is_empty()) {
-                        sync_omlx_trust_remote_code(state, engine, port, model).await;
-                    }
-                }
                 {
                     let mut config = state.config.write();
                     let mut entry = config.config(slot);
@@ -1082,9 +1077,6 @@ impl RuntimeManager {
                         let _ = call_model_action(&state.http, port, action, old).await;
                     }
                 }
-            }
-            if descriptor.adapter == Adapter::Omlx {
-                sync_omlx_trust_remote_code(state, engine, port, model).await;
             }
             if let Some(action) = pack
                 .manifest
@@ -1726,6 +1718,15 @@ pub fn build_launch_plan(
     let cache_dir = state.paths.support.join("prefix-cache").join(cache_key);
     let _ = std::fs::create_dir_all(&cache_dir);
     args.extend(tuning.arguments(&pack.id, &cache_dir));
+    // Per-model settings for the engines with no settings API of their own.
+    // oMLX keeps these in its own store, so `arguments` returns nothing for it.
+    if !selected.is_empty() {
+        let stored = crate::engine::model_settings::read(
+            config.model_settings.as_ref().unwrap_or(&BTreeMap::new()),
+            selected,
+        );
+        args.extend(crate::engine::model_settings::arguments(&pack.id, &stored));
+    }
     let mut environment = BTreeMap::new();
     for (key, value) in &profile.environment {
         environment.insert(key.clone(), context.expand(value));
@@ -1791,74 +1792,6 @@ async fn call_model_action(
         ));
     }
     Ok(())
-}
-
-/// Push the engine-level switch for the model that is about to be served.
-async fn sync_omlx_trust_remote_code(state: &Arc<AppState>, id: &str, port: u16, model: &str) {
-    let trust = state
-        .config
-        .read()
-        .tuning(id)
-        .trust_remote_code
-        .unwrap_or(true);
-    match apply_omlx_trust_remote_code(state, port, model, trust).await {
-        Ok(()) => state.log_line(id, "info", &format!("{model}：trust_remote_code={trust}")),
-        Err(error) => state.log_line(
-            id,
-            "warning",
-            &format!("设置 {model} 的 trust_remote_code 失败：{error}"),
-        ),
-    }
-}
-
-/// oMLX keeps `trust_remote_code` as a per-model security opt-in. flashCat's
-/// engine settings surface it (default on) and push it for the model that is
-/// about to be served. A pack that does not expose the admin route only logs a
-/// warning; loading still proceeds with oMLX's own default.
-async fn apply_omlx_trust_remote_code(
-    state: &Arc<AppState>,
-    port: u16,
-    model: &str,
-    trust: bool,
-) -> Result<(), String> {
-    let encoded = percent_encoding::utf8_percent_encode(model, percent_encoding::NON_ALPHANUMERIC)
-        .to_string();
-    let url = format!("http://127.0.0.1:{port}/admin/api/models/{encoded}/settings");
-    let mut request = state
-        .http
-        .put(url)
-        .json(&json!({"trust_remote_code": trust}))
-        .timeout(Duration::from_secs(10));
-    if let Some(key) = omlx_api_key(state) {
-        request = request.header("Authorization", format!("Bearer {key}"));
-    }
-    let response = request.send().await.map_err(|error| error.to_string())?;
-    if !response.status().is_success() {
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "HTTP {}：{}",
-            status.as_u16(),
-            text.chars().take(300).collect::<String>()
-        ));
-    }
-    Ok(())
-}
-
-/// The admin API accepts the main oMLX key as a bearer token. Loopback runs
-/// usually skip verification, but read the key so a stricter `settings.json`
-/// still works.
-fn omlx_api_key(state: &Arc<AppState>) -> Option<String> {
-    let text =
-        std::fs::read_to_string(state.paths.home.join(".omlx").join("settings.json")).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    value
-        .get("auth")
-        .and_then(|auth| auth.get("api_key"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|key| !key.is_empty())
-        .map(str::to_string)
 }
 
 fn expand_body(body: &Value, model: &str) -> Value {

@@ -261,6 +261,54 @@ export interface ModelRow {
   shared: boolean;
 }
 
+/// One oMLX model with the settings its page shows. oMLX stores these in its
+/// own `model_settings.json`; flashCat reads and writes that store.
+export interface OmlxModelSettings {
+  id: string;
+  displayName: string | null;
+  modelType: string | null;
+  loaded: boolean;
+  thinkingDefault: boolean | null;
+  preserveThinkingDefault: boolean | null;
+  reasoningEfforts: string[];
+  contextLength: number | null;
+  /// Whether the model can use the speculative settings, and why not when it
+  /// cannot. oMLX computes this; guessing would show switches the engine
+  /// refuses at load time.
+  dflashCompatible: boolean;
+  dflashCompatibilityReason: string | null;
+  mtpCompatible: boolean;
+  mtpCompatibilityReason: string | null;
+  /// Every setting as oMLX stores it. Render what is known, ignore the rest, so
+  /// an upstream addition is an unknown key rather than a failed decode.
+  settings: Record<string, unknown> | null;
+}
+
+/// What a settings change did. Saving is not applying: a speculative setting
+/// needs the model reloaded, and a busy engine defers that.
+export interface OmlxSettingsResult {
+  settings: Record<string, unknown> | null;
+  requiresReload: boolean;
+  autoUnloaded: boolean;
+  autoReloaded: boolean;
+  /// The engine was busy, so the settings are saved but the running model still
+  /// uses the old ones.
+  reloadDeferred: boolean;
+}
+
+/// One per-model setting for an engine that stores them in engines.json.
+/// `flag` is null when that engine has no argument for it, which the page shows
+/// as unavailable rather than hiding — a field that silently does nothing is
+/// what this table exists to prevent.
+export interface ModelSettingField {
+  key: string;
+  title: string;
+  detail: string;
+  boolean: boolean;
+  value: unknown;
+  flag: string | null;
+}
+
 export type DownloadSource = "huggingFace" | "hfMirror" | "modelScope";
 
 export interface UpstreamRelease {
@@ -816,9 +864,14 @@ export interface AppSnapshot {
   startedAt: number;
 }
 
-// Every field here must reach the engine's command line or an HTTP call in
-// src-tauri; a field the backend never reads is a switch the page renders and
-// nothing honors. `Tuning` in engine/manifest.rs carries the matching guard.
+// Process-level knobs only. Every field here must reach the engine's command
+// line or an HTTP call in src-tauri; a field the backend never reads is a
+// switch the page renders and nothing honors. `Tuning` in engine/manifest.rs
+// carries the matching guard.
+//
+// A setting that belongs to a model rather than to the process is not here —
+// oMLX keeps those in its own store, read and written through the model page.
+// See docs/model-settings.md.
 export interface Tuning {
   mtp?: boolean | null;
   loadMtp?: boolean | null;
@@ -831,7 +884,6 @@ export interface Tuning {
   idleReleaseOff?: boolean | null;
   pleMemory?: string | null;
   pleSsdOffload?: boolean | null;
-  trustRemoteCode?: boolean | null;
   extraArguments?: string | null;
   prefixCacheDiskGb?: number | null;
 }

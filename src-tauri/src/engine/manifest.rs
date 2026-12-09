@@ -301,7 +301,6 @@ pub struct Tuning {
     pub idle_release_off: Option<bool>,
     pub ple_memory: Option<String>,
     pub ple_ssd_offload: Option<bool>,
-    pub trust_remote_code: Option<bool>,
     pub extra_arguments: Option<String>,
     pub prefix_cache_disk_gb: Option<u32>,
 }
@@ -319,10 +318,11 @@ impl Tuning {
                 // oMLX has no speculative-decode flag on `serve` and no DFlash
                 // head at all; these used to be defaulted on and shown as
                 // switches that changed nothing.
-                // oMLX itself defaults trust_remote_code off. flashCat
-                // downloads the weights the user picked, so treat that choice
-                // as the trust decision; the engine settings expose the switch.
-                trust_remote_code: Some(true),
+                //
+                // `trust_remote_code` used to live here too. oMLX keeps it as a
+                // per-model security opt-in, so an engine-level copy gave the
+                // user two switches that overwrote each other on every start.
+                // The model page owns it now; see `docs/model-settings.md`.
                 prefix_cache_disk_gb: Some(20),
                 ..Self::default()
             },
@@ -359,7 +359,6 @@ impl Tuning {
                 idle_release_off,
                 ple_memory,
                 ple_ssd_offload,
-                trust_remote_code,
                 extra_arguments,
                 prefix_cache_disk_gb,
             );
@@ -370,11 +369,11 @@ impl Tuning {
     /// The tuning fields as engine command-line arguments.
     ///
     /// Every field of [`Tuning`] must appear here or in a caller outside this
-    /// module (`trust_remote_code` goes through oMLX's admin HTTP API, and
-    /// `dflash` / `draft_model` through `splash_launch_arguments`). A field
-    /// that appears nowhere is a switch the settings page renders and nothing
-    /// honors. `every_tuning_field_reaches_an_argument` below fails when that
-    /// happens.
+    /// module (`dflash` / `draft_model` go through `splash_launch_arguments`).
+    /// A field that appears nowhere is a switch the settings page renders and
+    /// nothing honors. `every_tuning_field_reaches_an_argument` below fails when
+    /// that happens. A setting that belongs to a model rather than to the
+    /// process does not belong here at all — see `docs/model-settings.md`.
     pub fn arguments(&self, id: &str, cache_dir: &Path) -> Vec<String> {
         let mut args = Vec::new();
         let gb = self.prefix_cache_disk_gb.filter(|value| *value > 0);
@@ -709,19 +708,18 @@ mod tests {
     }
 
     #[test]
-    fn omlx_trust_remote_code_defaults_on_and_can_be_turned_off() {
-        assert_eq!(
-            Tuning::effective("omlx", None).trust_remote_code,
-            Some(true)
-        );
-        let stored = Tuning {
-            trust_remote_code: Some(false),
-            ..Tuning::default()
-        };
-        assert_eq!(
-            Tuning::effective("omlx", Some(&stored)).trust_remote_code,
-            Some(false)
-        );
+    fn engine_tuning_carries_no_per_model_setting() {
+        // `trust_remote_code` used to be here with a default of `true`, while
+        // oMLX keeps it as a per-model opt-in defaulting to `false`. Two copies
+        // meant the engine-level one overwrote the model's on every start.
+        // oMLX's own settings store owns it now; an engines.json that still
+        // carries the key decodes and is ignored.
+        let stored: Tuning = serde_json::from_value(serde_json::json!({
+            "trustRemoteCode": true,
+            "prefixCacheDiskGb": 20,
+        }))
+        .expect("an old engines.json still decodes");
+        assert_eq!(stored.prefix_cache_disk_gb, Some(20));
     }
 
     /// Every `Tuning` field must reach the engine, or the settings page offers
@@ -758,14 +756,12 @@ mod tests {
             ("extraArguments", "mtplx", "--probe"),
             ("extraArguments", "mlx-serve", "--probe"),
         ];
-        /// Fields that reach the engine some other way, with where. oMLX keeps
-        /// `trust_remote_code` as a per-model opt-in pushed over its admin API,
-        /// not a `serve` flag; Splash's draft head is a launch argument the
-        /// model layer builds, not a tuning flag. Keys are the JSON names the
-        /// struct serializes to (`rename_all = "camelCase"`), because that is
-        /// what the field list below yields.
+        /// Fields that reach the engine some other way, with where. Splash's
+        /// draft head is a launch argument the model layer builds, not a tuning
+        /// flag. Keys are the JSON names the struct serializes to
+        /// (`rename_all = "camelCase"`), because that is what the field list
+        /// below yields.
         const NOT_A_FLAG: &[(&str, &str)] = &[
-            ("trustRemoteCode", "runtime.rs:sync_omlx_trust_remote_code"),
             ("dflash", "models.rs:splash_launch_arguments"),
             ("draftModel", "models.rs:splash_launch_arguments"),
         ];
@@ -785,7 +781,6 @@ mod tests {
             idle_release_off: Some(true),
             ple_memory: Some("2G".into()),
             ple_ssd_offload: Some(true),
-            trust_remote_code: Some(true),
             extra_arguments: Some("--probe".into()),
             prefix_cache_disk_gb: Some(20),
         };

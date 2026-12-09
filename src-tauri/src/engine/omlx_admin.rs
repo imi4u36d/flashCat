@@ -114,7 +114,10 @@ fn row(value: &Value) -> Option<OmlxModelSettings> {
         id,
         display_name: text(value, "display_name"),
         model_type: text(value, "model_type"),
-        loaded: value.get("loaded").and_then(Value::as_bool).unwrap_or(false),
+        loaded: value
+            .get("loaded")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         thinking_default: value.get("thinking_default").and_then(Value::as_bool),
         preserve_thinking_default: value
             .get("preserve_thinking_default")
@@ -189,10 +192,7 @@ pub async fn reset(state: &AppState, port: u16, model: &str) -> Result<OmlxSetti
         port,
         encode(model)
     );
-    let mut request = state
-        .http
-        .post(url)
-        .timeout(Duration::from_secs(30));
+    let mut request = state.http.post(url).timeout(Duration::from_secs(30));
     if let Some(key) = api_key(state) {
         request = request.header("Authorization", format!("Bearer {key}"));
     }
@@ -220,10 +220,7 @@ pub async fn reset(state: &AppState, port: u16, model: &str) -> Result<OmlxSetti
 }
 
 async fn get(state: &AppState, url: &str) -> Result<Value, String> {
-    let mut request = state
-        .http
-        .get(url)
-        .timeout(Duration::from_secs(15));
+    let mut request = state.http.get(url).timeout(Duration::from_secs(15));
     if let Some(key) = api_key(state) {
         request = request.header("Authorization", format!("Bearer {key}"));
     }
@@ -264,7 +261,8 @@ fn encode(model: &str) -> String {
 /// defaults to off, so a loopback bind is not automatically exempt: read the key
 /// and send it when there is one.
 fn api_key(state: &AppState) -> Option<String> {
-    let text = std::fs::read_to_string(state.paths.home.join(".omlx").join("settings.json")).ok()?;
+    let text =
+        std::fs::read_to_string(state.paths.home.join(".omlx").join("settings.json")).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
     value
         .get("auth")
@@ -369,7 +367,10 @@ mod tests {
         // change the path or be read as a separator. NON_ALPHANUMERIC also
         // escapes `-`, which the router decodes back, so the whole id stays
         // inside one path segment either way.
-        assert_eq!(encode("mlx-community/Qwen3-8B"), "mlx%2Dcommunity%2FQwen3%2D8B");
+        assert_eq!(
+            encode("mlx-community/Qwen3-8B"),
+            "mlx%2Dcommunity%2FQwen3%2D8B"
+        );
         assert_eq!(encode("a b:c"), "a%20b%3Ac");
         assert_eq!(encode("Qwen3"), "Qwen3");
     }

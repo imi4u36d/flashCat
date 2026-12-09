@@ -57,7 +57,7 @@ pub async fn generate(
     phase(state, thread_id, turn_id, "准备视频模型");
     let view = state.runtime.prepare_model(state, engine, model).await?;
     let port = view.port.ok_or_else(|| "引擎没有可用端口".to_string())?;
-    let meter = state.meter.start(engine, model, "video", "flashCat");
+    let meter = state.meter.start(engine, model, "video", "flashCat", None);
     let result = request(state, port, model, prompt, thread_id, turn_id, cancel).await;
     match result {
         Ok(video) => {

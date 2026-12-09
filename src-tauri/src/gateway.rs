@@ -360,6 +360,21 @@ async fn resolve_model(state: &Arc<AppState>, requested: Option<&str>) -> Result
     })
 }
 
+/// Feed the meter what the live prefill bar needs before the engine counts
+/// anything: an estimated prompt denominator and the output cap, the only
+/// thing a decode ETA can be built from. The estimate skips the body's
+/// plumbing keys so it counts the conversation, not the request envelope.
+fn meter_inputs(state: &Arc<AppState>, meter: &str, body: &Value) {
+    let prompt_estimate = body
+        .get("messages")
+        .map(crate::metrics::estimate_message_tokens)
+        .unwrap_or(0);
+    state.meter.set_prompt_tokens(meter, prompt_estimate, false);
+    if let Some(cap) = body.get("max_tokens").and_then(Value::as_u64) {
+        state.meter.set_max_output(meter, cap);
+    }
+}
+
 async fn openai_chat(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -382,7 +397,16 @@ async fn openai_chat(
         .to_string();
     let meter = state
         .meter
-        .start(&resolved.engine, &resolved.model, "openai", &client);
+        .start(&resolved.engine, &resolved.model, "openai", &client, None);
+    // Streaming requests get the engine's usage block even when the client did
+    // not ask for it: without it the record has no prompt or completion
+    // counts, and the overview's context column stays empty for external
+    // OpenAI clients. `stream_options` is standard OpenAI behaviour, and the
+    // extra usage chunk is one `data` line clients ignore.
+    if stream {
+        body["stream_options"] = json!({"include_usage": true});
+    }
+    meter_inputs(&state, &meter, &body);
     let upstream = state
         .http
         .post(format!(
@@ -656,9 +680,14 @@ async fn anthropic_messages(
         .and_then(|value| value.to_str().ok())
         .unwrap_or("anthropic-client")
         .to_string();
-    let meter = state
-        .meter
-        .start(&resolved.engine, &resolved.model, "anthropic", &client);
+    let meter = state.meter.start(
+        &resolved.engine,
+        &resolved.model,
+        "anthropic",
+        &client,
+        None,
+    );
+    meter_inputs(&state, &meter, &body);
     let upstream = state
         .http
         .post(format!(

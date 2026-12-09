@@ -829,9 +829,13 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         )
     });
     let client = &state.http;
-    let meter_id = state
-        .meter
-        .start(request.engine, request.model, "chat", "flashCat");
+    let meter_id = state.meter.start(
+        request.engine,
+        request.model,
+        "chat",
+        "flashCat",
+        Some(request.thread_id),
+    );
     let started = now_seconds();
     let mut first_token_at: Option<f64> = None;
     let mut content = String::new();
@@ -1015,6 +1019,22 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         // the catalog in the system prompt and replies in text.
         let wire_tools: &[Value] = if tool_capable { &tool_definitions } else { &[] };
         let body = build_request(&settings, request.model, &messages, &extra, wire_tools)?;
+        // Give the meter what the prefill bar needs before the engine counts
+        // anything: an estimated prompt denominator and the output cap, the
+        // only thing a decode ETA can be built from. The estimate counts the
+        // messages, not the request envelope's plumbing keys.
+        let prompt_estimate = body
+            .get("messages")
+            .map(crate::metrics::estimate_message_tokens)
+            .unwrap_or(0);
+        state
+            .meter
+            .set_prompt_tokens(&meter_id, prompt_estimate, false);
+        if settings.max_tokens > 0 {
+            state
+                .meter
+                .set_max_output(&meter_id, settings.max_tokens as u64);
+        }
         let response = client
             .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
             .header("Accept", "text/event-stream")
@@ -1142,6 +1162,13 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                         }
                         if let Some(raw_usage) = value.get("usage").filter(|usage| !usage.is_null()) {
                             round_usage = Usage::parse(raw_usage);
+                            if round_usage.prompt_tokens > 0 {
+                                state.meter.set_prompt_tokens(
+                                    &meter_id,
+                                    round_usage.prompt_tokens,
+                                    true,
+                                );
+                            }
                         }
                     }
                     let ready_to_flush = last_emit
@@ -1179,6 +1206,15 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                         if let Some(raw_usage) = value.get("usage").filter(|usage| !usage.is_null())
                         {
                             round_usage = Usage::parse(raw_usage);
+                            if round_usage.prompt_tokens > 0 {
+                                // The engine's count beats the meter's estimate
+                                // for the prefill bar's denominator.
+                                state.meter.set_prompt_tokens(
+                                    &meter_id,
+                                    round_usage.prompt_tokens,
+                                    true,
+                                );
+                            }
                         }
                     }
                 }

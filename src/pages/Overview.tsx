@@ -26,6 +26,7 @@ import {
   cx,
   dateKey,
   displayModel,
+  duration,
   gb,
   memory,
   modelQuant,
@@ -38,6 +39,8 @@ import { resolveFamily } from "../lib/modelFamily";
 import type {
   ActiveProgress,
   ChatMessage,
+  ChatThread,
+  EngineThroughput,
   MetricsSnapshot,
   RequestRecord,
   RuntimeView,
@@ -47,15 +50,10 @@ import { threadHasContent, useApp } from "../store";
 type Range = "7" | "30" | "all";
 type RequestFilter = "all" | "chat" | "api";
 
-interface ModelUsage {
-  model: string;
-  rawModel: string;
-  tokens: number;
-  segments: number;
-  tps: number | null;
-  current: boolean;
-  isOther?: boolean;
-}
+/// How often the overview re-probes the engine for its instant-by-instant
+/// reading while a request is in flight. The poller reports every second; this
+/// keeps the numbers moving between its ticks without hammering the engine.
+const LIVE_TICK_MS = 800;
 
 export function OverviewPage() {
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
@@ -70,6 +68,7 @@ export function OverviewPage() {
   const toast = useApp((state) => state.toast);
 
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null);
+  const [throughput, setThroughput] = useState<EngineThroughput | null>(null);
   const [range, setRange] = useState<Range>("all");
   const [filter, setFilter] = useState<RequestFilter>("all");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -117,6 +116,35 @@ export function OverviewPage() {
     };
   }, [running]);
 
+  // The engine's own status is polled once a second, which is too slow for a
+  // number the user watches move. Probe it directly while something is in
+  // flight, and fall back to the polled snapshot the moment it goes quiet.
+  const activeRequests = runtime?.activeRequests ?? 0;
+  const busy = running && (activeRequests > 0 || (throughput?.waitingRequests ?? 0) > 0);
+  useEffect(() => {
+    if (!engine || !running) {
+      setThroughput(null);
+      return;
+    }
+    if (!busy) return;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const next = await api.engineThroughput(engine.id);
+        if (alive && next) setThroughput(next);
+      } catch {
+        // A probe that loses the race with a relaunch is not an error worth
+        // showing; the next tick asks again.
+      }
+    };
+    void tick();
+    const timer = window.setInterval(tick, LIVE_TICK_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [engine?.id, running, busy]);
+
   const live: MetricsSnapshot = metrics ??
     snapshotMetrics ?? {
       samples: [],
@@ -126,98 +154,39 @@ export function OverviewPage() {
       liveTps: 0,
     };
 
+  /// What the masthead still quotes: how long this machine has been talking to
+  /// the model, and the average decode rate over its replies. The per-model
+  /// breakdown is gone from the page, so the token totals that fed it are not
+  /// computed.
   const usage = useMemo(() => {
     const threads = (chat?.threads ?? []).filter(threadHasContent);
-    const all: Array<{
-      message: ChatMessage;
-      threadId: string;
-      contextTokens: number;
-    }> = [];
-    for (const thread of threads) {
-      let contextChars = 0;
-      for (const message of thread.messages) {
-        contextChars += message.content.length;
-        all.push({
-          message,
-          threadId: thread.id,
-          contextTokens: Math.max(1, Math.ceil(contextChars / 3)),
-        });
-      }
-    }
-    const cutoff =
-      range === "all"
-        ? 0
-        : Date.now() / 1000 - (range === "7" ? 7 : 30) * 86400;
-    const scoped = all.filter((row) => (row.message.createdAt ?? 0) >= cutoff);
-    const assistants = scoped.filter((row) => row.message.role === "assistant");
-    const tokensOf = (row: (typeof assistants)[number]) =>
-      (row.message.promptTokens ?? row.contextTokens) +
-      (row.message.completionTokens && row.message.completionTokens > 0
-        ? row.message.completionTokens
-        : Math.ceil(row.message.content.length / 3));
-    const totalTokens = assistants.reduce((sum, row) => sum + tokensOf(row), 0);
-    const sessions = threads.length;
-    const messageCount = threads.reduce(
-      (sum, thread) => sum + thread.messages.length,
-      0,
-    );
-    const rates = assistants
-      .map((row) => row.message.tokensPerSecond)
+    const messages: ChatMessage[] = [];
+    for (const thread of threads) messages.push(...thread.messages);
+    const scoped = messages.filter((message) => {
+      const createdAt = message.createdAt ?? 0;
+      return (
+        range === "all" ||
+        createdAt >= Date.now() / 1000 - (range === "7" ? 7 : 30) * 86400
+      );
+    });
+    const replies = scoped.filter((message) => message.role === "assistant");
+    const rates = replies
+      .map((message) => message.tokensPerSecond)
       .filter((value): value is number => typeof value === "number" && value > 0);
-    const averageDecode = rates.length
-      ? rates.reduce((sum, value) => sum + value, 0) / rates.length
-      : null;
-    const earliest = all
-      .map((row) => row.message.createdAt)
+    const earliest = messages
+      .map((message) => message.createdAt)
       .filter((value): value is number => Boolean(value))
       .sort((left, right) => left - right)[0];
-
-    const byModel = new Map<
-      string,
-      { rawModel: string; tokens: number; threads: Set<string>; rates: number[] }
-    >();
-    for (const row of assistants) {
-      const name = usageModelName(row.message.model);
-      const entry = byModel.get(name) ?? {
-        rawModel: row.message.model ?? name,
-        tokens: 0,
-        threads: new Set<string>(),
-        rates: [],
-      };
-      if (!entry.rawModel && row.message.model) {
-        entry.rawModel = row.message.model;
-      }
-      entry.tokens += tokensOf(row);
-      entry.threads.add(row.threadId);
-      if (row.message.tokensPerSecond && row.message.tokensPerSecond > 0) {
-        entry.rates.push(row.message.tokensPerSecond);
-      }
-      byModel.set(name, entry);
-    }
-    const currentName = usageModelName(model);
-    const models: ModelUsage[] = [...byModel.entries()]
-      .map(([name, entry]) => ({
-        model: name,
-        rawModel: entry.rawModel,
-        tokens: entry.tokens,
-        segments: entry.threads.size,
-        tps: entry.rates.length
-          ? entry.rates.reduce((sum, value) => sum + value, 0) / entry.rates.length
-          : null,
-        current: currentName === name,
-      }))
-      .sort((left, right) => right.tokens - left.tokens);
-
     return {
-      assistantsCount: assistants.length,
-      totalTokens,
-      sessions,
-      messageCount,
-      averageDecode,
+      sessions: threads.length,
+      messageCount: messages.length,
+      replies: replies.length,
+      averageDecode: rates.length
+        ? rates.reduce((sum, value) => sum + value, 0) / rates.length
+        : null,
       earliest,
-      models,
     };
-  }, [chat?.threads, range, model]);
+  }, [chat?.threads, range]);
 
   const recent = live.recent;
   const active = live.active;
@@ -239,21 +208,59 @@ export function OverviewPage() {
     return row?.firstTokenMs ?? null;
   }, [recent]);
 
-  const prefillRate = useMemo(() => {
-    const engineRate = running ? runtime?.avgPrefillTps ?? null : null;
-    if (engineRate && engineRate > 0) return { value: engineRate, live: true };
+  /// Prefill, read three ways: what the engine is doing this instant, what it
+  /// has been doing on average, and what it still owes. The last is the one a
+  /// user waits on — the two rates only explain how long that will take.
+  const prefill = useMemo(() => {
+    const liveTps = throughput?.livePrefillTps ?? 0;
+    const avgTps = running ? (runtime?.avgPrefillTps ?? 0) : 0;
+    const pendingTokens = throughput?.pendingPrefillTokens ?? 0;
+    const queued = throughput?.waitingRequests ?? runtime?.waitingRequests ?? 0;
     const row = recent.find(
       (item) =>
-        !item.error &&
-        (item.firstTokenMs ?? 0) > 0 &&
-        item.promptTokens > 0,
+        !item.error && (item.firstTokenMs ?? 0) > 0 && item.promptTokens > 0,
     );
-    if (!row) return { value: null, live: false };
+    const fromRequest =
+      row && row.firstTokenMs
+        ? row.promptTokens / (row.firstTokenMs / 1000)
+        : null;
+    const rate = liveTps > 0 ? liveTps : avgTps > 0 ? avgTps : fromRequest;
+    const source =
+      liveTps > 0 ? "live" : avgTps > 0 ? "engine" : fromRequest ? "last" : null;
+    // Only the instant rate can answer "how long until the first token", and
+    // only when there is work actually queued to be done at it.
+    const eta =
+      liveTps > 0 && pendingTokens > 0 ? pendingTokens / liveTps : null;
+    return { rate, source, pendingTokens, queued, eta };
+  }, [running, runtime?.avgPrefillTps, throughput, recent]);
+
+  /// Decode: the rate right now beside the average over recent requests. Both
+  /// matter — the live one moves, the average says whether this run is
+  /// typical — and neither alone tells the whole story. The average is the one
+  /// number the range selector reaches, so it carries its window.
+  const decode = useMemo(() => {
+    const liveTps = throughput?.liveDecodeTps ?? 0;
+    const metered = liveCurrentRate;
+    const engineAvg = running ? (runtime?.avgDecodeTps ?? 0) : 0;
+    const current = liveTps > 0 ? liveTps : metered;
+    const local = usage.averageDecode;
+    const average = engineAvg > 0 ? engineAvg : (local ?? latestDecodeTps);
     return {
-      value: row.promptTokens / ((row.firstTokenMs ?? 0) / 1000),
-      live: false,
+      current,
+      average,
+      // Only the local average is scoped by the window; the engine's own
+      // average covers its whole lifetime and must not be labelled as a range.
+      scoped: engineAvg <= 0 && local !== null,
+      isLive: liveTps > 0 || metered > 0,
     };
-  }, [running, runtime?.avgPrefillTps, recent]);
+  }, [
+    running,
+    runtime?.avgDecodeTps,
+    liveCurrentRate,
+    usage.averageDecode,
+    latestDecodeTps,
+    throughput?.liveDecodeTps,
+  ]);
 
   const cacheHit = useMemo(() => {
     let cached = 0;
@@ -268,28 +275,34 @@ export function OverviewPage() {
     return Math.min(1, cached / prompt);
   }, [recent]);
 
+  /// Context, in tokens, against the ceiling the engine serves. The engine's
+  /// own count wins when it has one: it is what the KV cache is actually
+  /// holding, including the part a client's history does not know about.
   const contextUsed = useMemo(() => {
+    const held = runtime?.contextTokens;
+    if (held !== null && held !== undefined) return held;
     const gw = recent.find((row) => row.promptTokens > 0 && !row.error);
     if (gw) return gw.promptTokens + gw.completionTokens;
     const last = [...conversation]
       .reverse()
       .find((message) => message.role === "assistant" && (message.promptTokens ?? 0) > 0);
     return last ? (last.promptTokens ?? 0) + (last.completionTokens ?? 0) : 0;
-  }, [recent, conversation]);
+  }, [runtime?.contextTokens, recent, conversation]);
 
-  const requestRows = useMemo(
-    () => buildRecentRows(active, recent),
-    [active, recent],
+  const activeRows = useMemo(
+    () => buildActiveRows(active, chat?.threads ?? [], throughput?.livePrefillTps ?? 0),
+    [active, chat?.threads, throughput?.livePrefillTps],
   );
-  const filteredRequests = useMemo(() => {
+  const doneRows = useMemo(() => buildDoneRows(recent), [recent]);
+  const filteredDone = useMemo(() => {
     const list =
       filter === "chat"
-        ? requestRows.filter((row) => row.dialect === "chat")
+        ? doneRows.filter((row) => row.dialect === "chat")
         : filter === "api"
-          ? requestRows.filter((row) => row.dialect !== "chat")
-          : requestRows;
+          ? doneRows.filter((row) => row.dialect !== "chat")
+          : doneRows;
     return list.slice(0, 5);
-  }, [requestRows, filter]);
+  }, [doneRows, filter]);
 
   if (!settings || !gateway || !hardware) return null;
 
@@ -327,23 +340,10 @@ export function OverviewPage() {
     runtime?.state === "failed" || runtime?.state === "unreachable";
 
   const ceiling = runtime?.contextWindow ?? null;
-  const ctxProgress =
+  const ctxShare =
     ceiling && ceiling > 0 ? Math.min(1, contextUsed / ceiling) : 0;
 
   const rangeLabel = range === "all" ? "全部" : `${range} 天`;
-  const decodeRate = liveCurrentRate > 0 ? liveCurrentRate : latestDecodeTps;
-  const decodeSub =
-    liveCurrentRate > 0
-      ? "正在解码 · 实时速率"
-      : latestDecodeTps
-        ? "最近一次请求"
-        : running
-          ? "暂无解码记录"
-          : "引擎未启动";
-
-  const totalShare =
-    usage.models.reduce((sum, row) => sum + row.tokens, 0) || 1;
-  const modelRows = summarizeModels(usage.models);
 
   const handleStart = async () => {
     if (!engine) {
@@ -526,12 +526,26 @@ export function OverviewPage() {
                 />
                 <MenuItem
                   icon="copy"
-                  label="复制用量摘要"
+                  label="复制运行摘要"
                   onClick={() => {
                     setMenuOpen(false);
                     void copyText(
-                      `会话 ${usage.sessions} · 消息 ${usage.messageCount} · ${usage.totalTokens} tokens · ${rangeLabel}`,
-                    ).then((ok) => ok && toast("success", "用量摘要已复制"));
+                      `${engine?.name ?? "引擎"} · ${displayModel(model)} · 解码 ${
+                        decode.current ? `${compact(decode.current)} tok/s` : "—"
+                      }${
+                        decode.average
+                          ? `（均值 ${compact(decode.average)}）`
+                          : ""
+                      } · 预填充 ${
+                        prefill.rate ? `${compact(prefill.rate)} tok/s` : "—"
+                      }${
+                        prefill.pendingTokens > 0
+                          ? ` · 待处理 ${tokens(prefill.pendingTokens)} tok`
+                          : ""
+                      } · 上下文 ${tokens(contextUsed)}/${
+                        ceiling ? tokensShort(ceiling) : "—"
+                      } · ${rangeLabel}`,
+                    ).then((ok) => ok && toast("success", "运行摘要已复制"));
                   }}
                 />
                 {running && engine ? (
@@ -556,38 +570,94 @@ export function OverviewPage() {
         {/* 2. 四格横向 KPI 条 */}
         <div className="grid grid-cols-2 gap-y-4 border-b border-line py-3.5 lg:grid-cols-4 lg:gap-y-0 lg:divide-x lg:divide-line">
           <KpiCell
-            label="累计用量"
-            value={compactTokens(usage.totalTokens)}
-            unit="tokens"
-            sub={`${rangeLabel} · ${usage.assistantsCount} 次回答`}
-          />
-          <KpiCell
-            label="实时解码速度"
-            value={decodeRate ? compact(decodeRate) : "—"}
-            unit={decodeRate ? "tok/s" : undefined}
-            sub={decodeSub}
-          />
-          <KpiCell
-            label="实时预填充速度"
-            value={prefillRate.value ? compact(prefillRate.value) : "—"}
-            unit={prefillRate.value ? "tok/s" : undefined}
+            label="预填充速度"
+            value={prefill.rate ? compact(prefill.rate) : "—"}
+            unit={prefill.rate ? "tok/s" : undefined}
+            live={prefill.source === "live"}
             sub={
-              prefillRate.value
-                ? prefillRate.live
-                  ? "引擎实时上报"
-                  : "最近一次请求"
-                : running
-                  ? "暂无预填充记录"
-                  : "引擎未启动"
+              prefill.pendingTokens > 0 || prefill.queued > 0 ? (
+                <span className="flex flex-wrap items-center gap-x-1.5">
+                  <span className="num">
+                    待处理 {tokens(prefill.pendingTokens)} tok
+                  </span>
+                  {prefill.queued > 0 ? (
+                    <span className="text-ink3/50">·</span>
+                  ) : null}
+                  {prefill.queued > 0 ? (
+                    <span className="num">{prefill.queued} 个排队</span>
+                  ) : null}
+                  {prefill.eta !== null ? (
+                    <>
+                      <span className="text-ink3/50">·</span>
+                      <span className="num text-accent">
+                        预计等待 {duration(prefill.eta)}
+                      </span>
+                    </>
+                  ) : null}
+                </span>
+              ) : (
+                prefill.rate
+                  ? prefill.source === "live"
+                    ? "引擎实时上报"
+                    : prefill.source === "engine"
+                      ? "引擎累计均值"
+                      : "最近一次请求"
+                  : running
+                    ? "暂无预填充记录"
+                    : "引擎未启动"
+              )
+            }
+          />
+          <KpiCell
+            label="解码速度"
+            value={decode.current ? compact(decode.current) : "—"}
+            unit={decode.current ? "tok/s" : undefined}
+            live={decode.isLive}
+            sub={
+              decode.average ? (
+                <span className="flex items-center gap-1.5">
+                  <span className="num">
+                    均值 {compact(decode.average)} tok/s
+                    {decode.scoped ? ` · ${rangeLabel}` : ""}
+                  </span>
+                  <span className="text-ink3/50">·</span>
+                  <span>{decode.isLive ? "正在解码" : "空闲"}</span>
+                </span>
+              ) : decode.current ? (
+                "最近一次请求"
+              ) : running ? (
+                "暂无解码记录"
+              ) : (
+                "引擎未启动"
+              )
             }
           />
           <KpiCell
             label="上下文占用"
-            value={tokens(contextUsed)}
-            unit={ceiling ? `/ ${tokensShort(ceiling)}` : "tokens"}
-            progress={ctxProgress}
-            barColor={accent}
-            sub={ceiling ? `上下文上限 ${tokensShort(ceiling)}` : "启动引擎后显示上限"}
+            value={ceiling ? `${Math.round(ctxShare * 100)}%` : tokens(contextUsed)}
+            unit={ceiling ? `· ${tokens(contextUsed)} / ${tokensShort(ceiling)}` : "tokens"}
+            ring={ceiling ? ctxShare : null}
+            ringColor={accent}
+            sub={
+              ceiling
+                ? `上限 ${tokensShort(ceiling)} tokens`
+                : "启动引擎后显示上限"
+            }
+          />
+          <KpiCell
+            label="请求队列"
+            value={String(activeRequests)}
+            unit="个进行中"
+            live={activeRequests > 0}
+            sub={
+              <span className="flex items-center gap-1.5">
+                <span className="num">{prefill.queued} 个排队</span>
+                <span className="text-ink3/50">·</span>
+                <span className="num">
+                  {latestTtft ? `首字 ${Math.round(latestTtft)} ms` : "暂无首字记录"}
+                </span>
+              </span>
+            }
           />
         </div>
 
@@ -596,101 +666,47 @@ export function OverviewPage() {
           <div className="min-w-0 space-y-4">
             <section>
               <SectionTitle
-                title="模型用量"
-                meta={`${usage.models.length} 个模型 · 按 Token 排序`}
+                title="活跃会话"
+                meta={activeRows.length > 0 ? `${activeRows.length} 个进行中` : undefined}
               />
 
-              {modelRows.length === 0 ? (
+              {activeRows.length === 0 ? (
                 <div className="mt-3 flex items-center justify-between gap-3 border-t border-line py-5 text-[12px] text-ink3">
-                  <span>还没有本机对话记录</span>
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    icon="chat"
-                    onClick={() => setPage("chat")}
-                  >
-                    前往对话
-                  </Button>
+                  <span className="flex items-center gap-2">
+                    <Icon name="transfer" size={13} className="text-ink3/70" />
+                    <span>暂无进行中的请求</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-ink3/75">
+                    127.0.0.1:{gatewayPort}
+                  </span>
                 </div>
               ) : (
-                <>
-                  <div className="mt-3 flex flex-col divide-y divide-line/60">
-                    {modelRows.map((row) => {
-                      const share = row.tokens / totalShare;
-                      const rowFamily = row.isOther
-                        ? null
-                        : resolveFamily(row.rawModel);
-                      const barColor = rowFamily
-                        ? `var(${rowFamily.colorVar})`
-                        : "var(--ink3)";
-                      return (
-                        <div
-                          key={row.model}
-                          className="-mx-2 rounded-[10px] px-2 py-1 transition-colors hover:bg-well/60"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            {row.isOther ? (
-                              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] bg-well text-ink3">
-                                <Icon name="dots" size={13} />
-                              </span>
-                            ) : (
-                              <FamilyMark id={row.rawModel} size={24} />
-                            )}
-                            <span className="min-w-0 truncate text-[12.5px] font-medium text-ink">
-                              {row.model}
-                            </span>
-                            {row.current ? (
-                              <span className="shrink-0 rounded-full border border-accent-line/60 bg-accent-soft px-2 py-px text-[9.5px] font-medium text-accent">
-                                当前
-                              </span>
-                            ) : null}
-                            <div className="ml-auto flex shrink-0 items-center gap-3.5 font-mono text-[11px] text-ink2">
-                              <span className="hidden w-[38px] text-right text-ink3 sm:inline">
-                                {row.segments} 段
-                              </span>
-                              <span className="w-[56px] text-right font-medium text-ink">
-                                {compactTokens(row.tokens)}
-                              </span>
-                              <span className="w-[42px] text-right text-ink3">
-                                {(share * 100).toFixed(1)}%
-                              </span>
-                              <span className="hidden w-[58px] text-right text-ink3 sm:inline">
-                                {row.tps ? `${row.tps.toFixed(1)} tok/s` : "—"}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="mt-1 pl-[34px]">
-                            <div className="h-[5px] w-full overflow-hidden rounded-full bg-well">
-                              <div
-                                className="h-full rounded-full transition-[width] duration-500 ease-[var(--ease-spring)]"
-                                style={{
-                                  width: `${Math.max(1.5, share * 100)}%`,
-                                  background: barColor,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
+                <div className="mt-3 flex flex-col">
+                  <div
+                    className="grid items-center gap-2.5 border-b border-line pb-2 text-[11px] font-medium text-ink3"
+                    style={{
+                      gridTemplateColumns: "56px 64px minmax(0,1fr) 96px 76px 84px",
+                    }}
+                  >
+                    <span>阶段</span>
+                    <span>协议</span>
+                    <span>会话</span>
+                    <span>预填充</span>
+                    <span className="text-right">解码</span>
+                    <span className="text-right">剩余</span>
                   </div>
-                  <div className="mt-1.5 flex items-center gap-2 border-t border-line pt-2.5 text-[11px]">
-                    <span className="font-medium text-ink2">合计</span>
-                    <span className="ml-auto font-mono text-ink2">
-                      {usage.sessions} 段 · {compactTokens(usage.totalTokens)}
-                    </span>
-                    <span className="hidden w-[58px] text-right font-mono text-ink2 sm:inline">
-                      {usage.averageDecode ? `${usage.averageDecode.toFixed(1)} tok/s` : "—"}
-                    </span>
+                  <div className="mt-1 flex flex-col">
+                    {activeRows.map((row) => (
+                      <ActiveRequestRow key={row.id} row={row} />
+                    ))}
                   </div>
-                </>
+                </div>
               )}
             </section>
 
-            <section className="border-t border-line pt-4">
+            <section className="mt-4 border-t border-line pt-4">
               <SectionTitle
                 title="最近请求"
-                meta={active.length > 0 ? `${active.length} 个进行中` : undefined}
                 actions={
                   <Segmented
                     size="sm"
@@ -705,35 +721,15 @@ export function OverviewPage() {
                 }
               />
 
-              {filteredRequests.length === 0 ? (
-                <div className="mt-3 flex items-center justify-between gap-3 border-t border-line py-5 text-[12px] text-ink3">
-                  <span className="flex items-center gap-2">
-                    <Icon name="transfer" size={13} className="text-ink3/70" />
-                    <span>暂无最近请求</span>
-                  </span>
-                  <span className="font-mono text-[11px] text-ink3/75">
-                    127.0.0.1:{gatewayPort}
-                  </span>
+              {filteredDone.length === 0 ? (
+                <div className="mt-3 border-t border-line py-4 text-[12px] text-ink3">
+                  暂无最近请求
                 </div>
               ) : (
                 <div className="mt-3 flex flex-col">
-                  <div
-                    className="grid items-center gap-2.5 border-b border-line pb-2 text-[11px] font-medium text-ink3"
-                    style={{
-                      gridTemplateColumns: "60px 64px minmax(0,1fr) 62px 84px 60px 14px",
-                    }}
-                  >
-                    <span>状态</span>
-                    <span>协议</span>
-                    <span>模型</span>
-                    <span className="text-right">首字</span>
-                    <span className="text-right">解码</span>
-                    <span className="text-right">上下文</span>
-                    <span />
-                  </div>
                   <div className="mt-1 flex flex-col">
-                    {filteredRequests.map((row) => (
-                      <RequestRow key={row.id} row={row} />
+                    {filteredDone.map((row) => (
+                      <DoneRequestRow key={row.id} row={row} />
                     ))}
                   </div>
                 </div>
@@ -821,44 +817,46 @@ function KpiCell({
   value,
   unit,
   sub,
-  progress,
-  barColor,
+  live,
+  ring,
+  ringColor,
 }: {
   label: ReactNode;
   value: ReactNode;
   unit?: ReactNode;
   sub?: ReactNode;
-  progress?: number;
-  barColor?: string;
+  /// Marks a number the engine is producing right now, so a rate that reads
+  /// identically while idle is not mistaken for one that is moving.
+  live?: boolean;
+  /// A 0–1 share drawn as a ring beside the number rather than a bar under it:
+  /// context is a fill level, and a ring reads as one at a glance.
+  ring?: number | null;
+  ringColor?: string;
 }) {
   const empty = value === "—" || value === null || value === undefined;
   return (
     <div className="flex min-w-0 flex-col pr-4 lg:px-6 lg:first:pl-0 lg:last:pr-0">
       <div className="truncate text-[11.5px] font-medium text-ink3">{label}</div>
-      <div className="mt-1.5 flex max-w-full items-baseline gap-1.5">
-        <span
-          className={cx(
-            "num truncate text-[26px] leading-none font-semibold tracking-[-0.03em] sm:text-[28px]",
-            empty ? "text-ink3" : "text-ink",
-          )}
-        >
-          {value}
-        </span>
-        {unit ? (
-          <span className="shrink-0 text-[12px] font-medium text-ink3">{unit}</span>
+      <div className="mt-1.5 flex max-w-full items-center gap-2.5">
+        <div className="flex min-w-0 items-baseline gap-1.5">
+          <span
+            className={cx(
+              "num truncate text-[26px] leading-none font-semibold tracking-[-0.03em] sm:text-[28px]",
+              empty ? "text-ink3" : "text-ink",
+            )}
+          >
+            {value}
+          </span>
+          {unit ? (
+            <span className="shrink-0 text-[12px] font-medium text-ink3">{unit}</span>
+          ) : null}
+        </div>
+        {ring !== null && ring !== undefined ? (
+          <ShareRing share={ring} color={ringColor ?? "var(--accent-fill)"} />
+        ) : live ? (
+          <PulseDot color="var(--good)" size={6} active />
         ) : null}
       </div>
-      {progress !== undefined ? (
-        <div className="mt-1.5 h-[4px] w-full overflow-hidden rounded-full bg-well">
-          <div
-            className="h-full rounded-full transition-[width] duration-500 ease-[var(--ease-spring)]"
-            style={{
-              width: `${progress > 0 ? Math.max(2, Math.min(1, progress) * 100) : 0}%`,
-              background: barColor ?? "var(--accent-fill)",
-            }}
-          />
-        </div>
-      ) : null}
       {sub ? (
         <div className="mt-auto truncate pt-1.5 text-[11px] text-ink3">{sub}</div>
       ) : null}
@@ -866,48 +864,152 @@ function KpiCell({
   );
 }
 
-/* ——— 最近请求行 ——— */
+/// A share of a whole, drawn as an arc. The percentage sits in the middle
+/// because that is the reading a fill level is actually for.
+function ShareRing({ share, color }: { share: number; color: string }) {
+  const clamped = Math.max(0, Math.min(1, share));
+  const radius = 15;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <span className="relative inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center">
+      <svg
+        width="34"
+        height="34"
+        viewBox="0 0 34 34"
+        className="absolute inset-0 -rotate-90"
+        aria-hidden="true"
+      >
+        <circle
+          cx="17"
+          cy="17"
+          r={radius}
+          fill="none"
+          stroke="var(--well)"
+          strokeWidth="3.5"
+        />
+        <circle
+          cx="17"
+          cy="17"
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeDasharray={`${clamped * circumference} ${circumference}`}
+          className="transition-[stroke-dasharray] duration-500 ease-[var(--ease-spring)]"
+        />
+      </svg>
+      <span className="num relative text-[10px] font-semibold text-ink">
+        {Math.round(clamped * 100)}
+      </span>
+    </span>
+  );
+}
 
-type RecentRow = {
+/* ——— 活跃会话与最近请求 ——— */
+
+/// One in-flight request as the panel shows it. Everything here is a reading
+/// of work the engine is doing right now: phase, progress, rate, and the wait
+/// each phase still owes. A request that has not reported a prompt total yet
+/// simply has no bar — the panel says so rather than guessing.
+type ActiveRow = {
   id: string;
-  status: "decode" | "prefill" | "done" | "failed";
+  phase: "prefill" | "decode";
+  protocol: string;
+  model: string;
+  threadTitle: string | null;
+  /// Share of the prompt prefilled, 0–1; null until the engine or the meter
+  /// knows the prompt total.
+  prefillShare: number | null;
+  prefillEstimated: boolean;
+  promptTokens: number | null;
+  decodeTps: number | null;
+  tokens: number;
+  /// Seconds until the first token, and until decoding ends when a cap exists.
+  prefillEta: number | null;
+  decodeEta: number | null;
+};
+
+function buildActiveRows(
+  active: ActiveProgress[],
+  threads: ChatThread[],
+  livePrefillTps: number,
+): ActiveRow[] {
+  return active.map((row) => {
+    const thread = row.threadId
+      ? threads.find((item) => item.id === row.threadId)
+      : null;
+    const total = row.promptTokens ?? 0;
+    const processed = row.promptProcessed ?? null;
+    const prefillShare =
+      total > 0 && processed !== null
+        ? Math.min(1, processed / total)
+        : row.firstTokenSeconds !== null && total > 0
+          ? 1
+          : null;
+    // The prefill wait needs the engine's live rate: before the first token
+    // the meter has no rate of its own, and the engine's status is the only
+    // place the prompt processing speed is reported.
+    const prefillRemaining =
+      total > 0 && processed !== null ? total - processed : null;
+    const prefillEta =
+      row.firstTokenSeconds === null &&
+      prefillRemaining !== null &&
+      prefillRemaining > 0 &&
+      livePrefillTps > 0
+        ? prefillRemaining / livePrefillTps
+        : null;
+    return {
+      id: row.id,
+      phase: row.firstTokenSeconds === null ? "prefill" : "decode",
+      protocol: row.protocol,
+      model: row.model,
+      threadTitle: thread?.title?.trim() || null,
+      prefillShare,
+      prefillEstimated: row.promptEstimated,
+      promptTokens: row.promptTokens,
+      decodeTps: row.tps,
+      tokens: row.tokens,
+      prefillEta,
+      decodeEta: row.decodeEtaSeconds,
+    };
+  });
+}
+
+/// A finished request, collapsed to what a list is for: did it work, and what
+/// did it cost. The per-request decode rate and context are gone — they were
+/// the columns that read as missing data on non-streaming requests, and the
+/// live panel above is where rate and progress belong.
+type DoneRow = {
+  id: string;
+  failed: boolean;
   dialect: string;
   model: string;
   ttftMs: number | null;
   decodeTps: number | null;
-  ctxTokens: number | null;
+  ctxTokens: number;
+  completionTokens: number;
 };
 
-function buildRecentRows(active: ActiveProgress[], recent: RequestRecord[]): RecentRow[] {
-  const live: RecentRow[] = active.map((row) => ({
-    id: `active-${row.id}`,
-    status: row.firstTokenSeconds === null ? "prefill" : "decode",
-    dialect: row.protocol,
-    model: row.model,
-    ttftMs: row.firstTokenSeconds === null ? null : row.firstTokenSeconds * 1000,
-    decodeTps: row.tps,
-    ctxTokens: null,
-  }));
-  const done: RecentRow[] = recent.map((row) => ({
+function buildDoneRows(recent: RequestRecord[]): DoneRow[] {
+  return recent.map((row) => ({
     id: row.id,
-    status: row.error ? "failed" : "done",
+    failed: Boolean(row.error),
     dialect: row.protocol,
     model: row.model,
     ttftMs: row.firstTokenMs,
     decodeTps: row.decodeTps,
     ctxTokens: row.promptTokens,
+    completionTokens: row.completionTokens,
   }));
-  return [...live, ...done];
 }
 
-const statusMeta: Record<
-  RecentRow["status"],
-  { label: string; color: string; live: boolean }
+const phaseMeta: Record<
+  ActiveRow["phase"],
+  { label: string; color: string }
 > = {
-  decode: { label: "解码", color: "var(--good)", live: true },
-  prefill: { label: "预填", color: "var(--info)", live: true },
-  failed: { label: "失败", color: "var(--bad)", live: false },
-  done: { label: "完成", color: "var(--ink3)", live: false },
+  prefill: { label: "预填", color: "var(--info)" },
+  decode: { label: "解码", color: "var(--good)" },
 };
 
 function dialectTint(dialect: string): string {
@@ -916,13 +1018,90 @@ function dialectTint(dialect: string): string {
   return "var(--ink2)";
 }
 
-function RequestRow({ row }: { row: RecentRow }) {
+function ActiveRequestRow({ row }: { row: ActiveRow }) {
+  const meta = phaseMeta[row.phase];
+  const tint = dialectTint(row.protocol);
+  const rateText = row.decodeTps ? `${compact(row.decodeTps)} tok/s` : "—";
+  // The wait the user is actually in: prefill owes a first token, decode owes
+  // the rest of a capped answer. Neither is invented when the data is absent.
+  const waitText =
+    row.phase === "prefill"
+      ? row.prefillEta !== null
+        ? `首字约 ${duration(row.prefillEta)}`
+        : null
+      : row.decodeEta !== null
+        ? `剩余约 ${duration(row.decodeEta)}`
+        : null;
+  const progressText =
+    row.prefillShare !== null
+      ? `${Math.round(row.prefillShare * 100)}%${row.prefillEstimated ? "（估算）" : ""}`
+      : row.promptTokens !== null
+        ? "—"
+        : "未知";
+
+  return (
+    <div className="-mx-2 grid items-center gap-2.5 rounded-[9px] px-2 py-1.5"
+      style={{ gridTemplateColumns: "56px 64px minmax(0,1fr) 96px 76px 84px" }}
+    >
+      <span className="flex items-center gap-1.5">
+        <span
+          className="h-1.5 w-1.5 shrink-0 rounded-full breathing-dot"
+          style={{ background: meta.color }}
+        />
+        <span className="truncate text-[12px] font-medium text-ink">{meta.label}</span>
+      </span>
+      <span>
+        <span
+          className="inline-flex h-[18px] items-center rounded-[5px] px-[5px] font-mono text-[9.5px] font-medium"
+          style={{ color: tint, background: `color-mix(in oklab, ${tint} 10%, transparent)` }}
+        >
+          {row.protocol || "API"}
+        </span>
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-[12.5px] text-ink">
+          {row.threadTitle ?? displayModel(row.model)}
+        </span>
+        {row.threadTitle ? (
+          <span className="block truncate text-[10.5px] text-ink3">
+            {displayModel(row.model)}
+          </span>
+        ) : null}
+      </span>
+      <span className="min-w-0">
+        <span className="flex items-baseline justify-between gap-1.5">
+          <span className="num text-[10.5px] text-ink3">
+            {row.promptTokens ? `${tokensShort(row.promptTokens)} tok` : progressText}
+          </span>
+          <span className="num text-[10.5px] text-ink2">{progressText}</span>
+        </span>
+        <span className="mt-1 block h-[3px] w-full overflow-hidden rounded-full bg-well">
+          <span
+            className="block h-full rounded-full transition-[width] duration-300"
+            style={{
+              width: `${row.prefillShare !== null ? Math.max(2, row.prefillShare * 100) : 0}%`,
+              background: row.phase === "prefill" ? "var(--info)" : "var(--good)",
+            }}
+          />
+        </span>
+      </span>
+      <span className="num truncate text-right text-[11.5px] font-semibold text-ink">
+        {rateText}
+      </span>
+      <span className="num truncate text-right text-[11px] text-ink3">
+        {waitText ?? (row.phase === "decode" ? `${tokens(row.tokens)} tok` : "—")}
+      </span>
+    </div>
+  );
+}
+
+function DoneRequestRow({ row }: { row: DoneRow }) {
   const toast = useApp((state) => state.toast);
-  const meta = statusMeta[row.status];
   const tint = dialectTint(row.dialect);
   const ttftText = row.ttftMs ? `${Math.round(row.ttftMs)} ms` : "—";
-  const decodeText = row.decodeTps ? `${compact(row.decodeTps)} tok/s` : "—";
-  const summary = `${row.dialect} · ${row.model} · TTFT ${ttftText} · Decode ${decodeText} · Ctx ${tokens(row.ctxTokens)}`;
+  const summary = `${row.dialect} · ${row.model} · ${
+    row.failed ? "失败" : `首字 ${ttftText} · 上下文 ${tokens(row.ctxTokens)}`
+  }`;
 
   return (
     <button
@@ -932,24 +1111,14 @@ function RequestRow({ row }: { row: RecentRow }) {
           if (ok) toast("success", "请求摘要已复制");
         });
       }}
-      className="group -mx-2 grid h-[32px] items-center gap-2.5 rounded-[9px] px-2 text-left transition-colors hover:bg-well/45 tactile"
-      style={{ gridTemplateColumns: "60px 64px minmax(0,1fr) 62px 84px 60px 14px" }}
+      className="group -mx-2 grid h-[28px] items-center gap-2.5 rounded-[9px] px-2 text-left transition-colors hover:bg-well/45 tactile"
+      style={{ gridTemplateColumns: "14px 64px minmax(0,1fr) 62px 60px" }}
       title="点击复制请求摘要"
     >
-      <span className="flex items-center gap-1.5">
-        <span
-          className={cx("h-1.5 w-1.5 shrink-0 rounded-full", meta.live && "breathing-dot")}
-          style={{ background: meta.color }}
-        />
-        <span
-          className={cx(
-            "truncate text-[12px] font-medium",
-            meta.live ? "text-ink" : "text-ink2",
-          )}
-        >
-          {meta.label}
-        </span>
-      </span>
+      <span
+        className="h-1.5 w-1.5 shrink-0 rounded-full"
+        style={{ background: row.failed ? "var(--bad)" : "var(--ink3)" }}
+      />
       <span>
         <span
           className="inline-flex h-[18px] items-center rounded-[5px] px-[5px] font-mono text-[9.5px] font-medium"
@@ -958,21 +1127,10 @@ function RequestRow({ row }: { row: RecentRow }) {
           {row.dialect || "API"}
         </span>
       </span>
-      <span className="truncate text-[12.5px] text-ink">{displayModel(row.model)}</span>
-      <span className="num truncate text-right text-[11.5px] text-ink2">{ttftText}</span>
-      <span
-        className={cx(
-          "num truncate text-right text-[11.5px] font-semibold",
-          row.decodeTps ? "text-ink" : "text-ink3",
-        )}
-      >
-        {decodeText}
-      </span>
-      <span className="num truncate text-right text-[11.5px] text-ink3">
-        {tokens(row.ctxTokens)}
-      </span>
-      <span className="flex justify-end opacity-0 transition-opacity group-hover:opacity-100">
-        <Icon name="copy" size={10.5} className="text-ink3" />
+      <span className="truncate text-[12px] text-ink2">{displayModel(row.model)}</span>
+      <span className="num truncate text-right text-[11px] text-ink3">{ttftText}</span>
+      <span className="num truncate text-right text-[11px] text-ink3">
+        {row.failed ? "失败" : tokens(row.ctxTokens)}
       </span>
     </button>
   );
@@ -1263,37 +1421,3 @@ for chunk in stream:
 }
 
 /* ——— 辅助函数 ——— */
-
-function summarizeModels(models: ModelUsage[]) {
-  if (models.length <= 5) return models;
-  const head = models.slice(0, 5);
-  const rest = models.slice(5);
-  const others: ModelUsage = {
-    model: `其他 ${rest.length} 个模型`,
-    rawModel: "",
-    tokens: rest.reduce((sum, row) => sum + row.tokens, 0),
-    segments: rest.reduce((sum, row) => sum + row.segments, 0),
-    tps: null,
-    current: false,
-    isOther: true,
-  };
-  return [...head, others];
-}
-
-function usageModelName(model: string | null): string {
-  if (!model) return "未知模型";
-  const base = model.split(":")[0];
-  const variant = model.includes(":") ? model.split(":").slice(1).join(":") : "";
-  const repo = base.includes("/")
-    ? base.split("/").filter(Boolean).pop() ?? base
-    : base.includes("--")
-      ? base.split("--").slice(1).join("--")
-      : base;
-  return variant ? `${repo}:${variant}` : repo;
-}
-
-function compactTokens(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
-  return String(Math.round(value));
-}

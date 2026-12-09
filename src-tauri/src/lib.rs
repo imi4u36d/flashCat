@@ -254,6 +254,7 @@ pub fn run() {
             commands::cancel_download,
             commands::remove_download,
             commands::metrics,
+            commands::engine_throughput,
             commands::chat_snapshot,
             commands::new_chat,
             commands::open_chat,

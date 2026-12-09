@@ -224,6 +224,18 @@ export interface PackView {
   removable: boolean;
 }
 
+/// What the engine owes on the requests it is serving right now. The lifetime
+/// averages on `RuntimeView` say how fast the engine has been going; these say
+/// what is still ahead, which is the only way to estimate a wait.
+export interface EngineThroughput {
+  liveDecodeTps: number | null;
+  livePrefillTps: number | null;
+  pendingPrefillTokens: number;
+  pendingOutputTokens: number | null;
+  waitingRequests: number;
+  takenAt: number;
+}
+
 export interface RuntimeView {
   state: "stopped" | "starting" | "loading" | "ready" | "unreachable" | "failed";
   phase: string | null;
@@ -241,11 +253,13 @@ export interface RuntimeView {
   memoryBytes: number | null;
   peakMemoryBytes: number | null;
   contextWindow: number | null;
+  contextTokens: number | null;
   avgDecodeTps: number | null;
   avgPrefillTps: number | null;
   chip: string | null;
   unifiedMemoryBytes: number | null;
   draftAcceptance: number | null;
+  throughput: EngineThroughput | null;
 }
 
 export interface ModelRow {
@@ -813,10 +827,23 @@ export interface ActiveProgress {
   model: string;
   engine: string;
   protocol: string;
+  /// The conversation this request belongs to, when it came from one.
+  threadId: string | null;
   tokens: number;
   elapsed: number;
   firstTokenSeconds: number | null;
   tps: number | null;
+  /// Total prompt size to prefill; an estimate until the engine reports one.
+  promptTokens: number | null;
+  promptEstimated: boolean;
+  /// Prompt tokens already processed, only when the engine reports it.
+  promptProcessed: number | null;
+  /// Output tokens still owed; null when no cap is set.
+  pendingOutputTokens: number | null;
+  /// Seconds until decoding ends, only when an output cap is set. The prefill
+  /// wait is combined on the page with the engine's live prefill rate, which
+  /// the meter cannot see before the first token.
+  decodeEtaSeconds: number | null;
 }
 
 export interface UsageDay {

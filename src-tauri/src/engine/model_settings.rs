@@ -123,10 +123,7 @@ pub struct ModelSettingView {
 
 /// Read one model's settings for an engine that stores them here.
 pub fn read(config: &BTreeMap<String, Value>, model: &str) -> Value {
-    config
-        .get(model)
-        .cloned()
-        .unwrap_or_else(|| json!({}))
+    config.get(model).cloned().unwrap_or_else(|| json!({}))
 }
 
 /// The rows the page renders for one engine and model.
@@ -235,10 +232,7 @@ mod tests {
         // The same setting is spelled differently upstream; getting one wrong
         // makes the engine exit at argparse time.
         assert_eq!(flag_for("splash", "contextWindow"), Some("--max-context"));
-        assert_eq!(
-            flag_for("mtplx", "contextWindow"),
-            Some("--context-window")
-        );
+        assert_eq!(flag_for("mtplx", "contextWindow"), Some("--context-window"));
         assert_eq!(flag_for("mlx-serve", "contextWindow"), Some("--ctx-size"));
     }
 
@@ -266,11 +260,21 @@ mod tests {
         let stored = json!({"contextWindow": 32768, "maxTokens": 4096, "thinkingBudget": 2048});
         // MTPLX has no thinking budget, so it must not receive one.
         let mtplx = arguments("mtplx", &stored);
-        assert_eq!(mtplx, vec!["--context-window", "32768", "--max-tokens", "4096"]);
+        assert_eq!(
+            mtplx,
+            vec!["--context-window", "32768", "--max-tokens", "4096"]
+        );
         let mlx_serve = arguments("mlx-serve", &stored);
         assert_eq!(
             mlx_serve,
-            vec!["--ctx-size", "32768", "--max-tokens", "4096", "--reasoning-budget", "2048"]
+            vec![
+                "--ctx-size",
+                "32768",
+                "--max-tokens",
+                "4096",
+                "--reasoning-budget",
+                "2048"
+            ]
         );
         // oMLX assembles nothing here; its own store carries these.
         assert!(arguments("omlx", &stored).is_empty());
@@ -280,10 +284,7 @@ mod tests {
     fn an_empty_value_is_skipped_not_passed_blank() {
         // A blank flag value makes argparse exit; the field means "unset".
         let stored = json!({"contextWindow": "", "maxTokens": 512});
-        assert_eq!(
-            arguments("splash", &stored),
-            vec!["--max-tokens", "512"]
-        );
+        assert_eq!(arguments("splash", &stored), vec!["--max-tokens", "512"]);
     }
 
     #[test]

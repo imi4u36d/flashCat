@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,57 @@ use crate::engine::manifest::{Manifest, TemplateContext, Tuning};
 use crate::engine::store::{self, InstalledPack};
 use crate::logs::now_seconds;
 use crate::state::AppState;
+
+/// How often the poller may re-probe an engine's status JSON for live rates.
+/// The poller itself runs every second; this keeps the request cheap when a
+/// page repaints faster than the engine reports anything new.
+const LIVE_PROBE_INTERVAL: Duration = Duration::from_millis(900);
+
+/// What the engine is doing to the requests it is serving right now, as one
+/// snapshot rather than as the running total the rest of the view carries. The
+/// overview needs it to say how much work is still ahead of a request and how
+/// long that will take; a lifetime average cannot answer that.
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineThroughput {
+    /// Tokens per second of the batch in flight this instant, summed over
+    /// concurrent requests. Absent while nothing is decoding.
+    pub live_decode_tps: Option<f64>,
+    /// Tokens per second of the batch being prefilled this instant.
+    pub live_prefill_tps: Option<f64>,
+    /// Prompt tokens still unprocessed across every queued request: the work
+    /// the engine owes before the next token comes out.
+    pub pending_prefill_tokens: u64,
+    /// Output tokens a request still owes. `None` when the engine does not
+    /// report a cap, so no wait can be estimated.
+    pub pending_output_tokens: Option<u64>,
+    /// Requests the engine holds back, as distinct from the ones it serves.
+    pub waiting_requests: u64,
+    pub taken_at: f64,
+}
+
+/// The last throughput snapshot per slot, so a page that repaints twice in one
+/// second does not send the engine two status probes. Kept outside the runtime
+/// map: the map is locked by the poller's own writes and a probe must not hold
+/// it across an await.
+#[derive(Default)]
+struct LiveCache {
+    stamp: Mutex<HashMap<String, (Instant, EngineThroughput)>>,
+}
+
+impl LiveCache {
+    /// The snapshot taken less than `LIVE_PROBE_INTERVAL` ago, if there is one.
+    fn fresh(&self, slot: &str) -> Option<EngineThroughput> {
+        let map = self.stamp.lock();
+        let (taken, cached) = map.get(slot)?;
+        (taken.elapsed() < LIVE_PROBE_INTERVAL).then(|| cached.clone())
+    }
+
+    fn store(&self, slot: &str, throughput: EngineThroughput) {
+        let mut map = self.stamp.lock();
+        map.insert(slot.to_string(), (Instant::now(), throughput));
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -40,11 +91,15 @@ pub struct EngineRuntimeView {
     pub memory_bytes: Option<u64>,
     pub peak_memory_bytes: Option<u64>,
     pub context_window: Option<u64>,
+    /// Tokens the loaded model holds in context right now, prompt plus
+    /// completion. Absent when no engine reports it.
+    pub context_tokens: Option<u64>,
     pub avg_decode_tps: Option<f64>,
     pub avg_prefill_tps: Option<f64>,
     pub chip: Option<String>,
     pub unified_memory_bytes: Option<u64>,
     pub draft_acceptance: Option<f64>,
+    pub throughput: Option<EngineThroughput>,
 }
 
 impl EngineRuntimeView {
@@ -165,6 +220,7 @@ pub struct RuntimeManager {
     inner: Mutex<HashMap<String, Runtime>>,
     prepare: AsyncMutex<()>,
     generation: Mutex<u64>,
+    live: LiveCache,
 }
 
 impl RuntimeManager {
@@ -441,6 +497,52 @@ impl RuntimeManager {
             .or(foreground)
             .or(image)
             .unwrap_or_else(EngineRuntimeView::stopped)
+    }
+
+    /// Refresh the instant-by-instant reading of one engine outside the
+    /// poller's own second. A page that repaints while a request is streaming
+    /// asks for this; the answer is cached for `LIVE_PROBE_INTERVAL` so a
+    /// repaint storm costs one status request, not one per repaint.
+    pub async fn live_throughput(
+        self: &Arc<Self>,
+        state: &Arc<AppState>,
+        engine: &str,
+    ) -> Option<EngineThroughput> {
+        let (manifest, port) = {
+            let map = self.inner.lock();
+            let runtime = map.get(engine)?;
+            (runtime.manifest.clone(), runtime.view.port?)
+        };
+        if let Some(cached) = self.live.fresh(engine) {
+            return Some(cached);
+        }
+        let mut paths: Vec<String> = manifest
+            .telemetry
+            .iter()
+            .filter(|source| matches!(source.role.as_str(), "status" | "metrics" | "props"))
+            .map(|source| source.path.clone())
+            .collect();
+        paths.extend(manifest.status.iter().cloned());
+        let path = paths.first()?;
+        let response = state
+            .http
+            .get(format!("http://127.0.0.1:{port}{path}"))
+            .timeout(Duration::from_millis(700))
+            .send()
+            .await
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let status = response.json::<Value>().await.ok()?;
+        let mut view = EngineRuntimeView::default();
+        ingest_throughput(&manifest.id, &mut view, &status);
+        if let Some(row) = engine_request_row(&manifest.id, &status) {
+            state.meter.sync_engine(&manifest.id, row);
+        }
+        let throughput = view.throughput?;
+        self.live.store(engine, throughput.clone());
+        Some(throughput)
     }
 
     /// Whether any process for this engine is serving, foreground or helper.
@@ -1343,6 +1445,10 @@ impl RuntimeManager {
             }
             if let Some(status) = status_json.as_ref() {
                 ingest_status(&runtime.manifest.id, &mut runtime.view, status, engine);
+                ingest_throughput(&runtime.manifest.id, &mut runtime.view, status);
+                if let Some(row) = engine_request_row(&runtime.manifest.id, status) {
+                    state.meter.sync_engine(&runtime.manifest.id, row);
+                }
             }
         });
         if let Some(view) = updated {
@@ -1490,24 +1596,48 @@ fn ingest_status(engine: &str, view: &mut EngineRuntimeView, status: &Value, _id
             }
         }
         "splash" => {
-            view.memory_bytes = u64_at(status, &["memory.used_bytes", "memory_used_bytes"]);
-            view.peak_memory_bytes = u64_at(status, &["memory.peak_bytes", "peak_memory_bytes"]);
-            view.context_window = u64_at(status, &["context_window", "context.max_tokens"]);
-            view.active_requests = u64_at(status, &["active_requests", "requests.active"]);
+            // Splash keeps its memory and its throughput under its own names,
+            // and counts requests as a list rather than as a number.
+            view.memory_bytes = u64_at(
+                status,
+                &["memory_actual.current_bytes", "memory.used_bytes"],
+            );
+            view.peak_memory_bytes =
+                u64_at(status, &["memory_actual.peak_bytes", "memory.peak_bytes"]);
+            view.context_window = u64_at(
+                status,
+                &[
+                    "maximum_context_tokens",
+                    "capabilities.max_context_tokens",
+                    "context_window",
+                ],
+            );
+            view.active_requests = count_active(status);
+            view.waiting_requests = u64_at(status, &["admission.waiting", "scheduler.queued"]);
             view.avg_decode_tps = f64_at(
                 status,
                 &[
-                    "decode_tokens_per_second",
                     "metrics.decode_tokens_per_second",
+                    "decode_tokens_per_second",
                 ],
             );
             view.avg_prefill_tps = f64_at(
                 status,
                 &[
-                    "prefill_tokens_per_second",
                     "metrics.prefill_tokens_per_second",
+                    "prefill_tokens_per_second",
                 ],
             );
+            // Context the engine holds right now. Its own counters are lifetime
+            // totals, so they cannot say what is in context at this instant;
+            // the KV pages it has active are, and their size is fixed per page.
+            let pages = u64_at(status, &["kv.pages_active"]);
+            let block = u64_at(status, &["kv.block_tokens"]).unwrap_or(32);
+            if let Some(pages) = pages.filter(|pages| *pages > 0) {
+                view.context_tokens = Some(pages.saturating_mul(block));
+            } else {
+                view.context_tokens = Some(0);
+            }
             if let Some(model) = string(status, &["model", "model_id"]) {
                 if view.model.is_none() {
                     view.model = Some(model);
@@ -1525,6 +1655,122 @@ fn ingest_status(engine: &str, view: &mut EngineRuntimeView, status: &Value, _id
             view.avg_decode_tps = f64_at(status, &["decode_tokens_per_second"]);
             view.avg_prefill_tps = f64_at(status, &["prefill_tokens_per_second"]);
         }
+    }
+}
+
+/// Splash reports the requests it is serving as a list of rows, one per
+/// request, so its size is the count of that list rather than a scalar. Engines
+/// that do count for themselves keep their scalar.
+fn count_active(status: &Value) -> Option<u64> {
+    if let Some(rows) = status.get("active_requests").and_then(Value::as_array) {
+        return Some(rows.len() as u64);
+    }
+    u64_at(status, &["active_requests", "requests.active"])
+}
+
+/// The instant-by-instant reading of what the engine owes: which phase each
+/// request is in, how much of its prompt it has taken, and how much output it
+/// still owes. Splash names this per request under `active_requests`; the other
+/// engines report only running totals and are left without a live reading.
+///
+/// `pending_prefill_tokens` is the whole point of the overview's prefill line:
+/// a lifetime average says how fast the engine goes, but only the work still
+/// outstanding says how long the wait is.
+/// One in-flight request as the engine's status names it, for the meter's
+/// per-session progress. Splash is the only engine that lists its active
+/// requests with prompt totals and processed counts; every other engine
+/// reports only running totals and stays without a per-request reading.
+fn engine_request_row(engine: &str, status: &Value) -> Option<crate::metrics::EngineRequestRow> {
+    match engine {
+        "splash" => {
+            let row = status
+                .get("active_requests")
+                .and_then(Value::as_array)
+                .and_then(|rows| rows.first())?;
+            Some(crate::metrics::EngineRequestRow {
+                prompt_tokens: u64_at(row, &["prompt_tokens"]).unwrap_or(0),
+                prompt_processed: u64_at(row, &["prompt_processed"]).unwrap_or(0),
+                max_new_tokens: u64_at(row, &["max_new_tokens"]),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn ingest_throughput(engine: &str, view: &mut EngineRuntimeView, status: &Value) {
+    match engine {
+        "splash" => {
+            let rows = status.get("active_requests").and_then(Value::as_array);
+            let rows = match rows {
+                Some(rows) => rows,
+                None => return,
+            };
+            let mut live_decode = None;
+            let mut live_prefill = None;
+            let mut pending_prefill = 0u64;
+            let mut pending_output = 0u64;
+            let mut output_capped = false;
+            for row in rows {
+                let prompt = u64_at(row, &["prompt_tokens"]).unwrap_or(0);
+                let processed = u64_at(row, &["prompt_processed"]).unwrap_or(0);
+                pending_prefill = pending_prefill.saturating_add(prompt.saturating_sub(processed));
+                let generated = u64_at(row, &["generated_tokens"]).unwrap_or(0);
+                match u64_at(row, &["max_new_tokens"]) {
+                    Some(cap) => {
+                        output_capped = true;
+                        pending_output =
+                            pending_output.saturating_add(cap.saturating_sub(generated));
+                    }
+                    None => output_capped = false,
+                }
+                if row.get("phase").and_then(Value::as_str) == Some("decode") {
+                    // A batch mid-decode reports its own rate under
+                    // `current_decode_batch`; summed over lanes it is what the
+                    // tokens are actually coming out at this instant.
+                    if let Some(rate) =
+                        f64_at(status, &["metrics.current_decode_batch.tokens_per_second"])
+                    {
+                        live_decode = Some(live_decode.map(|sum: f64| sum + rate).unwrap_or(rate));
+                    }
+                } else {
+                    if let Some(rate) =
+                        f64_at(status, &["metrics.current_prefill_batch.tokens_per_second"])
+                    {
+                        live_prefill =
+                            Some(live_prefill.map(|sum: f64| sum + rate).unwrap_or(rate));
+                    }
+                }
+            }
+            view.throughput = Some(EngineThroughput {
+                live_decode_tps: live_decode,
+                live_prefill_tps: live_prefill,
+                pending_prefill_tokens: pending_prefill,
+                pending_output_tokens: output_capped.then_some(pending_output),
+                waiting_requests: u64_at(status, &["admission.waiting", "scheduler.queued"])
+                    .unwrap_or(0),
+                taken_at: now_seconds(),
+            });
+        }
+        "mtplx" => {
+            let latest = status.get("latest").filter(|value| !value.is_null());
+            let live_decode =
+                latest.and_then(|row| f64_at(row, &["decode_tok_s"]).filter(|value| *value > 0.0));
+            let live_prefill =
+                latest.and_then(|row| f64_at(row, &["prefill_tok_s"]).filter(|v| *v > 0.0));
+            let waiting = u64_at(status, &["waiting_requests", "scheduler.queued"]);
+            if live_decode.is_none() && live_prefill.is_none() && waiting.is_none() {
+                return;
+            }
+            view.throughput = Some(EngineThroughput {
+                live_decode_tps: live_decode,
+                live_prefill_tps: live_prefill,
+                pending_prefill_tokens: 0,
+                pending_output_tokens: None,
+                waiting_requests: waiting.unwrap_or(0),
+                taken_at: now_seconds(),
+            });
+        }
+        _ => {}
     }
 }
 
@@ -2143,5 +2389,132 @@ mod tests {
         assert!(!manager.preferred_view("mlx-serve").is_running());
         assert!(manager.engine_running("mlx-serve"));
         assert_eq!(engine_of_slot(&tts_slot("mlx-serve")), "mlx-serve");
+    }
+
+    /// A `/status` body shaped like the one Splash 1.7.6 actually answers, with
+    /// the keys the overview reads. Field names are the whole risk here: a
+    /// rename upstream would silently blank the prefill line, so the test
+    /// carries the real spelling rather than an invented one.
+    fn splash_status() -> Value {
+        json!({
+            "maximum_context_tokens": 1048576,
+            "memory_actual": {
+                "current_bytes": 29_512_122_368u64,
+                "peak_bytes": 29_512_122_368u64,
+            },
+            "admission": { "waiting": 0 },
+            "scheduler": { "queued": 0 },
+            "kv": { "pages_active": 1762, "block_tokens": 32 },
+            "cache": { "hit_rate": 0.95, "token_hit_rate": 0.77 },
+            "metrics": {
+                "prefill_tokens_per_second": 3606.66,
+                "decode_tokens_per_second": 224.26,
+                "current_prefill_batch": { "tokens_per_second": 2879.1 },
+                "current_decode_batch": { "tokens_per_second": 91.8 },
+            },
+            "active_requests": [
+                {
+                    "id": 26,
+                    "phase": "prefill",
+                    "prompt_tokens": 131886,
+                    "prompt_processed": 54322,
+                    "generated_tokens": 0,
+                    "max_new_tokens": 2112,
+                }
+            ],
+        })
+    }
+
+    #[test]
+    fn splash_status_reports_the_queue_and_the_work_still_owed() {
+        let mut view = EngineRuntimeView::default();
+        ingest_status("splash", &mut view, &splash_status(), "splash");
+        ingest_throughput("splash", &mut view, &splash_status());
+
+        // The prompt is 131886 tokens with 54322 taken, so 77564 are owed.
+        let throughput = view.throughput.expect("splash reports throughput");
+        assert_eq!(throughput.pending_prefill_tokens, 77564);
+        assert_eq!(throughput.pending_output_tokens, Some(2112));
+        // A request in the prefill phase owes no decode rate this instant.
+        assert_eq!(throughput.live_prefill_tps, Some(2879.1));
+        assert_eq!(throughput.live_decode_tps, None);
+
+        assert_eq!(view.active_requests, Some(1));
+        assert_eq!(view.waiting_requests, Some(0));
+        assert_eq!(view.avg_prefill_tps, Some(3606.66));
+        assert_eq!(view.avg_decode_tps, Some(224.26));
+        assert_eq!(view.context_window, Some(1048576));
+        // Context is the KV cache in flight: 1762 pages of 32 tokens.
+        assert_eq!(view.context_tokens, Some(1762 * 32));
+    }
+
+    #[test]
+    fn a_splash_request_that_is_decoding_reports_its_live_decode_rate() {
+        let status = json!({
+            "active_requests": [
+                { "phase": "decode", "prompt_tokens": 100, "prompt_processed": 100,
+                  "generated_tokens": 5, "max_new_tokens": 200 }
+            ],
+            "metrics": { "current_decode_batch": { "tokens_per_second": 91.8 } },
+        });
+        let mut view = EngineRuntimeView::default();
+        ingest_throughput("splash", &mut view, &status);
+        let throughput = view.throughput.expect("decode throughput");
+        assert_eq!(throughput.live_decode_tps, Some(91.8));
+        // 100 prompt tokens fully processed leaves nothing owed; 195 of 200
+        // output tokens remain.
+        assert_eq!(throughput.pending_prefill_tokens, 0);
+        assert_eq!(throughput.pending_output_tokens, Some(195));
+    }
+
+    #[test]
+    fn idle_kv_pages_report_an_empty_context_rather_than_a_stale_one() {
+        let status = json!({ "kv": { "pages_active": 0, "block_tokens": 32 } });
+        let mut view = EngineRuntimeView::default();
+        ingest_status("splash", &mut view, &status, "splash");
+        // Zero pages is a real reading — the engine holds nothing — and must
+        // not be left as whatever the last busy poll recorded.
+        assert_eq!(view.context_tokens, Some(0));
+    }
+
+    #[test]
+    fn an_engine_without_a_live_report_leaves_throughput_empty() {
+        // oMLX counts requests but says nothing per request, so there is no
+        // honest way to state what is still owed.
+        let mut view = EngineRuntimeView::default();
+        ingest_throughput("omlx", &mut view, &json!({ "active_requests": 2 }));
+        assert!(view.throughput.is_none());
+    }
+
+    #[test]
+    fn mtplx_reports_its_latest_batch_rates_as_live() {
+        let status = json!({
+            "latest": { "decode_tok_s": 42.5, "prefill_tok_s": 1800.0 },
+            "waiting_requests": 1,
+        });
+        let mut view = EngineRuntimeView::default();
+        ingest_throughput("mtplx", &mut view, &status);
+        let throughput = view.throughput.expect("mtplx throughput");
+        assert_eq!(throughput.live_decode_tps, Some(42.5));
+        assert_eq!(throughput.live_prefill_tps, Some(1800.0));
+        assert_eq!(throughput.waiting_requests, 1);
+        // MTPLX does not report per-request progress, so no wait is invented.
+        assert_eq!(throughput.pending_prefill_tokens, 0);
+        assert_eq!(throughput.pending_output_tokens, None);
+    }
+
+    #[test]
+    fn a_live_probe_is_cached_so_a_repaint_storm_costs_one_request() {
+        let cache = LiveCache::default();
+        cache.store(
+            "splash",
+            EngineThroughput {
+                live_decode_tps: Some(10.0),
+                ..EngineThroughput::default()
+            },
+        );
+        let hit = cache.fresh("splash").expect("cached within the interval");
+        assert_eq!(hit.live_decode_tps, Some(10.0));
+        assert!(cache.fresh("mtplx").is_none());
     }
 }

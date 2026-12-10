@@ -1,6 +1,6 @@
 [package]
 name = "flashcat"
-version = "2.1.0"
+version = "2.2.0"
 description = "flashCat — local inference engines, chat and a dual-dialect gateway"
 edition = "2021"
 rust-version = "1.85"

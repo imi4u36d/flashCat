@@ -42,8 +42,8 @@ collect_assets() {
     # 产物按发布命名约定收进 .build/release/，返回「名字 路径」每行一对。
     mkdir -p "$STAGE"
     local dmg pkg
-    dmg="$(ls src-tauri/target/release/bundle/dmg/flashCat_*_"$VERSION"*.dmg 2>/dev/null | head -1 || true)"
-    pkg="$(ls src-tauri/target/release/bundle/pkg/*_"$VERSION"*.pkg 2>/dev/null | head -1 || true)"
+    dmg="$(ls src-tauri/target/release/bundle/dmg/flashCat_*"$VERSION"*.dmg 2>/dev/null | head -1 || true)"
+    pkg="$(ls src-tauri/target/release/bundle/pkg/flashCat_*"$VERSION"*.pkg 2>/dev/null | head -1 || true)"
     [ -n "$dmg" ] || { echo "error: no dmg for $VERSION under bundle/dmg" >&2; exit 1; }
     cp "$dmg" "$STAGE/flashCat-$VERSION.dmg"
     if [ -n "$pkg" ]; then cp "$pkg" "$STAGE/flashCat-$VERSION.pkg"; fi

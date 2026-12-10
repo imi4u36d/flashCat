@@ -62,7 +62,7 @@ api.github.com 对单个 IP 只有 60 次/小时，国内访问也常被拖慢�
 ```bash
 # 1. 在 flashCat 仓库根渲染（见 ../scripts/screenshots/README.md）
 node scripts/screenshots/render.mjs
-mkdir -p site/shots/app && cp shots/app/overview.png shots/app/chat.png shots/app/settings.png site/shots/app/
+mkdir -p site/shots/app && cp shots/app/overview-dark.png site/shots/app/overview.png && cp shots/app/chat-dark.png site/shots/app/chat.png && cp shots/app/settings-dark.png site/shots/app/settings.png
 
 # 2. 裁掉透明边、转 webp，顺带生成图标与 OG 卡片
 npm run assets

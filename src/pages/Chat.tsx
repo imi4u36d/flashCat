@@ -18,20 +18,14 @@ import {
 import { convertFileSrc } from "@tauri-apps/api/core";
 
 import { FamilyMark } from "../components/FamilyMark";
+import { ChatHistoryPanel } from "../components/ChatHistoryPanel";
 import { Icon, type IconName } from "../components/Icon";
 import { MarkdownView } from "../components/Markdown";
-import { MissionLiveBar } from "../components/MissionLiveBar";
-import { MissionPanel } from "../components/MissionPanel";
 import { ModelPicker } from "../components/ModelPicker";
 import {
   PersonaEditorModal,
   resolvePersonaIcon,
 } from "../components/PersonaEditorModal";
-import {
-  FullPermissionModal,
-  PermissionPicker,
-  useCompactPermission,
-} from "../components/PermissionPicker";
 import { ThinkingSlider } from "../components/ThinkingSlider";
 import { TypedTextarea } from "../components/TypedTextarea";
 import {
@@ -48,7 +42,6 @@ import {
   Segmented,
   Slider,
   Spinner,
-  Switch,
   Tag,
   Textarea,
   cx,
@@ -60,10 +53,8 @@ import { copyText, duration, greeting, maskToolMarkup, shortModel, stateLabel } 
 import type {
   ChatMessage,
   EngineView,
-  PermissionMode,
   Persona,
   Settings,
-  SkillView,
 } from "../lib/types";
 import { useApp, type StreamState } from "../store";
 
@@ -91,8 +82,6 @@ export function ChatPage() {
   // 分开订阅热字段：日志、下载进度和引擎状态不再带动整段对话重渲染。
   const chat = useApp((state) => state.snapshot?.chat);
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
-  const skillRows = useApp((state) => state.snapshot?.skills) ?? [];
-  const memories = useApp((state) => state.snapshot?.memories) ?? [];
   const personas = useApp((state) => state.snapshot?.personas) ?? [];
   const workspaces = useApp((state) => state.snapshot?.workspaces) ?? [];
   const activeEngineId = useApp((state) => state.snapshot?.activeEngine);
@@ -102,7 +91,9 @@ export function ChatPage() {
   const switchModel = useApp((state) => state.switchModel);
   const switchingModel = useApp((state) => state.switchingModel);
   const setPage = useApp((state) => state.setPage);
+  const openSettingsSection = useApp((state) => state.openSettingsSection);
   const applyChat = useApp((state) => state.applyChat);
+  const startNewChat = useApp((state) => state.startNewChat);
   const send = useApp((state) => state.send);
   const generateVideo = useApp((state) => state.generateVideo);
   const stop = useApp((state) => state.stop);
@@ -110,8 +101,6 @@ export function ChatPage() {
   const draft = useApp((state) => state.composerDraft);
   const setDraft = useApp((state) => state.setComposerDraft);
   const phase = useApp((state) => state.chatPhase);
-  const missionPanelOpen = useApp((state) => state.missionPanelOpen);
-  const setMissionPanelOpen = useApp((state) => state.setMissionPanelOpen);
 
   const conversation = chat?.conversation ?? [];
   const activeThreadId = chat?.activeThreadId ?? null;
@@ -133,6 +122,8 @@ export function ChatPage() {
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [paramsOpen, setParamsOpen] = useState(false);
+  // 历史面板是页内状态：切走页面不保留，回到对话页从收起开始。
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [switchPrompt, setSwitchPrompt] = useState<{
     text: string;
     images: string[];
@@ -166,22 +157,6 @@ export function ChatPage() {
   useEffect(() => {
     if (!voiceCapable) setVoiceMode(false);
   }, [voiceCapable]);
-  const [extractingMemory, setExtractingMemory] = useState(false);
-  const [chatMemoryEnabled, setChatMemoryEnabled] = useState(
-    () => activeThread?.memoryEnabled ?? true,
-  );
-  useEffect(() => {
-    setChatMemoryEnabled(activeThread?.memoryEnabled ?? true);
-  }, [activeThreadId, activeThread?.memoryEnabled]);
-  // The permission mode is per conversation too: it decides which tool calls
-  // pause for an approval dialog in this thread.
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>(
-    () => activeThread?.permissionMode ?? "default",
-  );
-  useEffect(() => {
-    setPermissionMode(activeThread?.permissionMode ?? "default");
-  }, [activeThreadId, activeThread?.permissionMode]);
-  const [permissionConfirm, setPermissionConfirm] = useState(false);
   const [draftPersonaId, setDraftPersonaId] = useState<string | null>(
     () => activeThread?.personaId ?? settings?.defaultPersonaId ?? null,
   );
@@ -215,50 +190,6 @@ export function ChatPage() {
     () => conversation.filter((message) => message.role !== "tool"),
     [conversation],
   );
-  const enabledMemoryCount = useMemo(
-    () => memories.filter((item) => item.enabled).length,
-    [memories],
-  );
-
-  // Global skills plus this thread's project skills; a project skill wins over
-  // a global one with the same id, matching the backend resolver.
-  const skills = useMemo(() => {
-    const workspaceId = activeThread?.workspaceId ?? null;
-    const merged = new Map<string, SkillView>();
-    for (const skill of skillRows) {
-      if (!skill.enabled) continue;
-      if (skill.workspaceId && skill.workspaceId !== workspaceId) continue;
-      const existing = merged.get(skill.id);
-      if (!existing || skill.workspaceId) merged.set(skill.id, skill);
-    }
-    return [...merged.values()].sort((left, right) => left.id.localeCompare(right.id));
-  }, [skillRows, activeThread?.workspaceId]);
-  const slashQuery = /^\/([^\s]*)$/.exec(draft)?.[1] ?? null;
-  const slashSkills =
-    slashQuery === null
-      ? []
-      : skills
-          .filter((skill) => {
-            const query = slashQuery.toLowerCase();
-            return (
-              skill.id.toLowerCase().includes(query) ||
-              skill.name.toLowerCase().includes(query)
-            );
-          })
-          .slice(0, 8);
-  const [slashIndex, setSlashIndex] = useState(0);
-  useEffect(() => setSlashIndex(0), [slashQuery]);
-
-  const pickSkill = (skill: SkillView) => {
-    setDraft(`/${skill.id} `);
-    window.requestAnimationFrame(() => {
-      const area = textareaRef.current;
-      if (!area) return;
-      area.focus();
-      const end = area.value.length;
-      area.setSelectionRange(end, end);
-    });
-  };
 
   useEffect(() => {
     if (!activeThread || activeThread.messages.length === 0) {
@@ -271,7 +202,7 @@ export function ChatPage() {
     settings?.defaultPersonaId,
   ]);
 
-  // 语音 / 记忆 / 人格这些开关都存在会话上。如果进入对话页时还没有会话，
+  // 语音 / 人格这些开关都存在会话上。如果进入对话页时还没有会话，
   // 先落一个草稿会话，否则这些开关没有地方存，切页后就会被重置。
   const ensuringDraftRef = useRef(false);
   useEffect(() => {
@@ -308,7 +239,6 @@ export function ChatPage() {
     }
   };
 
-  const effectiveMemory = Boolean(settings?.memoryEnabled && chatMemoryEnabled);
   const activePersonaId =
     activeThread && activeThread.messages.length > 0
       ? (activeThread.personaId ?? null)
@@ -357,53 +287,8 @@ export function ChatPage() {
     }
   };
 
-  const toggleChatMemory = async () => {
-    const next = !chatMemoryEnabled;
-    setChatMemoryEnabled(next);
-    if (!activeThread) return;
-    try {
-      const nextChat = await api.setChatMemory(activeThread.id, next);
-      applyChat(nextChat);
-    } catch (error) {
-      setChatMemoryEnabled(!next);
-      toast("error", errorMessage(error));
-    }
-  };
-
-  const applyPermissionMode = async (mode: PermissionMode) => {
-    const previous = permissionMode;
-    setPermissionMode(mode);
-    if (!activeThread) return;
-    try {
-      const next = await api.setChatPermission(activeThread.id, mode);
-      applyChat(next);
-    } catch (error) {
-      setPermissionMode(previous);
-      toast("error", errorMessage(error));
-    }
-  };
-
-  // Full permission goes through its own confirmation first; everything else
-  // switches immediately. Without an active conversation the pick only lives in
-  // the composer and rides along with the first message.
-  const selectPermissionMode = (mode: PermissionMode) => {
-    if (mode === permissionMode) return;
-    if (mode === "full") {
-      setPermissionConfirm(true);
-      return;
-    }
-    void applyPermissionMode(mode);
-  };
-
   const doSend = async (text: string, attachments: string[]) => {
-    const ok = await send(
-      text,
-      attachments,
-      effectiveMemory,
-      activePersonaId,
-      voiceMode,
-      permissionMode,
-    );
+    const ok = await send(text, attachments, activePersonaId, voiceMode);
     if (ok) {
       setDraft("");
       setImages([]);
@@ -456,45 +341,6 @@ export function ChatPage() {
     await doSend(text, images);
   };
 
-  const quickAddMemory = async (content: string) => {
-    const trimmed = content.trim();
-    if (!trimmed) return false;
-    try {
-      const next = await api.addMemory({
-        content: trimmed,
-        category: "moment",
-        threadId: activeThreadId,
-      });
-      const current = useApp.getState().snapshot;
-      if (current) {
-        useApp.setState({ snapshot: { ...current, memories: next } });
-      }
-      return true;
-    } catch (error) {
-      toast("error", errorMessage(error));
-      return false;
-    }
-  };
-
-  const extractThreadMemories = async () => {
-    if (!activeThreadId || !engine || !model || extractingMemory) return;
-    setExtractingMemory(true);
-    try {
-      const added = await api.extractThreadMemories({
-        engine: engine.id,
-        model,
-        threadId: activeThreadId,
-      });
-      if (added.length === 0) {
-        toast("info", "这段对话里暂时没有需要长期记住的新信息");
-      }
-    } catch (error) {
-      toast("error", errorMessage(error));
-    } finally {
-      setExtractingMemory(false);
-    }
-  };
-
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const native = event.nativeEvent as unknown as { isComposing?: boolean };
     if (native.isComposing) return;
@@ -510,28 +356,6 @@ export function ChatPage() {
         if (pasteEventAt.current >= started) return;
         void pasteFromClipboard();
       }, 90);
-    }
-    if (slashSkills.length) {
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        setSlashIndex((index) => (index + 1) % slashSkills.length);
-        return;
-      }
-      if (event.key === "ArrowUp") {
-        event.preventDefault();
-        setSlashIndex((index) => (index - 1 + slashSkills.length) % slashSkills.length);
-        return;
-      }
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setDraft("");
-        return;
-      }
-      if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
-        event.preventDefault();
-        pickSkill(slashSkills[Math.min(slashIndex, slashSkills.length - 1)]);
-        return;
-      }
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -615,14 +439,67 @@ export function ChatPage() {
   const workspaceName = activeThread?.workspaceId
     ? workspaces.find((workspace) => workspace.path === activeThread.workspaceId)?.name ?? null
     : null;
+  const firstUser = conversation.find((message) => message.role === "user");
+  const threadTitle =
+    activeThread?.title?.trim() ||
+    firstUser?.content.trim().slice(0, 32) ||
+    "新对话";
 
   return (
-    <div
-      className={cx(
-        "relative flex h-full min-h-0 flex-col bg-canvas chat-stage-bg",
-        isEmpty && "chat-stage-bg-empty",
-      )}
-    >
+    // 历史面板贴着对话区左缘展开，和对话内容并排而不是盖在上面：
+    // 面板是页内控件，不是侧边栏，也不占全局布局。
+    <div className="relative flex h-full min-h-0">
+      <ChatHistoryPanel
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+      />
+      <div
+        className={cx(
+          "relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-canvas chat-stage-bg",
+          isEmpty && "chat-stage-bg-empty",
+        )}
+      >
+        {/* 页内页头：标题居中；新建与历史收进左侧悬浮图标按钮。
+            两者都绝对定位，滚动消息时仍留在页头。 */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-10 h-14 bg-gradient-to-b from-canvas via-canvas/85 to-transparent"
+        />
+        <h2
+          className="pointer-events-none absolute left-1/2 top-2 z-20 w-max -translate-x-1/2 truncate text-center text-[13.5px] font-semibold leading-[28px] tracking-[-0.01em] text-ink"
+          style={{ maxWidth: "min(520px, calc(100% - 160px))" }}
+        >
+          {threadTitle}
+        </h2>
+        <div className="absolute left-3 top-2 z-30 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setHistoryOpen(false);
+              void startNewChat();
+            }}
+            title="新建对话  ⌘N"
+            aria-label="新建对话"
+            className="glass-panel flex h-8 w-8 items-center justify-center rounded-full text-ink2 transition-colors duration-150 hover:text-ink tactile"
+          >
+            <Icon name="compose" size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setHistoryOpen((value) => !value)}
+            title={historyOpen ? "收起对话历史" : "对话历史"}
+            aria-label={historyOpen ? "收起对话历史" : "对话历史"}
+            aria-pressed={historyOpen}
+            className={cx(
+              "glass-panel flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-150 tactile",
+              historyOpen
+                ? "border-accent-line/60 text-accent"
+                : "text-ink2 hover:text-ink",
+            )}
+          >
+            <Icon name="clock" size={14} />
+          </button>
+        </div>
       <div
         ref={scrollRef}
         onScroll={onScroll}
@@ -727,15 +604,7 @@ export function ChatPage() {
         ) : null}
 
         <div className={cx("composer-column", isEmpty && "composer-column-compact")}>
-          <MissionLiveBar />
           <div className="relative">
-            {slashSkills.length ? (
-              <SlashMenu
-                skills={slashSkills}
-                index={slashIndex}
-                onPick={pickSkill}
-              />
-            ) : null}
             <Composer
               value={draft}
               onChange={setDraft}
@@ -764,8 +633,6 @@ export function ChatPage() {
               voiceMode={voiceMode}
               voiceCapable={voiceCapable}
               onToggleVoiceMode={() => void toggleVoiceMode()}
-              permissionMode={permissionMode}
-              onSelectPermissionMode={selectPermissionMode}
               onThinkingChange={(mode, effort) => {
                 if (activePersona && activePersona.thinkingMode !== null) {
                   void api
@@ -815,36 +682,6 @@ export function ChatPage() {
                 useApp.getState().setSettingsSection("personas");
                 setPage("settings");
               }}
-              memoryGlobalEnabled={settings.memoryEnabled}
-              memoryActive={effectiveMemory}
-              memoryAutoExtract={settings.memoryAutoExtract}
-              memoryCaptureMode={settings.memoryCaptureMode}
-              memoryCount={enabledMemoryCount}
-              canExtractMemory={Boolean(
-                activeThreadId &&
-                  visibleMessages.length > 0 &&
-                  engine &&
-                  model &&
-                  !streaming,
-              )}
-              extractingMemory={extractingMemory}
-              onToggleChatMemory={() => void toggleChatMemory()}
-              onToggleMemoryEnabled={(enabled) =>
-                void useApp.getState().updateSettings({ memoryEnabled: enabled })
-              }
-              onToggleMemoryAutoExtract={(enabled) =>
-                void useApp.getState().updateSettings({ memoryAutoExtract: enabled })
-              }
-              onChangeMemoryCaptureMode={(mode) =>
-                void useApp.getState().updateSettings({ memoryCaptureMode: mode })
-              }
-              onQuickAddMemory={quickAddMemory}
-              onExtractMemory={extractThreadMemories}
-              onOpenMemoryPage={() => setPage("memory")}
-              onOpenMemorySettings={() => {
-                useApp.getState().setSettingsSection("memory");
-                setPage("settings");
-              }}
             />
           </div>
           {isEmpty ? (
@@ -867,7 +704,7 @@ export function ChatPage() {
         value={model}
         onPick={(pickedEngine, row) => void switchModel(pickedEngine.id, row.id)}
         footerHint="选择模型后会自动启动并加载权重；若当前有其它引擎或模型在运行，会先停止再切换。"
-        onGoModels={() => setPage("models")}
+        onGoModels={() => openSettingsSection("models")}
       />
 
       <Modal
@@ -903,15 +740,6 @@ export function ChatPage() {
         </div>
       </Modal>
 
-      <FullPermissionModal
-        open={permissionConfirm}
-        onCancel={() => setPermissionConfirm(false)}
-        onConfirm={() => {
-          setPermissionConfirm(false);
-          void applyPermissionMode("full");
-        }}
-      />
-
       <ParamsModal
         open={paramsOpen}
         onClose={() => setParamsOpen(false)}
@@ -937,20 +765,7 @@ export function ChatPage() {
           }
         }}
       />
-
-      {missionPanelOpen ? (
-        <>
-          {/* Covers only the chat column: the native browser on the right keeps
-              showing the page the AI is reading while this panel is open. */}
-          <div
-            className="absolute inset-0 z-30 bg-[color-mix(in_oklab,var(--ink)_5%,transparent)] animate-fade-in"
-            onClick={() => setMissionPanelOpen(false)}
-          />
-          <div className="absolute bottom-3 right-3 top-3 z-40 w-[min(420px,calc(100%-24px))] overflow-hidden rounded-[16px] border border-line bg-canvas shadow-[0_22px_60px_-18px_rgba(0,0,0,0.45)] animate-pop-in">
-            <MissionPanel onClose={() => setMissionPanelOpen(false)} />
-          </div>
-        </>
-      ) : null}
+      </div>
     </div>
   );
 }
@@ -1136,12 +951,6 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
               className="h-[96px] w-[96px] rounded-[12px] border border-line object-cover shadow-sm"
             />
           ))}
-        </div>
-      ) : null}
-      {message.skill ? (
-        <div className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2.5 py-[2px] text-[11px] font-medium text-accent">
-          <Icon name="spark" size={10.5} />
-          /{message.skill}
         </div>
       ) : null}
       {message.content ? (
@@ -1923,65 +1732,6 @@ function SpeakButton({ text }: { text: string }) {
   );
 }
 
-function SlashMenu({
-  skills,
-  index,
-  onPick,
-}: {
-  skills: SkillView[];
-  index: number;
-  onPick: (skill: SkillView) => void;
-}) {
-  return (
-    <div
-      role="listbox"
-      className="glass-panel absolute bottom-[calc(100%+10px)] left-0 right-0 z-30 overflow-hidden rounded-[16px] p-1.5 animate-pop-in"
-    >
-      <div className="flex items-center gap-1.5 px-2.5 pb-1.5 pt-1 text-[10.5px] font-medium tracking-[0.04em] text-ink3">
-        <Icon name="spark" size={11} className="text-accent" />
-        技能 · ↑↓ 选择，Enter 确认
-      </div>
-      {skills.map((skill, row) => {
-        const active = row === index;
-        return (
-          <button
-            key={`${skill.scope}:${skill.id}`}
-            type="button"
-            role="option"
-            aria-selected={active}
-            onMouseDown={(event) => {
-              event.preventDefault();
-              onPick(skill);
-            }}
-            className={cx(
-              "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors",
-              active ? "bg-accent-soft" : "hover:bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]",
-            )}
-          >
-            <span
-              className={cx(
-                "flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px]",
-                active ? "bg-surface/80 text-accent" : "bg-well text-ink3",
-              )}
-            >
-              <Icon name="book" size={13} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[12.5px] font-medium text-ink">/{skill.id}</span>
-              <span className="block truncate text-[11px] text-ink3">{skill.description}</span>
-            </span>
-            <Tag>{skill.workspaceId ? "项目" : "全局"}</Tag>
-            {active ? (
-              <kbd className="rounded-[5px] border border-accent-line/60 bg-surface/80 px-1.5 py-0.5 font-mono text-[10px] text-accent">
-                ↵
-              </kbd>
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 function Composer({
   value,
@@ -2011,8 +1761,6 @@ function Composer({
   voiceMode,
   voiceCapable,
   onToggleVoiceMode,
-  permissionMode,
-  onSelectPermissionMode,
   onThinkingChange,
   personas,
   activePersona,
@@ -2021,21 +1769,6 @@ function Composer({
   onCreatePersona,
   onEditPersona,
   onOpenPersonaSettings,
-  memoryGlobalEnabled,
-  memoryActive,
-  memoryAutoExtract,
-  memoryCaptureMode,
-  memoryCount,
-  canExtractMemory,
-  extractingMemory,
-  onToggleChatMemory,
-  onToggleMemoryEnabled,
-  onToggleMemoryAutoExtract,
-  onChangeMemoryCaptureMode,
-  onQuickAddMemory,
-  onExtractMemory,
-  onOpenMemoryPage,
-  onOpenMemorySettings,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -2064,8 +1797,6 @@ function Composer({
   voiceMode: boolean;
   voiceCapable: boolean;
   onToggleVoiceMode: () => void;
-  permissionMode: PermissionMode;
-  onSelectPermissionMode: (mode: PermissionMode) => void;
   onThinkingChange: (mode: Settings["thinkingMode"], effort?: Settings["reasoningEffort"]) => void;
   personas: Persona[];
   activePersona: Persona | null;
@@ -2074,45 +1805,17 @@ function Composer({
   onCreatePersona: () => void;
   onEditPersona: (persona: Persona) => void;
   onOpenPersonaSettings: () => void;
-  memoryGlobalEnabled: boolean;
-  memoryActive: boolean;
-  memoryAutoExtract: boolean;
-  memoryCaptureMode: Settings["memoryCaptureMode"];
-  memoryCount: number;
-  canExtractMemory: boolean;
-  extractingMemory: boolean;
-  onToggleChatMemory: () => void;
-  onToggleMemoryEnabled: (enabled: boolean) => void;
-  onToggleMemoryAutoExtract: (enabled: boolean) => void;
-  onChangeMemoryCaptureMode: (mode: Settings["memoryCaptureMode"]) => void;
-  onQuickAddMemory: (content: string) => Promise<boolean>;
-  onExtractMemory: () => Promise<void>;
-  onOpenMemoryPage: () => void;
-  onOpenMemorySettings: () => void;
 }) {
-  const [memoryOpen, setMemoryOpen] = useState(false);
   const [personaOpen, setPersonaOpen] = useState(false);
   const assistantIdentity = useApp((state) => state.snapshot?.settings.assistantIdentity);
-  const [quickNote, setQuickNote] = useState("");
-  const [quickSaving, setQuickSaving] = useState(false);
-  const closeMemory = useCallback(() => setMemoryOpen(false), []);
   const closePersona = useCallback(() => setPersonaOpen(false), []);
-  const memoryRef = useClickOutside<HTMLDivElement>(closeMemory);
   const personaRef = useClickOutside<HTMLDivElement>(closePersona);
   const canSend = value.trim().length > 0 || images.length > 0;
   const startingEngine =
     !streaming &&
     (switchingModel ||
       (runtime && (runtime.state === "starting" || runtime.state === "loading")));
-  // Full permission keeps a line above the composer while the conversation is
-  // idle: it is the only mode where a delete no longer stops to ask.
-  const showBanner =
-    !streaming &&
-    (videoMode || voiceMode || permissionMode === "full" || startingEngine);
-  // Measured on the bottom row below: the permission label yields first when
-  // the row gets too narrow, ahead of the model and thinking tray.
-  const rowRef = useRef<HTMLDivElement>(null);
-  const compactPermission = useCompactPermission(rowRef);
+  const showBanner = !streaming && (videoMode || voiceMode || startingEngine);
 
   return (
     <div
@@ -2153,20 +1856,6 @@ function Composer({
                 className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
               >
                 关闭
-              </button>
-            </>
-          ) : permissionMode === "full" ? (
-            <>
-              <Icon name="warning" size={12.5} className="shrink-0 text-warn" />
-              <span className="min-w-0 flex-1 truncate text-ink">
-                完全权限 · 写入和删除都直接执行，不再询问
-              </span>
-              <button
-                type="button"
-                onClick={() => onSelectPermissionMode("default")}
-                className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
-              >
-                恢复默认
               </button>
             </>
           ) : startingEngine ? (
@@ -2225,7 +1914,7 @@ function Composer({
         />
       </div>
 
-      <div ref={rowRef} className="flex items-center gap-2 px-2 pb-2 pt-0.5">
+      <div className="flex items-center gap-2 px-2 pb-2 pt-0.5">
         <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
@@ -2272,207 +1961,6 @@ function Composer({
               语音
             </button>
           ) : null}
-          <div className="relative" ref={memoryRef}>
-            {memoryGlobalEnabled ? (
-              <div
-                className={cx(
-                  "inline-flex h-[28px] items-center rounded-full border transition-colors duration-150",
-                  memoryActive
-                    ? "border-accent-line/55 bg-accent-soft/85 text-accent"
-                    : "border-transparent text-ink3 hover:bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)] hover:text-ink2",
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={onToggleChatMemory}
-                  title={
-                    memoryActive
-                      ? `本对话记忆已开启（${memoryCount} 条），点击暂停本次记忆`
-                      : "本对话记忆已暂停，点击重新开启"
-                  }
-                  className="inline-flex h-full items-center gap-1.5 rounded-l-full pl-2.5 pr-1.5 text-[12px] font-medium tactile"
-                >
-                  <Icon name="brain" size={12.5} />
-                  <span>记忆</span>
-                  {memoryActive && memoryCount > 0 ? (
-                    <span className="num text-[10.5px] opacity-80">{memoryCount}</span>
-                  ) : null}
-                </button>
-                <span
-                  aria-hidden="true"
-                  className={cx(
-                    "h-3 w-px",
-                    memoryActive ? "bg-accent-line/50" : "bg-line",
-                  )}
-                />
-                <button
-                  type="button"
-                  onClick={() => setMemoryOpen((open) => !open)}
-                  aria-label="记忆选项"
-                  aria-expanded={memoryOpen}
-                  title="记忆选项"
-                  className="inline-flex h-full items-center justify-center rounded-r-full pl-1 pr-2 opacity-75 transition-opacity hover:opacity-100 tactile"
-                >
-                  <Icon
-                    name="chevronDown"
-                    size={10}
-                    className={cx(
-                      "transition-transform duration-150",
-                      memoryOpen && "rotate-180",
-                    )}
-                  />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setMemoryOpen((open) => !open)}
-                title="全局记忆已在设置中关闭"
-                className="inline-flex h-[28px] items-center gap-1.5 rounded-full border border-transparent px-2.5 text-[12px] font-medium text-ink3/80 transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)] hover:text-ink2 tactile"
-              >
-                <Icon name="brain" size={12.5} className="opacity-70" />
-                <span>记忆</span>
-              </button>
-            )}
-
-            <Popover
-              open={memoryOpen}
-              direction="up"
-              className="absolute bottom-[calc(100%+10px)] left-0 z-30 w-[290px] p-2.5"
-            >
-              {memoryGlobalEnabled ? (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <div>
-                      <div className="text-[12.5px] font-medium text-ink">本对话使用记忆</div>
-                      <div className="text-[10.5px] text-ink3">
-                        默认开启，跨对话记住你的喜好与点滴
-                      </div>
-                    </div>
-                    <Switch
-                      checked={memoryActive}
-                      onChange={() => onToggleChatMemory()}
-                      label="本对话使用记忆"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <span className="text-[12px] text-ink2">对话后自动记住</span>
-                    <Switch
-                      checked={memoryAutoExtract}
-                      disabled={!memoryActive}
-                      onChange={onToggleMemoryAutoExtract}
-                      label="对话后自动记住"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <span className="text-[12px] text-ink2">记录方式</span>
-                    <Segmented
-                      size="sm"
-                      value={memoryCaptureMode}
-                      onChange={onChangeMemoryCaptureMode}
-                      options={[
-                        { value: "rich", label: "点点滴滴" },
-                        { value: "key", label: "仅关键" },
-                      ]}
-                    />
-                  </div>
-
-                  <div className="h-px bg-line" />
-
-                  <form
-                    onSubmit={async (event) => {
-                      event.preventDefault();
-                      if (!quickNote.trim() || quickSaving) return;
-                      setQuickSaving(true);
-                      const ok = await onQuickAddMemory(quickNote);
-                      setQuickSaving(false);
-                      if (ok) {
-                        setQuickNote("");
-                      }
-                    }}
-                  >
-                    <Input
-                      value={quickNote}
-                      disabled={quickSaving}
-                      placeholder="快速记下一条…（Enter 保存）"
-                      onChange={(event) => setQuickNote(event.target.value)}
-                      className="h-[30px] text-[12px]"
-                    />
-                  </form>
-
-                  {canExtractMemory ? (
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      icon="spark"
-                      loading={extractingMemory}
-                      className="w-full"
-                      onClick={() => void onExtractMemory()}
-                    >
-                      从当前对话提取记忆
-                    </Button>
-                  ) : null}
-
-                  <div className="flex items-center justify-between gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMemoryOpen(false);
-                        onOpenMemoryPage();
-                      }}
-                      className="flex h-[28px] flex-1 items-center justify-between rounded-[7px] px-2 text-[11.5px] font-medium text-accent transition-colors hover:bg-accent-soft"
-                    >
-                      <span>查看全部记忆（{memoryCount}）</span>
-                      <Icon name="chevronRight" size={11} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMemoryOpen(false);
-                        onOpenMemorySettings();
-                      }}
-                      title="打开记忆设置"
-                      className="flex h-[28px] items-center rounded-[7px] px-2 text-[11.5px] text-ink3 transition-colors hover:bg-well hover:text-ink"
-                    >
-                      设置
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-2.5 p-0.5">
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <div>
-                      <div className="text-[12.5px] font-medium text-ink">全局记忆已关闭</div>
-                      <div className="text-[10.5px] text-ink3">
-                        开启后，对话左下角的记忆按钮将默认启用
-                      </div>
-                    </div>
-                    <Switch
-                      checked={false}
-                      onChange={() => onToggleMemoryEnabled(true)}
-                      label="开启全局记忆"
-                    />
-                  </div>
-
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    icon="settings"
-                    className="w-full"
-                    onClick={() => {
-                      setMemoryOpen(false);
-                      onOpenMemorySettings();
-                    }}
-                  >
-                    打开记忆设置
-                  </Button>
-                </div>
-              )}
-            </Popover>
-          </div>
-
           <div className="relative" ref={personaRef}>
             <button
               type="button"
@@ -2660,11 +2148,6 @@ function Composer({
             </Popover>
           </div>
 
-          <PermissionPicker
-            mode={permissionMode}
-            onChange={onSelectPermissionMode}
-            compact={compactPermission}
-          />
         </div>
 
         <div className="ml-auto flex min-w-0 items-center gap-1.5">
@@ -2944,14 +2427,6 @@ function ParamsModal({
 
 function toolDisplayName(name: string): string {
   switch (name) {
-    case "memory.save":
-      return "记住点滴";
-    case "memory.update":
-      return "更新记忆";
-    case "memory.delete":
-      return "忘记记忆";
-    case "memory.search":
-      return "回忆搜索";
     case "persona.list":
       return "查看人格预设";
     case "persona.create":
@@ -2970,12 +2445,6 @@ function toolDisplayName(name: string): string {
       return "切换音色预设";
     case "voice.preview":
       return "试听音色";
-    case "skill.read":
-      return "读取技能";
-    case "web.search":
-      return "联网搜索";
-    case "web.fetch":
-      return "读取网页";
     case "generate_speech":
       return "发送语音";
     default:

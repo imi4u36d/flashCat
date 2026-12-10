@@ -211,7 +211,6 @@ export function ToastHost() {
   const dismiss = useApp((state) => state.dismissToast);
   const pauseToasts = useApp((state) => state.pauseToasts);
   const resumeToasts = useApp((state) => state.resumeToasts);
-  const sidebarCollapsed = useApp((state) => state.sidebarCollapsed);
 
   const [hovered, setHovered] = useState(false);
   const leaveTimerRef = useRef<number | null>(null);
@@ -260,10 +259,7 @@ export function ToastHost() {
 
   return (
     <div
-      className={cx(
-        "pointer-events-none fixed top-[62px] right-[var(--browser-dock-width,0px)] z-[90] flex justify-center px-4 transition-[left,right] duration-[260ms] ease-[var(--ease-spring)]",
-        sidebarCollapsed ? "left-0" : "left-[244px]",
-      )}
+      className="pointer-events-none fixed left-0 right-0 top-[62px] z-[90] flex justify-center px-4"
     >
       <div
         role="region"

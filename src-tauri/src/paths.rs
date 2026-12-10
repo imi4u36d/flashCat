@@ -52,11 +52,6 @@ impl Paths {
         self.support.join("model-shares.json")
     }
 
-    /// Same path as the native app: `plugin-data/toolbox/tools.json`.
-    pub fn toolbox_file(&self) -> PathBuf {
-        self.plugin_data_dir().join("toolbox/tools.json")
-    }
-
     pub fn models_dir(&self, id: &str) -> PathBuf {
         self.models_root().join(id)
     }
@@ -106,17 +101,6 @@ impl Paths {
         self.support.join("desktop-settings.json")
     }
 
-    pub fn memories_file(&self) -> PathBuf {
-        self.support.join("memories.json")
-    }
-
-    /// Autonomous browsing missions. Kept separate from chat history: a mission
-    /// outlives a turn and is resumed after a restart instead of being replayed
-    /// into the model as ordinary conversation.
-    pub fn missions_file(&self) -> PathBuf {
-        self.support.join("missions.json")
-    }
-
     pub fn personas_file(&self) -> PathBuf {
         self.support.join("personas.json")
     }
@@ -131,15 +115,6 @@ impl Paths {
 
     pub fn control_file(&self) -> PathBuf {
         self.support.join("control.json")
-    }
-
-    pub fn plugin_data_dir(&self) -> PathBuf {
-        self.support.join("plugin-data")
-    }
-
-    /// User-installed skills. Project skills live in `<workspace>/.flashcat/skills`.
-    pub fn skills_dir(&self) -> PathBuf {
-        self.support.join("skills")
     }
 
     pub fn log_file(&self, engine: &str) -> PathBuf {
@@ -158,13 +133,6 @@ impl Paths {
         self.support.join("identity-images")
     }
 
-    /// Images, stickers and videos the agent saved while browsing. Files are
-    /// named `learn-*` so memory deletion can recognize its own files and
-    /// never touch something a user imported from elsewhere.
-    pub fn learned_media_dir(&self) -> PathBuf {
-        self.support.join("learned-media")
-    }
-
     pub fn ensure(&self) -> std::io::Result<()> {
         for dir in [
             &self.support,
@@ -172,10 +140,8 @@ impl Paths {
             &self.engines_dir(),
             &self.models_root(),
             &self.shared_models_dir(),
-            &self.plugin_data_dir(),
             &self.pasted_images_dir(),
             &self.identity_images_dir(),
-            &self.skills_dir(),
         ] {
             std::fs::create_dir_all(dir)?;
         }

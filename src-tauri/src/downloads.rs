@@ -24,6 +24,11 @@ use crate::paths::{self, Paths};
 /// half-downloaded 36 GB folder never appears as an installed model.
 pub(crate) const INCOMPLETE_MARKER: &str = ".flashcat-incomplete";
 
+/// Marks a repository folder as a standalone DFlash2 draft head. The model
+/// scanner uses it to hide the folder from launch targets even when the
+/// repository name does not carry the family's `DFlash2` suffix.
+pub(crate) const DRAFT_MARKER: &str = ".flashcat-draft";
+
 /// The files flashCat wrote into a model folder, the remote change token each
 /// one carried, and the SHA-256 of the bytes on disk. Updates diff the
 /// repository against this record instead of transferring the whole model
@@ -246,6 +251,10 @@ pub struct DownloadTask {
     /// the pack installer's shared root, so cleanup can delete it with the
     /// task.
     pub dedicated: bool,
+    /// A DFlash2 draft head installed as a repository of its own. It is never
+    /// a launchable model and bypasses Splash's pack installer; `--draft`
+    /// points at its directory.
+    pub draft: bool,
     /// This run diffs an already-installed model folder and transfers only the
     /// files the repository changed. A failed update must never delete the
     /// folder or hide it from the model list.
@@ -255,6 +264,33 @@ pub struct DownloadTask {
     pub phase: String,
     pub started_at: f64,
     pub updated_at: f64,
+}
+
+/// How a paused task starts again. A draft head must keep its own installer
+/// even though its task names Splash as the engine; the generic Splash path
+/// runs the pack installer and rejects a repository without tokenizer files.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ResumeTarget {
+    Draft,
+    Shared(Vec<String>),
+    Engine(String),
+}
+
+pub(crate) fn resume_target(task: &DownloadTask) -> ResumeTarget {
+    // Older builds could turn a paused draft into a generic Splash task before
+    // this route existed; the repository name still identifies the head, so
+    // retrying it must not send it back through the pack installer.
+    if task.draft
+        || (task.shared.is_none()
+            && task.engine == "splash"
+            && crate::models::is_draft_model(&task.repo))
+    {
+        ResumeTarget::Draft
+    } else if let Some(engines) = task.shared.as_ref() {
+        ResumeTarget::Shared(engines.clone())
+    } else {
+        ResumeTarget::Engine(task.engine.clone())
+    }
 }
 
 struct TaskRuntime {
@@ -363,7 +399,8 @@ impl DownloadManager {
             // deleting that root would take every installed Splash model with
             // the record. A synthesized build owns a folder of its own, which
             // can go with the cancelled task.
-            let splash = runtime.task.engine == "splash" && !runtime.task.dedicated;
+            let splash =
+                runtime.task.engine == "splash" && !runtime.task.dedicated && !runtime.task.draft;
             // Cleanup only deletes a folder this task created. A folder that
             // already holds a usable model survives even when the task was
             // started without the update flag (an API client, say).
@@ -581,6 +618,83 @@ impl DownloadManager {
         Ok(task)
     }
 
+    /// Install a DFlash2 draft head as its own repository beside the models
+    /// it serves. Splash's pack installer prepares launchable targets, not
+    /// auxiliary heads, so this path writes the repository's files directly
+    /// into `models/splash/<owner>/<repo>`; the model page's draft scanner
+    /// then offers it for the matching family.
+    pub fn start_draft_with_source(
+        self: &Arc<Self>,
+        state: &Arc<crate::state::AppState>,
+        repo: &str,
+        variant: Option<String>,
+        source: &str,
+        update: bool,
+    ) -> Result<DownloadTask, String> {
+        let source = crate::hub::normalized_source(source).to_string();
+        let repo = repo.trim().to_string();
+        let base = paths::repository_base(&repo).to_string();
+        if !paths::is_safe_repository(&base) {
+            return Err("仓库名必须是 owner/name".into());
+        }
+        let destination = draft_destination(&state.paths, &base)?;
+        if !crate::models::path_within_models(&state.paths, &destination) {
+            return Err("草稿头安装目标不在模型目录内".into());
+        }
+        // Write the role marker before the transfer so an interrupted folder
+        // is never mistaken for a launchable model; the incomplete marker
+        // still keeps it out of both lists until the files are whole.
+        std::fs::create_dir_all(&destination).map_err(|error| error.to_string())?;
+        std::fs::write(destination.join(DRAFT_MARKER), b"dflash2")
+            .map_err(|error| format!("写入草稿头标记失败：{error}"))?;
+        let folder = paths::model_folder_name(&base);
+        let id = format!(
+            "draft:{folder}{}",
+            task_variant_key(variant.as_deref(), None)
+        );
+        {
+            let tasks = self.tasks.lock();
+            if let Some(runtime) = tasks.get(&id) {
+                if matches!(runtime.task.state.as_str(), "downloading" | "pending") {
+                    return Ok(runtime.task.clone());
+                }
+            }
+        }
+        let updating = update && looks_installed(&destination);
+        let task = DownloadTask {
+            id: id.clone(),
+            engine: "splash".into(),
+            repo: base.clone(),
+            variant: variant.clone(),
+            model: base.clone(),
+            state: "pending".into(),
+            destination: destination.display().to_string(),
+            source: Some(source.clone()),
+            updating,
+            draft: true,
+            started_at: now_seconds(),
+            updated_at: now_seconds(),
+            ..DownloadTask::default()
+        };
+        let cancel = CancellationToken::new();
+        let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
+        self.tasks.lock().insert(
+            id.clone(),
+            TaskRuntime {
+                task: task.clone(),
+                cancel: cancel.clone(),
+                epoch,
+            },
+        );
+        self.persist();
+        let manager = Arc::clone(self);
+        let state = state.clone();
+        tauri::async_runtime::spawn(async move {
+            manager.run(state, id, cancel, epoch).await;
+        });
+        Ok(task)
+    }
+
     async fn run(
         self: Arc<Self>,
         state: Arc<crate::state::AppState>,
@@ -588,7 +702,7 @@ impl DownloadManager {
         cancel: CancellationToken,
         epoch: u64,
     ) {
-        let (engine, repo, variant, companion, destination, shared, source, updating) = {
+        let (engine, repo, variant, companion, destination, shared, source, updating, draft) = {
             let tasks = self.tasks.lock();
             let Some(runtime) = tasks.get(&id) else {
                 return;
@@ -609,10 +723,26 @@ impl DownloadManager {
                     .clone()
                     .unwrap_or_else(|| "huggingFace".into()),
                 runtime.task.updating,
+                runtime.task.draft,
             )
         };
         self.announce_state(&state, &id, epoch, "downloading", None);
-        let result = if shared.is_some() {
+        let result = if draft {
+            self.download_all(
+                &state,
+                &id,
+                epoch,
+                &engine,
+                &repo,
+                variant.as_deref(),
+                companion.as_deref(),
+                &destination,
+                &cancel,
+                &source,
+                updating,
+            )
+            .await
+        } else if shared.is_some() {
             self.download_all(
                 &state,
                 &id,
@@ -715,8 +845,18 @@ impl DownloadManager {
             "app",
             "info",
             &format!(
-                "模型{}完成：{repo} → {}",
-                if updating { "更新" } else { "下载" },
+                "{}完成：{repo} → {}",
+                if draft {
+                    if updating {
+                        "草稿头更新"
+                    } else {
+                        "草稿头安装"
+                    }
+                } else if updating {
+                    "模型更新"
+                } else {
+                    "模型下载"
+                },
                 destination.display()
             ),
         );
@@ -1851,6 +1991,21 @@ fn task_variant_key(variant: Option<&str>, companion: Option<&str>) -> String {
     key
 }
 
+/// Where a standalone DFlash2 draft head lives: a repository folder under
+/// Splash's model root, exactly where `models::installed_drafts` scans.
+fn draft_destination(paths: &Paths, repo: &str) -> Result<PathBuf, String> {
+    let base = paths::repository_base(repo.trim());
+    if !paths::is_safe_repository(base) {
+        return Err("仓库名必须是 owner/name".into());
+    }
+    Ok(crate::engine::store::model_path(
+        paths,
+        "splash",
+        crate::engine::descriptor::ModelLayout::Nested,
+        base,
+    ))
+}
+
 /// A build that needs a synthesized part owns a model folder of its own under
 /// Splash's model root: the pack installer cannot lay it out, and the local
 /// profile prepares whatever GGUF target the folder holds. Returns the folder
@@ -2193,6 +2348,32 @@ mod tests {
     }
 
     #[test]
+    fn draft_plan_downloads_weights_and_config_but_not_docs() {
+        let files = vec![
+            remote("config.json", 2),
+            remote("model.safetensors", 100),
+            remote("README.md", 10),
+            remote("assets/dflash2-figure.png", 20),
+        ];
+        let plan = plan_download(&files, None, None).unwrap();
+        let local: Vec<&str> = plan.files.iter().map(|file| file.local.as_str()).collect();
+        assert_eq!(local, ["config.json", "model.safetensors"]);
+    }
+
+    #[test]
+    fn standalone_draft_lands_in_its_own_splash_repository() {
+        let root = std::env::temp_dir().join(format!("flashcat-draft-{}", uuid::Uuid::new_v4()));
+        let paths = Paths {
+            home: root.clone(),
+            support: root.join("support"),
+            logs: root.join("logs"),
+        };
+        let path = draft_destination(&paths, "incoai/Qwen4-35B-A3B-DFlash2").unwrap();
+        assert!(path.ends_with("models/splash/incoai/Qwen4-35B-A3B-DFlash2"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn splash_synthetic_build_gets_its_own_folder() {
         let root = std::env::temp_dir().join(format!("flashcat-splash-{}", uuid::Uuid::new_v4()));
         let paths = Paths {
@@ -2413,6 +2594,81 @@ mod tests {
         std::fs::write(shared.join(INCOMPLETE_MARKER), b"downloading").unwrap();
         assert!(installs_for(&paths, "owner/repo").is_empty());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn install_scan_finds_a_standalone_draft() {
+        let root =
+            std::env::temp_dir().join(format!("flashcat-draft-scan-{}", uuid::Uuid::new_v4()));
+        let paths = Paths {
+            home: root.clone(),
+            support: root.join("support"),
+            logs: root.join("logs"),
+        };
+        let destination = paths
+            .models_dir("splash")
+            .join("incoai/Qwen4-35B-A3B-DFlash2");
+        std::fs::create_dir_all(&destination).unwrap();
+        std::fs::write(destination.join("config.json"), b"{}").unwrap();
+        std::fs::write(destination.join("model.safetensors"), b"draft").unwrap();
+        std::fs::write(destination.join(DRAFT_MARKER), b"dflash2").unwrap();
+        ModelManifest {
+            repo: "incoai/Qwen4-35B-A3B-DFlash2".into(),
+            complete: true,
+            ..Default::default()
+        }
+        .save(&destination)
+        .unwrap();
+
+        let installs = installs_for(&paths, "incoai/Qwen4-35B-A3B-DFlash2");
+        assert!(
+            installs
+                .iter()
+                .any(|row| { row.engine.as_deref() == Some("splash") && row.complete }),
+            "{installs:?}"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn draft_resume_never_falls_back_to_the_splash_pack_installer() {
+        let task = DownloadTask {
+            engine: "splash".into(),
+            draft: true,
+            shared: Some(vec!["splash".into()]),
+            ..Default::default()
+        };
+        assert_eq!(resume_target(&task), ResumeTarget::Draft);
+        let shared = DownloadTask {
+            engine: "omlx".into(),
+            shared: Some(vec!["omlx".into(), "mtplx".into()]),
+            ..Default::default()
+        };
+        assert_eq!(
+            resume_target(&shared),
+            ResumeTarget::Shared(vec!["omlx".into(), "mtplx".into()])
+        );
+        let engine = DownloadTask {
+            engine: "omlx".into(),
+            ..Default::default()
+        };
+        assert_eq!(resume_target(&engine), ResumeTarget::Engine("omlx".into()));
+        let legacy = DownloadTask {
+            engine: "splash".into(),
+            repo: "incoai/Qwen4-35B-A3B-DFlash2".into(),
+            ..Default::default()
+        };
+        assert_eq!(resume_target(&legacy), ResumeTarget::Draft);
+        let legacy_shared = DownloadTask {
+            engine: "splash".into(),
+            repo: "incoai/Qwen4-35B-A3B-DFlash2".into(),
+            shared: Some(vec!["splash".into(), "omlx".into()]),
+            ..Default::default()
+        };
+        assert_eq!(
+            resume_target(&legacy_shared),
+            ResumeTarget::Shared(vec!["splash".into(), "omlx".into()])
+        );
     }
 
     #[test]

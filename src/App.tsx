@@ -7,38 +7,26 @@ import {
   BootScreen,
   FullscreenSync,
   GlassRepaintSync,
-  SidebarToggle,
   ThemeSync,
   ToastHost,
   Topbar,
 } from "./components/Chrome";
 import { CommandPalette } from "./components/CommandPalette";
-import { BrowserDock } from "./components/BrowserDock";
-import { MissionWatcher } from "./components/MissionWatcher";
-import { Sidebar } from "./components/Sidebar";
-import { ToolApprovalModal } from "./components/ToolApproval";
 import { api, errorMessage } from "./lib/api";
 import type { PageId } from "./lib/types";
 import { useApp } from "./store";
 import { ChatPage } from "./pages/Chat";
-import { EnginesPage } from "./pages/Engines";
-import { GalleryPage } from "./pages/Gallery";
-import { LogsPage } from "./pages/Logs";
-import { MemoryPage } from "./pages/Memory";
-import { ModelsPage } from "./pages/Models";
 import { OverviewPage } from "./pages/Overview";
-import { PluginsPage } from "./pages/Plugins";
 import { SettingsPage } from "./pages/Settings";
 
 export default function App() {
   const init = useApp((state) => state.init);
   const loading = useApp((state) => state.loading);
   const hasSnapshot = useApp((state) => state.snapshot !== null);
-  // App 是 Sidebar / Topbar / 当前页的父节点：这里不能再订阅整个 snapshot，
+  // App 是 Topbar / 当前页的父节点：这里不能再订阅整个 snapshot，
   // 否则下载进度、引擎状态、聊天落盘都会把整棵 UI 重新渲染一遍。
   const reduceMotion = useApp((state) => state.snapshot?.settings.reduceMotion ?? false);
   const page = useApp((state) => state.page);
-  const browserDockOpen = useApp((state) => state.browserDockOpen);
 
   useEffect(() => {
     void init();
@@ -48,16 +36,11 @@ export default function App() {
     document.documentElement.classList.toggle("reduce-motion", reduceMotion);
   }, [reduceMotion]);
 
-  // 全局快捷键：⌘K 命令面板、⌃⌘S 边栏、⌃⌥⌘F 突破刘海全屏、⌘N 新对话、⌘, 设置、⌘1..7 切页、⌘8 浏览器侧栏。
+  // 全局快捷键：⌘K 命令面板、⌃⌥⌘F 突破刘海全屏、⌘N 新对话、⌘, 设置、⌘1/⌘2 切页。
   useEffect(() => {
     const numberPages: Record<string, PageId> = {
       Digit1: "chat",
-      Digit2: "gallery",
-      Digit3: "overview",
-      Digit4: "models",
-      Digit5: "engines",
-      Digit6: "logs",
-      Digit7: "memory",
+      Digit2: "overview",
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing) return;
@@ -73,11 +56,6 @@ export default function App() {
       }
       if (event.altKey) return;
 
-      if (event.ctrlKey && event.code === "KeyS") {
-        event.preventDefault();
-        state.setSidebarCollapsed(!state.sidebarCollapsed);
-        return;
-      }
       if (event.ctrlKey && event.code === "KeyF") {
         if (state.fullscreenMode === "immersive") {
           event.preventDefault();
@@ -104,11 +82,6 @@ export default function App() {
         void state.startNewChat();
         return;
       }
-      if (event.code === "Digit8") {
-        event.preventDefault();
-        state.setBrowserDockOpen(!state.browserDockOpen);
-        return;
-      }
       const targetPage = numberPages[event.code];
       if (targetPage) {
         event.preventDefault();
@@ -132,7 +105,6 @@ export default function App() {
   return (
     <div className="relative flex h-screen min-h-0 bg-canvas text-ink">
       <ThemeSync />
-      <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
         <Topbar />
         <div className="flex min-h-0 flex-1">
@@ -140,25 +112,15 @@ export default function App() {
             <div key={page} className="h-full min-h-0 animate-page-enter">
               {page === "overview" ? <OverviewPage /> : null}
               {page === "chat" ? <ChatPage /> : null}
-              {page === "gallery" ? <GalleryPage /> : null}
-              {page === "memory" ? <MemoryPage /> : null}
-              {page === "models" ? <ModelsPage /> : null}
-              {page === "engines" ? <EnginesPage /> : null}
-              {page === "plugins" ? <PluginsPage /> : null}
-              {page === "logs" ? <LogsPage /> : null}
               {page === "settings" ? <SettingsPage /> : null}
             </div>
           </main>
-          {browserDockOpen ? <BrowserDock /> : null}
         </div>
       </div>
       <FullscreenSync />
       <GlassRepaintSync />
-      <MissionWatcher />
-      <SidebarToggle />
       <ToastHost />
       <CommandPalette />
-      <ToolApprovalModal />
     </div>
   );
 }

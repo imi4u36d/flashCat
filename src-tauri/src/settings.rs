@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -18,6 +17,7 @@ pub const DEFAULT_SPEECH_STYLE: &str =
     "体现四十岁左右成熟御姐的声音：女中音，音色低沉宽厚，胸腔共鸣明显，带一点沙哑烟嗓，语速缓慢从容，不要少女感。";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+// serde 默认忽略未知键：老设置文件里的 enabled_plugins 等已删字段不会导致整份拒绝。
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub appearance: String,
@@ -26,6 +26,11 @@ pub struct Settings {
     pub gateway_port: u16,
     pub auto_start_engine: bool,
     pub launch_at_login: bool,
+    /// Where the app shows an icon outside its window: `"dock"` keeps only the
+    /// Dock icon, `"dock+menubar"` also puts one in the macOS menu bar. The
+    /// menu bar item is created either way and shown or hidden at runtime, so
+    /// flipping this does not need a restart.
+    pub tray_icon: String,
     pub default_engine: Option<String>,
     pub default_model: Option<String>,
     pub temperature: f64,
@@ -41,15 +46,9 @@ pub struct Settings {
     pub hf_endpoint: String,
     pub hf_token: String,
     pub hub_source: String,
-    pub sidebar_visible: bool,
     pub chat_column_width: f64,
     pub last_page: String,
-    pub enabled_plugins: BTreeMap<String, bool>,
     pub reduce_motion: bool,
-    pub memory_enabled: bool,
-    pub memory_auto_extract: bool,
-    pub memory_max_items: usize,
-    pub memory_capture_mode: String,
     pub default_persona_id: Option<String>,
     pub active_voice_id: Option<String>,
     /// VoiceDesign instructions for the default spoken voice. Empty falls back
@@ -57,19 +56,6 @@ pub struct Settings {
     pub speech_style: String,
     #[serde(default = "crate::personas::default_assistant_identity")]
     pub assistant_identity: crate::personas::SelfIdentity,
-    /// The user's own profile and portrait evidence. Empty until the user fills
-    /// it in on the memory page; used to address them and to draw them
-    /// consistently when they appear in a generated image.
-    pub user_identity: crate::personas::SelfIdentity,
-    /// Sites where the agent may click, type and run page scripts without a
-    /// per-action approval. One host per entry; subdomains are included.
-    pub browser_trusted_hosts: Vec<String>,
-    /// Let the agent spend some idle time browsing on its own. Off by default:
-    /// this is a real choice about letting it act without a fresh mandate.
-    pub autonomy_wander_enabled: bool,
-    pub autonomy_wander_interval_minutes: u32,
-    /// Wall-clock timestamp of the last automatic wander; 0 means never.
-    pub autonomy_wander_last: f64,
 }
 
 impl Default for Settings {
@@ -81,6 +67,7 @@ impl Default for Settings {
             gateway_port: DEFAULT_GATEWAY_PORT,
             auto_start_engine: false,
             launch_at_login: false,
+            tray_icon: "dock+menubar".into(),
             default_engine: None,
             default_model: None,
             temperature: 1.0,
@@ -96,24 +83,13 @@ impl Default for Settings {
             hf_endpoint: String::new(),
             hf_token: String::new(),
             hub_source: "huggingFace".into(),
-            sidebar_visible: true,
             chat_column_width: 780.0,
             last_page: "overview".into(),
-            enabled_plugins: BTreeMap::new(),
             reduce_motion: false,
-            memory_enabled: true,
-            memory_auto_extract: true,
-            memory_max_items: 24,
-            memory_capture_mode: "rich".into(),
             default_persona_id: None,
             active_voice_id: Some(crate::voices::DEFAULT_VOICE_ID.into()),
             speech_style: DEFAULT_SPEECH_STYLE.into(),
             assistant_identity: crate::personas::default_assistant_identity(),
-            user_identity: crate::personas::SelfIdentity::default(),
-            browser_trusted_hosts: Vec::new(),
-            autonomy_wander_enabled: false,
-            autonomy_wander_interval_minutes: 60,
-            autonomy_wander_last: 0.0,
         }
     }
 }
@@ -150,6 +126,9 @@ impl Settings {
         ) {
             self.accent_preset = "iconOrange".into();
         }
+        if !matches!(self.tray_icon.as_str(), "dock" | "dock+menubar") {
+            self.tray_icon = "dock+menubar".into();
+        }
         if self.gateway_port == 0 {
             self.gateway_port = DEFAULT_GATEWAY_PORT;
         }
@@ -180,19 +159,6 @@ impl Settings {
             "modelScope" => "modelScope".into(),
             _ => "huggingFace".into(),
         };
-        if self.memory_max_items == 0 {
-            self.memory_max_items = 24;
-        } else {
-            self.memory_max_items = self.memory_max_items.clamp(5, 100);
-        }
-        if self.memory_capture_mode != "key" {
-            self.memory_capture_mode = "rich".into();
-        }
-        self.autonomy_wander_interval_minutes =
-            self.autonomy_wander_interval_minutes.clamp(15, 1440);
-        if !self.autonomy_wander_last.is_finite() || self.autonomy_wander_last < 0.0 {
-            self.autonomy_wander_last = 0.0;
-        }
         self.default_persona_id = self
             .default_persona_id
             .as_deref()
@@ -206,21 +172,6 @@ impl Settings {
             .filter(|id| !id.is_empty())
             .map(ToString::to_string);
         self.assistant_identity.normalize();
-        self.user_identity.normalize();
-        let mut hosts: Vec<String> = Vec::new();
-        for entry in self.browser_trusted_hosts.iter() {
-            let entry = entry.trim().trim_start_matches('.').to_ascii_lowercase();
-            if entry.is_empty() || entry.contains('/') || entry.contains(char::is_whitespace) {
-                continue;
-            }
-            if !hosts.contains(&entry) {
-                hosts.push(entry);
-            }
-            if hosts.len() >= 100 {
-                break;
-            }
-        }
-        self.browser_trusted_hosts = hosts;
     }
 }
 
@@ -344,8 +295,24 @@ mod tests {
         assert_eq!(legacy.min_p, 0.0);
         assert_eq!(legacy.presence_penalty, 0.0);
         assert_eq!(legacy.repetition_penalty, 1.0);
-        assert!(legacy.user_identity.is_empty());
         assert_eq!(legacy.assistant_identity.name, "小闪");
+    }
+
+    #[test]
+    fn clamp_accepts_only_the_two_tray_icon_modes() {
+        let mut settings = Settings {
+            tray_icon: "menubar-only".into(),
+            ..Default::default()
+        };
+        settings.clamp();
+        assert_eq!(settings.tray_icon, "dock+menubar");
+
+        let dock = Settings {
+            tray_icon: "dock".into(),
+            ..Default::default()
+        };
+        assert_eq!(dock.tray_icon, "dock");
+        assert_eq!(Settings::default().tray_icon, "dock+menubar");
     }
 
     #[test]
@@ -405,35 +372,6 @@ mod tests {
     }
 
     #[test]
-    fn memory_settings_defaults_and_clamp() {
-        let defaults = Settings::default();
-        assert!(defaults.memory_enabled);
-        assert!(defaults.memory_auto_extract);
-        assert_eq!(defaults.memory_max_items, 24);
-
-        let mut zero = Settings {
-            memory_max_items: 0,
-            ..Default::default()
-        };
-        zero.clamp();
-        assert_eq!(zero.memory_max_items, 24);
-
-        let mut low = Settings {
-            memory_max_items: 2,
-            ..Default::default()
-        };
-        low.clamp();
-        assert_eq!(low.memory_max_items, 5);
-
-        let mut high = Settings {
-            memory_max_items: 999,
-            ..Default::default()
-        };
-        high.clamp();
-        assert_eq!(high.memory_max_items, 100);
-    }
-
-    #[test]
     fn default_persona_id_defaults_to_none_and_clamps_blank() {
         let defaults = Settings::default();
         assert_eq!(defaults.default_persona_id, None);
@@ -454,29 +392,6 @@ mod tests {
         };
         valid.clamp();
         assert_eq!(valid.default_persona_id.as_deref(), Some("casual-friend"));
-    }
-
-    #[test]
-    fn memory_capture_mode_defaults_to_rich_and_normalizes() {
-        let defaults = Settings::default();
-        assert_eq!(defaults.memory_capture_mode, "rich");
-
-        let legacy: Settings = serde_json::from_str(r#"{"memoryEnabled":true}"#).unwrap();
-        assert_eq!(legacy.memory_capture_mode, "rich");
-
-        let mut key_mode = Settings {
-            memory_capture_mode: "key".into(),
-            ..Default::default()
-        };
-        key_mode.clamp();
-        assert_eq!(key_mode.memory_capture_mode, "key");
-
-        let mut unknown = Settings {
-            memory_capture_mode: "everything".into(),
-            ..Default::default()
-        };
-        unknown.clamp();
-        assert_eq!(unknown.memory_capture_mode, "rich");
     }
 
     #[test]

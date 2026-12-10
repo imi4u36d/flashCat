@@ -8,7 +8,6 @@ export type IconName =
   | "chat"
   | "models"
   | "engines"
-  | "plugins"
   | "logs"
   | "settings"
   | "search"
@@ -36,7 +35,6 @@ export type IconName =
   | "folder"
   | "external"
   | "more"
-  | "sidebar"
   | "send"
   | "image"
   | "clock"
@@ -48,7 +46,6 @@ export type IconName =
   | "spark"
   | "compose"
   | "film"
-  | "memory"
   | "chip"
   | "globe"
   | "terminal"
@@ -62,7 +59,6 @@ export type IconName =
   | "dots"
   | "filter"
   | "slash"
-  | "brain"
   | "heart"
   | "persona";
 
@@ -95,9 +91,6 @@ const paths: Record<IconName, ReactNode> = {
       <rect x="6" y="6" width="12" height="12" rx="2.2" />
       <path d="M9.5 9.5h5v5h-5zM9 2.8v3.2M15 2.8v3.2M9 18v3.2M15 18v3.2M2.8 9h3.2M2.8 15h3.2M18 9h3.2M18 15h3.2" />
     </>
-  ),
-  plugins: (
-    <path d="M9.5 4.2c0-1 .8-1.7 1.8-1.7s1.7.7 1.7 1.7v1.3h3.2c.7 0 1.2.5 1.2 1.2v3.1H19c1 0 1.7.8 1.7 1.8s-.7 1.7-1.7 1.7h-1.6v3.2c0 .7-.5 1.2-1.2 1.2H13v-1.6c0-1-.8-1.7-1.8-1.7s-1.7.7-1.7 1.7v1.6H6.3c-.7 0-1.2-.5-1.2-1.2v-3.2H3.6c-1 0-1.7-.8-1.7-1.8s.7-1.7 1.7-1.7h1.5V7.9c0-.7.5-1.2 1.2-1.2h3.2V4.2Z" />
   ),
   logs: (
     <>
@@ -209,12 +202,6 @@ const paths: Record<IconName, ReactNode> = {
       <circle cx="18" cy="12" r="1.05" fill="currentColor" stroke="none" />
     </>
   ),
-  sidebar: (
-    <>
-      <rect x="3.5" y="4.5" width="17" height="15" rx="2.2" />
-      <path d="M9 4.8v14.4" />
-    </>
-  ),
   send: <path d="M12 19V5m0 0-6 6m6-6 6 6" />,
   image: (
     <>
@@ -261,12 +248,6 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <rect x="3.5" y="5.5" width="17" height="13" rx="2.2" />
       <path d="M8 5.5v13M16 5.5v13M3.5 10h4.5M3.5 14h4.5M16 10h4.5M16 14h4.5" />
-    </>
-  ),
-  memory: (
-    <>
-      <rect x="5" y="5" width="14" height="14" rx="2" />
-      <path d="M9 9h6v6H9zM12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5" />
     </>
   ),
   chip: (
@@ -319,13 +300,6 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <rect x="4" y="4.5" width="16" height="15" rx="3.5" />
       <path d="M14.2 8.5 9.8 15.5" />
-    </>
-  ),
-  brain: (
-    <>
-      <path d="M12 5.2a3.2 3.2 0 0 0-6.2 1.2A2.8 2.8 0 0 0 4 9.1c0 1 .5 1.9 1.3 2.4a3 3 0 0 0 1 5.2 2.9 2.9 0 0 0 5.7.5V5.2Z" />
-      <path d="M12 5.2a3.2 3.2 0 0 1 6.2 1.2 2.8 2.8 0 0 1 1.8 2.7c0 1-.5 1.9-1.3 2.4a3 3 0 0 1-1 5.2 2.9 2.9 0 0 1-5.7.5" />
-      <path d="M8.5 9.3c.6.4 1.3.4 1.9 0M15.5 9.3c-.6.4-1.3.4-1.9 0M8.2 13.8c.7-.3 1.5-.2 2.1.3M15.8 13.8c-.7-.3-1.5-.2-2.1.3" />
     </>
   ),
   heart: (

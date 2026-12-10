@@ -17,9 +17,7 @@ use crate::logs::{now_seconds, LogLine, LogStore};
 use crate::metrics::{Meter, MetricsSnapshot};
 use crate::models::{Hardware, ModelRow, Recommendation};
 use crate::paths::Paths;
-use crate::plugins::{PluginRegistry, PluginView};
 use crate::settings::{Settings, SettingsStore};
-use crate::skills::{SkillRegistry, SkillView};
 use crate::workspaces::{Workspace, WorkspaceStore};
 
 #[derive(Clone, Serialize)]
@@ -64,9 +62,6 @@ pub struct AppSnapshot {
     pub default_engine: Option<String>,
     pub chat: ChatSnapshot,
     pub workspaces: Vec<Workspace>,
-    pub plugins: Vec<PluginView>,
-    pub skills: Vec<SkillView>,
-    pub memories: Vec<crate::memory::MemoryItem>,
     pub personas: Vec<crate::personas::Persona>,
     pub voices: Vec<crate::voices::VoicePreset>,
     pub downloads: Vec<crate::downloads::DownloadTask>,
@@ -93,24 +88,15 @@ pub struct AppState {
     pub http: reqwest::Client,
     pub gateway: RwLock<GatewayView>,
     pub gateway_cancel: parking_lot::Mutex<Option<tokio_util::sync::CancellationToken>>,
-    pub approvals:
-        parking_lot::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
-    pub approval_requests:
-        parking_lot::Mutex<std::collections::BTreeMap<String, crate::tools::ApprovalRequest>>,
-    /// The single in-app browser child webview and its session state.
-    pub browser: std::sync::Arc<crate::browser::BrowserHost>,
-    /// Persistent autonomous browsing missions and their background runners.
-    pub missions: Arc<crate::missions::MissionRuntime>,
     pub downloads: Arc<DownloadManager>,
     pub packs_installer: Arc<crate::packs::PackInstaller>,
-    pub plugins: PluginRegistry,
-    pub skills: SkillRegistry,
-    pub memory: crate::memory::MemoryStore,
     pub personas: crate::personas::PersonaStore,
     pub voices: crate::voices::VoiceStore,
-    pub toolbox: crate::toolbox::ToolboxStore,
     pub workspaces: WorkspaceStore,
     pub upstream: crate::upstream::UpstreamChecker,
+    /// The menu bar icon, kept for the whole run so the Settings toggle only has
+    /// to change its visibility. `None` when the platform refused to build one.
+    pub tray: parking_lot::Mutex<Option<tauri::tray::TrayIcon>>,
     pub started_at: f64,
 }
 
@@ -123,15 +109,9 @@ impl AppState {
         let meter = Meter::new(&paths);
         let chat = ChatStore::load(&paths);
         let downloads = Arc::new(DownloadManager::load(&paths));
-        let plugins = PluginRegistry::load(&paths);
-        let skills = SkillRegistry::load(&paths);
-        skills.seed_builtins();
-        let memory = crate::memory::MemoryStore::load(&paths);
         let personas = crate::personas::PersonaStore::load(&paths);
         let voices = crate::voices::VoiceStore::load(&paths);
-        let toolbox = crate::toolbox::ToolboxStore::load(&paths, plugins.tool_seed_state());
         let workspaces = WorkspaceStore::load(&paths);
-        let missions = Arc::new(crate::missions::MissionRuntime::new(&paths));
         let http = reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(15))
             .build()
@@ -155,20 +135,13 @@ impl AppState {
                 failure: None,
             }),
             gateway_cancel: parking_lot::Mutex::new(None),
-            approvals: parking_lot::Mutex::new(std::collections::HashMap::new()),
-            approval_requests: parking_lot::Mutex::new(std::collections::BTreeMap::new()),
-            browser: std::sync::Arc::new(crate::browser::BrowserHost::default()),
-            missions,
             downloads,
             packs_installer: Arc::new(crate::packs::PackInstaller::new()),
-            plugins,
-            skills,
-            memory,
             personas,
             voices,
-            toolbox,
             workspaces,
             upstream: crate::upstream::UpstreamChecker::new(),
+            tray: parking_lot::Mutex::new(None),
             started_at: now_seconds(),
         });
         meter.spawn_sampler(state.app.clone());
@@ -177,10 +150,6 @@ impl AppState {
     }
 
     pub fn emit(&self, event: &str, payload: impl Serialize + Clone) {
-        // Target the app's own webview explicitly. The in-app browser is a
-        // second webview on the same window and holds remote pages, so a
-        // broadcast would inject chat/tool payloads into whatever site the
-        // agent is visiting.
         let _ = self
             .app
             .emit_to(tauri::EventTarget::webview("main"), event, payload);
@@ -287,9 +256,18 @@ impl AppState {
         views
     }
 
-    pub fn refresh_tool_seeds(&self) {
-        self.toolbox
-            .apply_plugin_state(self.plugins.tool_seed_state());
+    /// Show or hide the menu bar icon. `"dock"` keeps only the Dock icon; the
+    /// icon itself stays registered either way, so the toggle needs no restart.
+    pub fn set_tray_visible(&self, visible: bool) -> Result<(), String> {
+        let tray = self.tray.lock();
+        let tray = tray.as_ref().ok_or("没有菜单栏图标")?;
+        // Two Result layers: the closure's own `set_visible`, and the main
+        // thread dispatch around it.
+        match tray.with_inner_tray_icon(move |inner| inner.set_visible(visible)) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(error.to_string()),
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     pub fn recommendations_for(&self, engine: &str) -> Vec<Recommendation> {
@@ -312,9 +290,6 @@ impl AppState {
         let settings = self.settings.read().value.clone();
         let chat = self.chat.snapshot();
         let workspaces = self.workspaces.list();
-        let plugins = self.plugins.list();
-        let skills = self.skills.list(&workspaces);
-        let memories = self.memory.list();
         let personas = self.personas.list();
         let voices = self.voices.list();
         let downloads = self.downloads.list();
@@ -332,10 +307,7 @@ impl AppState {
         let logs = logs.into_iter().rev().collect();
         let issues = {
             let packs = self.packs.read();
-            let mut issues = packs.issues.clone();
-            issues.extend(self.plugins.issues());
-            issues.extend(self.skills.issues());
-            issues
+            packs.issues.clone()
         };
         let engines = self.engine_views();
         let (active_engine, default_engine) = {
@@ -352,9 +324,6 @@ impl AppState {
             default_engine,
             chat,
             workspaces,
-            plugins,
-            skills,
-            memories,
             personas,
             voices,
             downloads,

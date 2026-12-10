@@ -18,15 +18,15 @@ const LIVE_MIN_ELAPSED_SECONDS: f64 = 0.35;
 const LIVE_HOLD_SECONDS: f64 = 0.8;
 const LIVE_STALE_SECONDS: f64 = 1.5;
 
-/// One in-flight request as the engine's status endpoint sees it: prompt
-/// tokens owed, how many are already processed, and the output cap if the
-/// caller set one. Splash names these per request; other engines do not.
-/// Decoded tokens are not here: the meter counts them from the stream itself.
-#[derive(Debug, Clone, Copy, Default)]
+/// One in-flight request as the engine's status endpoint sees it: phase,
+/// prompt tokens owed, how many are already processed, and generated tokens.
+/// Splash names these per request; other engines do not.
+#[derive(Debug, Clone, Default)]
 pub struct EngineRequestRow {
+    pub phase: Option<String>,
     pub prompt_tokens: u64,
-    pub prompt_processed: u64,
-    pub max_new_tokens: Option<u64>,
+    pub prompt_processed: Option<u64>,
+    pub generated_tokens: Option<u64>,
 }
 
 /// Estimate fractional token count for a streaming delta, matching the native
@@ -83,6 +83,8 @@ pub struct ActiveProgress {
     /// The conversation this request belongs to, when it came from one. Lets
     /// the overview group in-flight work by session.
     pub thread_id: Option<String>,
+    pub started_at: f64,
+    pub engine_phase: Option<String>,
     pub tokens: u64,
     pub elapsed: f64,
     pub first_token_seconds: Option<f64>,
@@ -96,13 +98,6 @@ pub struct ActiveProgress {
     pub prompt_estimated: bool,
     /// Prompt tokens already processed, only when the engine reports it.
     pub prompt_processed: Option<u64>,
-    /// Output tokens this request still owes; `None` when no cap is set.
-    pub pending_output_tokens: Option<u64>,
-    /// Seconds until decoding ends, only when an output cap is set. The
-    /// prefill wait is not here: before the first token the meter has no rate
-    /// of its own, so the page combines this row with the engine's live
-    /// prefill rate to answer "how long until the first token".
-    pub decode_eta_seconds: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -150,9 +145,10 @@ struct Active {
     /// The prompt count came from the caller's estimate rather than the
     /// engine, so the overview can mark the bar as approximate.
     prompt_estimated: bool,
-    /// Output cap the request was sent with, so an ETA exists only when the
-    /// caller actually limited the answer.
-    max_output_tokens: Option<u64>,
+    /// Current phase reported by the engine status endpoint (`prefill`/`decode`).
+    engine_phase: Option<String>,
+    /// Output tokens generated so far as reported by the engine status endpoint.
+    engine_generated_tokens: Option<u64>,
 }
 
 struct Inner {
@@ -160,8 +156,7 @@ struct Inner {
     recent: VecDeque<RequestRecord>,
     samples: VecDeque<RateSample>,
     usage: UsageSummary,
-    last_tokens: u64,
-    last_sample_at: f64,
+    smoothed_sample_tps: f64,
 }
 
 pub struct Meter {
@@ -182,8 +177,7 @@ impl Meter {
                 recent: VecDeque::new(),
                 samples: VecDeque::new(),
                 usage,
-                last_tokens: 0,
-                last_sample_at: now_seconds(),
+                smoothed_sample_tps: 0.0,
             }),
             usage_path,
         })
@@ -217,7 +211,8 @@ impl Meter {
                 prompt_tokens: None,
                 prompt_processed: None,
                 prompt_estimated: false,
-                max_output_tokens: None,
+                engine_phase: None,
+                engine_generated_tokens: None,
             },
         );
         id
@@ -240,49 +235,51 @@ impl Meter {
         }
     }
 
-    /// The output cap a request was sent with. Only a set cap makes a decode
-    /// ETA possible; without one the model may run to its own limit and the
-    /// overview must not invent an ending.
-    pub fn set_max_output(&self, id: &str, max_tokens: u64) {
-        if max_tokens == 0 {
+    /// Fold one engine-status request row into a still-active request of that
+    /// engine. Delegates to `sync_engine_rows`.
+    #[cfg(test)]
+    pub fn sync_engine(&self, engine: &str, row: EngineRequestRow) {
+        self.sync_engine_rows(engine, &[row]);
+    }
+
+    /// Fold engine-status request rows into still-active requests of that
+    /// engine, paired by arrival order. Engines that name their in-flight
+    /// requests (splash) report exact prompt totals, processed counts, phase,
+    /// and generated token counts; the meter's estimates lose to those.
+    pub fn sync_engine_rows(&self, engine: &str, rows: &[EngineRequestRow]) {
+        if rows.is_empty() {
             return;
         }
         let mut inner = self.inner.lock();
-        if let Some(active) = inner.active.get_mut(id) {
-            active.max_output_tokens = Some(max_tokens);
-        }
-    }
-
-    /// Fold one engine-status request row into a still-active request of that
-    /// engine. Engines that name their in-flight requests (splash) report
-    /// exact prompt totals and processed counts; the meter's estimates lose to
-    /// those, and the row's output cap is what makes a decode ETA possible.
-    /// Pairing is by arrival order — the status body carries no id the meter
-    /// could match on — so with several concurrent requests the rows may land
-    /// on the wrong request; single-request reads, the common case, are exact.
-    pub fn sync_engine(&self, engine: &str, row: EngineRequestRow) {
-        let mut inner = self.inner.lock();
-        let Some(id) = inner
+        let mut active_ids: Vec<(f64, String)> = inner
             .active
             .values()
             .filter(|active| active.engine == engine)
-            .min_by(|left, right| left.started.partial_cmp(&right.started).unwrap())
-            .map(|active| active.id.clone())
-        else {
-            return;
-        };
-        let Some(active) = inner.active.get_mut(&id) else {
-            return;
-        };
-        if row.prompt_tokens > 0 {
-            active.prompt_tokens = Some(row.prompt_tokens);
-            active.prompt_estimated = false;
-        }
-        if row.prompt_processed > 0 {
-            active.prompt_processed = Some(row.prompt_processed);
-        }
-        if let Some(cap) = row.max_new_tokens.filter(|cap| *cap > 0) {
-            active.max_output_tokens = Some(cap);
+            .map(|active| (active.started, active.id.clone()))
+            .collect();
+        active_ids.sort_by(|left, right| left.0.total_cmp(&right.0));
+        for ((_, id), row) in active_ids.into_iter().zip(rows.iter()) {
+            let Some(active) = inner.active.get_mut(&id) else {
+                continue;
+            };
+            if row.prompt_tokens > 0 {
+                active.prompt_tokens = Some(row.prompt_tokens);
+                active.prompt_estimated = false;
+            }
+            if let Some(processed) = row.prompt_processed {
+                active.prompt_processed = Some(
+                    active
+                        .prompt_tokens
+                        .map(|total| processed.min(total))
+                        .unwrap_or(processed),
+                );
+            }
+            if row.phase.is_some() {
+                active.engine_phase = row.phase.clone();
+            }
+            if row.generated_tokens.is_some() {
+                active.engine_generated_tokens = row.generated_tokens;
+            }
         }
     }
 
@@ -391,19 +388,20 @@ impl Meter {
     pub fn snapshot(&self) -> MetricsSnapshot {
         let now = now_seconds();
         let inner = self.inner.lock();
-        let active: Vec<ActiveProgress> = inner
+        let mut active: Vec<ActiveProgress> = inner
             .active
             .values()
             .map(|active| {
                 let elapsed = (now - active.started).max(0.0);
                 let tps = live_window_rate(active, now);
-                let decode_eta = match (active.max_output_tokens, tps) {
-                    (Some(cap), Some(rate))
-                        if rate > 0.0 && active.first_token.is_some() && cap > active.tokens =>
+                let tokens = match active.engine_generated_tokens {
+                    Some(n) if n > 0 => n,
+                    _ if active.engine_phase.as_deref() == Some("prefill")
+                        && active.first_token.is_none() =>
                     {
-                        Some((cap - active.tokens) as f64 / rate)
+                        0
                     }
-                    _ => None,
+                    _ => active.tokens,
                 };
                 ActiveProgress {
                     id: active.id.clone(),
@@ -411,7 +409,9 @@ impl Meter {
                     engine: active.engine.clone(),
                     protocol: active.protocol.clone(),
                     thread_id: active.thread_id.clone(),
-                    tokens: active.tokens,
+                    started_at: active.started,
+                    engine_phase: active.engine_phase.clone(),
+                    tokens,
                     elapsed,
                     first_token_seconds: active
                         .first_token
@@ -420,13 +420,10 @@ impl Meter {
                     prompt_tokens: active.prompt_tokens,
                     prompt_estimated: active.prompt_estimated,
                     prompt_processed: active.prompt_processed,
-                    pending_output_tokens: active
-                        .max_output_tokens
-                        .map(|cap| cap.saturating_sub(active.tokens)),
-                    decode_eta_seconds: decode_eta,
                 }
             })
             .collect();
+        active.sort_by(|left, right| left.started_at.total_cmp(&right.started_at));
         let live_tps = active.iter().filter_map(|item| item.tps).sum();
         MetricsSnapshot {
             recent: inner.recent.iter().cloned().collect(),
@@ -477,12 +474,24 @@ impl Meter {
     fn sample(&self) {
         let now = now_seconds();
         let mut inner = self.inner.lock();
-        let total: u64 = inner.active.values().map(|active| active.tokens).sum();
-        let delta = total.saturating_sub(inner.last_tokens);
-        let span = (now - inner.last_sample_at).max(0.001);
-        inner.last_tokens = total;
-        inner.last_sample_at = now;
-        let tps = if total == 0 { 0.0 } else { delta as f64 / span };
+        let raw: f64 = inner
+            .active
+            .values()
+            .filter_map(|active| live_window_rate(active, now))
+            .sum();
+        if raw > 0.05 {
+            inner.smoothed_sample_tps = if inner.smoothed_sample_tps <= 0.05 {
+                raw
+            } else {
+                inner.smoothed_sample_tps * 0.65 + raw * 0.35
+            };
+        } else {
+            inner.smoothed_sample_tps *= 0.45;
+            if inner.smoothed_sample_tps < 0.1 {
+                inner.smoothed_sample_tps = 0.0;
+            }
+        }
+        let tps = inner.smoothed_sample_tps;
         inner.samples.push_back(RateSample { at: now, tps });
         while let Some(front) = inner.samples.front() {
             if now - front.at > 60.0 {
@@ -509,21 +518,80 @@ impl Meter {
 /// denominator before the engine reports its own. Wide (CJK) characters count
 /// as one token, the rest as a quarter, mirroring `estimate_fractional_tokens`
 /// so the two estimates never disagree about what a token is.
+/// Image blocks and `data:image/` URLs count as a flat 256 tokens instead of
+/// measuring raw base64 payloads.
+#[cfg(test)]
 pub fn estimate_message_tokens(serialized: &Value) -> u64 {
-    let text = match serialized.as_str() {
-        Some(text) => text.to_string(),
-        None => serialized.to_string(),
-    };
-    let mut weighted = 0.0f64;
-    for ch in text.chars() {
-        let code = ch as u32;
-        let is_wide = matches!(
-            code,
-            0x2E80..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF
-        );
-        weighted += if is_wide { 1.0 } else { 0.25 };
+    if serialized.is_null() {
+        return 0;
     }
+    let weighted = estimate_prompt_value(serialized);
+    (weighted.ceil() as u64).max(1)
+}
+
+/// Estimate prompt tokens from a full chat-completions request body by walking
+/// `system`, `messages`, and `tools` while skipping plumbing keys (`model`,
+/// `max_tokens`, `temperature`, `stream`, `stream_options`) and base64 image
+/// blobs.
+pub fn estimate_request_prompt_tokens(body: &Value) -> u64 {
+    let weighted = if let Some(map) = body.as_object() {
+        let mut sum = 0.0;
+        for key in ["system", "messages", "tools"] {
+            if let Some(value) = map.get(key) {
+                sum += estimate_prompt_value(value);
+            }
+        }
+        sum
+    } else {
+        estimate_prompt_value(body)
+    };
     weighted.ceil() as u64
+}
+
+fn estimate_prompt_value(value: &Value) -> f64 {
+    match value {
+        Value::Null | Value::Bool(_) | Value::Number(_) => 0.0,
+        Value::String(text) => {
+            if text.starts_with("data:image/") {
+                256.0
+            } else {
+                estimate_fractional_tokens(text)
+            }
+        }
+        Value::Array(items) => items.iter().map(estimate_prompt_value).sum(),
+        Value::Object(map) => {
+            let block_type = map.get("type").and_then(Value::as_str);
+            if matches!(block_type, Some("image_url") | Some("image"))
+                || map.contains_key("image_url")
+            {
+                return 256.0;
+            }
+            if map.contains_key("role") {
+                let mut sum = 4.0;
+                for key in [
+                    "content",
+                    "text",
+                    "thinking",
+                    "reasoning",
+                    "reasoning_content",
+                    "name",
+                    "description",
+                    "arguments",
+                    "parameters",
+                    "input_schema",
+                    "function",
+                    "tool_calls",
+                ] {
+                    if let Some(field) = map.get(key) {
+                        sum += estimate_prompt_value(field);
+                    }
+                }
+                sum
+            } else {
+                map.values().map(estimate_prompt_value).sum()
+            }
+        }
+    }
 }
 
 fn live_window_rate(active: &Active, now: f64) -> Option<f64> {
@@ -592,7 +660,8 @@ mod tests {
             prompt_tokens: None,
             prompt_estimated: false,
             prompt_processed: None,
-            max_output_tokens: None,
+            engine_phase: None,
+            engine_generated_tokens: None,
         }
     }
 
@@ -648,14 +717,14 @@ mod tests {
         let meter = Meter::new(&test_paths());
         let id = meter.start("splash", "test-model", "chat", "flashCat", Some("thread-1"));
         meter.set_prompt_tokens(&id, 100, false);
-        meter.set_max_output(&id, 500);
 
         meter.sync_engine(
             "splash",
             EngineRequestRow {
+                phase: Some("prefill".into()),
                 prompt_tokens: 131_886,
-                prompt_processed: 54_322,
-                max_new_tokens: Some(2_112),
+                prompt_processed: Some(54_322),
+                generated_tokens: Some(0),
             },
         );
 
@@ -668,10 +737,9 @@ mod tests {
         assert_eq!(row.prompt_tokens, Some(131_886));
         assert!(!row.prompt_estimated);
         assert_eq!(row.prompt_processed, Some(54_322));
-        assert_eq!(row.pending_output_tokens, Some(2_112));
+        assert_eq!(row.engine_phase.as_deref(), Some("prefill"));
+        assert_eq!(row.tokens, 0);
         assert_eq!(row.thread_id.as_deref(), Some("thread-1"));
-        // No first token yet: the decode ETA must stay unknown.
-        assert_eq!(row.decode_eta_seconds, None);
     }
 
     #[test]
@@ -683,9 +751,10 @@ mod tests {
         meter.sync_engine(
             "splash",
             EngineRequestRow {
+                phase: Some("decode".into()),
                 prompt_tokens: 999,
-                prompt_processed: 999,
-                max_new_tokens: Some(10),
+                prompt_processed: Some(999),
+                generated_tokens: Some(42),
             },
         );
 
@@ -698,7 +767,129 @@ mod tests {
         assert_eq!(row.prompt_tokens, Some(100));
         assert!(row.prompt_estimated);
         assert_eq!(row.prompt_processed, None);
-        assert_eq!(row.pending_output_tokens, None);
+        assert_eq!(row.engine_phase, None);
+        assert_eq!(row.tokens, 0);
+    }
+
+    #[test]
+    fn sampler_stays_smooth_and_keeps_rate_when_one_concurrent_request_finishes() {
+        let meter = Meter::new(&test_paths());
+        let now = now_seconds();
+        {
+            let mut inner = meter.inner.lock();
+            let points_a: Vec<(f64, f64)> = (0..=8)
+                .map(|i| (now - 0.8 + i as f64 * 0.1, 4.0))
+                .collect();
+            let points_b: Vec<(f64, f64)> = (0..=8)
+                .map(|i| (now - 0.8 + i as f64 * 0.1, 6.0))
+                .collect();
+            let mut a = sample_active(now - 0.8, &points_a);
+            a.id = "turn-a".into();
+            let mut b = sample_active(now - 0.8, &points_b);
+            b.id = "turn-b".into();
+            inner.active.insert(a.id.clone(), a);
+            inner.active.insert(b.id.clone(), b);
+        }
+
+        meter.sample();
+        let first_tps = meter.snapshot().samples.last().expect("sample 1").tps;
+        assert!(first_tps > 50.0, "expected combined rate > 50, got {first_tps}");
+
+        // Finish request A while request B keeps streaming; the sampler must
+        // stay smooth and positive rather than dropping to zero.
+        let _ = meter.finish("turn-a", 10, 36, 0, Some("stop".into()), None);
+        meter.sample();
+        let second_tps = meter.snapshot().samples.last().expect("sample 2").tps;
+        assert!(
+            second_tps > 30.0 && second_tps < first_tps,
+            "expected smooth positive transition after finish, got first={first_tps}, second={second_tps}"
+        );
+    }
+
+    #[test]
+    fn sync_engine_rows_pairs_multiple_requests_by_arrival_order() {
+        let meter = Meter::new(&test_paths());
+        let first_id = meter.start("splash", "test-model", "chat", "flashCat", Some("thread-1"));
+        let second_id = meter.start("splash", "test-model", "chat", "flashCat", Some("thread-2"));
+        {
+            let mut inner = meter.inner.lock();
+            if let Some(first) = inner.active.get_mut(&first_id) {
+                first.started = 100.0;
+            }
+            if let Some(second) = inner.active.get_mut(&second_id) {
+                second.started = 101.0;
+            }
+        }
+
+        meter.sync_engine_rows(
+            "splash",
+            &[
+                EngineRequestRow {
+                    phase: Some("prefill".into()),
+                    prompt_tokens: 1000,
+                    prompt_processed: Some(0),
+                    generated_tokens: Some(0),
+                },
+                EngineRequestRow {
+                    phase: Some("decode".into()),
+                    prompt_tokens: 2000,
+                    prompt_processed: Some(2500),
+                    generated_tokens: Some(33),
+                },
+            ],
+        );
+
+        let snapshot = meter.snapshot();
+        assert_eq!(snapshot.active.len(), 2);
+        assert_eq!(snapshot.active[0].id, first_id);
+        assert_eq!(snapshot.active[1].id, second_id);
+
+        let first = &snapshot.active[0];
+        let second = &snapshot.active[1];
+        assert_eq!(first.prompt_tokens, Some(1000));
+        assert_eq!(first.prompt_processed, Some(0));
+        assert_eq!(first.engine_phase.as_deref(), Some("prefill"));
+        assert_eq!(first.tokens, 0);
+        assert_eq!(second.prompt_tokens, Some(2000));
+        assert_eq!(second.prompt_processed, Some(2000));
+        assert_eq!(second.engine_phase.as_deref(), Some("decode"));
+        assert_eq!(second.tokens, 33);
+    }
+
+    #[test]
+    fn request_prompt_estimate_skips_base64_images_and_counts_tools() {
+        let huge_image = format!("data:image/png;base64,{}", "A".repeat(120_000));
+        let body = json!({
+            "model": "qwen",
+            "max_tokens": 4096,
+            "temperature": 0.7,
+            "stream": true,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "看图"},
+                        {"type": "image_url", "image_url": {"url": huge_image}}
+                    ]
+                }
+            ],
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "read_file",
+                        "description": "Read a workspace file",
+                        "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}
+                    }
+                }
+            ]
+        });
+        let estimate = estimate_request_prompt_tokens(&body);
+        assert!(estimate >= 260, "expected image + text + tools, got {estimate}");
+        assert!(
+            estimate < 600,
+            "base64 payload must not inflate estimate, got {estimate}"
+        );
     }
 
     fn test_paths() -> Paths {

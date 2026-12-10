@@ -1,69 +1,30 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { api, errorMessage } from "../lib/api";
-import { copyText, cx, shortModel, stateLabel } from "../lib/format";
+import { cx } from "../lib/format";
 import { useApp } from "../store";
-import type { PageId } from "../lib/types";
+import type { EngineView, PageId } from "../lib/types";
 import { applyAccent } from "../lib/accent";
-import { AutonomyButton } from "./AutonomyButton";
 import { Icon } from "./Icon";
-import { AppMark, Button, IconButton, MenuDivider, MenuItem, Popover, PulseDot, Spinner, useClickOutside } from "./ui";
-
-const pageMeta: Record<PageId, string> = {
-  chat: "对话",
-  gallery: "画廊",
-  memory: "记忆",
-  overview: "概览",
-  models: "模型",
-  engines: "引擎",
-  logs: "日志",
-  settings: "设置",
-  plugins: "插件与技能",
-};
+import { AppMark, Button, Spinner } from "./ui";
 
 export function Topbar() {
   // 只订阅真正参与顶栏状态的对象；日志和下载进度不再带动顶栏重渲染。
-  const chat = useApp((state) => state.snapshot?.chat);
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
-  const supportDir = useApp((state) => state.snapshot?.supportDir);
   const page = useApp((state) => state.page);
   const setPage = useApp((state) => state.setPage);
-  const refresh = useApp((state) => state.refresh);
   const toast = useApp((state) => state.toast);
-  const logsPaused = useApp((state) => state.logsPaused);
-  const setLogsPaused = useApp((state) => state.setLogsPaused);
-  const setModelSquareOpen = useApp((state) => state.setModelSquareOpen);
   const selectedEngine = useApp((state) => state.selectedEngine);
   const selectedModel = useApp((state) => state.selectedModel);
   const switchingModel = useApp((state) => state.switchingModel);
   const liveDecodeTps = useApp((state) => state.liveDecodeTps);
-  const browserDockOpen = useApp((state) => state.browserDockOpen);
-  const browserExists = useApp((state) => state.browser.exists);
-  const setBrowserDockOpen = useApp((state) => state.setBrowserDockOpen);
-  const sidebarCollapsed = useApp((state) => state.sidebarCollapsed);
+  const openSettingsSection = useApp((state) => state.openSettingsSection);
   const fullscreenMode = useApp((state) => state.fullscreenMode);
   const fullscreen = fullscreenMode !== "none";
-  const immersive = fullscreenMode === "immersive";
-  const startNewChat = useApp((state) => state.startNewChat);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useClickOutside<HTMLDivElement>(() => setMoreOpen(false));
-
-  const activeThread = chat?.threads.find(
-    (thread) => thread.id === chat.activeThreadId,
-  );
-  const firstUser = chat?.conversation.find((message) => message.role === "user");
-  const chatTitle =
-    activeThread?.title ??
-    firstUser?.content.trim().slice(0, 32) ??
-    "新对话";
-  const title = page === "chat" ? chatTitle : pageMeta[page];
-  const hasChatMessages = (chat?.conversation ?? []).some(
-    (message) => message.role !== "tool",
-  );
 
   const running = engines.find((engine) => engine.runtime.state === "ready");
   const starting = engines.find(
@@ -71,70 +32,19 @@ export function Topbar() {
       engine.runtime.state === "starting" || engine.runtime.state === "loading",
   );
 
-  const checkUpdates = async () => {
-    const [indexResult, upstreamResult] = await Promise.allSettled([
-      api.packIndex(),
-      api.checkUpstream(true),
-    ]);
-    const index =
-      indexResult.status === "fulfilled" ? indexResult.value : null;
-    const upstream =
-      upstreamResult.status === "fulfilled" ? upstreamResult.value : [];
-    const updates: string[] = [];
-    for (const engine of engines) {
-      if (!engine.installed) continue;
-      const packVersion = index?.available
-        ? index.engines[engine.id]?.[0]?.version
-        : undefined;
-      const upstreamRow = upstream.find((row) => row.engine === engine.id);
-      const upstreamVersion =
-        upstreamRow?.status === "update" ? upstreamRow.latest?.version : undefined;
-      const packNewer =
-        packVersion && compareVersion(packVersion, engine.installed.version) > 0
-          ? packVersion
-          : undefined;
-      const upstreamNewer =
-        upstreamVersion &&
-        compareVersion(upstreamVersion, engine.installed.version) > 0
-          ? upstreamVersion
-          : undefined;
-      if (packNewer && (!upstreamNewer || compareVersion(packNewer, upstreamNewer) >= 0)) {
-        updates.push(`${engine.name} v${packNewer}`);
-      } else if (upstreamNewer) {
-        updates.push(`${engine.name} v${upstreamNewer}（上游）`);
-      }
-    }
-    if (updates.length) {
-      toast("info", `可更新：${updates.join("、")}`);
-      return;
-    }
-
-    const upstreamErrors = upstream
-      .filter((row) => row.error)
-      .map((row) => row.engine);
-    const indexError =
-      indexResult.status === "rejected"
-        ? errorMessage(indexResult.reason)
-        : index && !index.available
-          ? index.error ?? "没有可用的 pack 索引"
-          : null;
-    if (upstreamResult.status === "rejected") {
-      toast("error", `上游检查失败：${errorMessage(upstreamResult.reason)}`);
-      return;
-    }
-    if (upstreamErrors.length) {
-      toast(
-        "warning",
-        `已安装运行时没有 pack 更新；${upstreamErrors.join("、")} 的上游检查失败`,
-      );
-      return;
-    }
-    if (indexError) {
-      toast("warning", `上游已是最新；pack 索引不可用：${indexError}`);
-      return;
-    }
-    toast("success", "已安装的运行时与上游都是最新版本");
-  };
+  // 顶栏读数优先用引擎按累计生成量差分出来的窗口速率；只有引擎真正按时间窗口
+  // 测量过（liveDecodeMeasured）才采信，否则仍用网关的文本估算。Splash 的
+  // `current_decode_batch` 是单步 batch 速率，投机解码一步出 1–16 个 token，
+  // 读数会在几十和七百之间跳，已在后端换算成窗口速率；MTPLX 的 latest 则是
+  // 上一请求的终值，不能当此刻的速度。
+  const throughput = running?.runtime.throughput ?? null;
+  const engineLive =
+    throughput?.liveDecodeMeasured &&
+    throughput.liveDecodeTps !== null &&
+    throughput.liveDecodeTps > 0.05
+      ? throughput.liveDecodeTps
+      : null;
+  const readoutTps = engineLive ?? liveDecodeTps;
 
   // 模型运行状态按钮：运行中显示「运行中」，悬浮变为「停止」；未运行时悬浮可快速启动。
   const powerTarget =
@@ -158,9 +68,12 @@ export function Topbar() {
             ? "stopped"
             : "none";
 
+  // 引擎属于设置页的「引擎」分区；没有可操作的引擎时直接把用户送到那里。
+  const openEngines = () => openSettingsSection("engines");
+
   const togglePower = async () => {
     if (!powerTarget) {
-      setPage("engines");
+      openEngines();
       return;
     }
     try {
@@ -184,266 +97,394 @@ export function Topbar() {
   };
 
   return (
-    <header
-      data-tauri-drag-region={fullscreen ? undefined : true}
-      className={cx(
-        "flex h-[52px] shrink-0 items-center gap-3 border-b border-line bg-canvas pr-4 transition-[padding-left,background-color,border-color] duration-[260ms] ease-[var(--ease-spring)]",
-        // 收起时窗口级的侧栏开关落在 x=84..112，页名让开它；收起/展开过程中
-        // 这段内边距和侧栏宽度用同一条 260ms 弹簧曲线，页名不会先跳一下再滑。
-        sidebarCollapsed ? "pl-[124px]" : "pl-6",
-      )}
-    >
-      <h1
-        key={`${page}:${title}`}
-        className={cx(
-          "min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.015em] text-ink animate-fade-in",
-          // 突破刘海全屏时顶栏落在刘海同高行，标题宽止步于屏幕正中刘海区前，避免被遮挡。
-          immersive &&
-            (sidebarCollapsed
-              ? "max-w-[max(120px,calc(50vw-245px))]"
-              : "max-w-[max(120px,calc(50vw-385px))]"),
-        )}
+    <>
+      <header
         data-tauri-drag-region={fullscreen ? undefined : true}
+        className={cx(
+          "flex h-[52px] shrink-0 items-center gap-3 border-b border-line bg-canvas pr-4",
+          // 非全屏时给红绿灯留出左上角；页名由各页自己画，顶栏不再重复。
+          fullscreen ? "pl-6" : "pl-[84px]",
+        )}
       >
-        {title}
-      </h1>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <RateReadout tps={readoutTps} show={Boolean(running ?? starting)} />
 
-      <div className="ml-auto flex shrink-0 items-center gap-1.5">
-        {page === "chat" && hasChatMessages ? (
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            icon="compose"
-            title="新对话  ⌘N"
-            onClick={() => void startNewChat()}
-            className="animate-fade-in"
-          >
-            新对话
-          </Button>
-        ) : null}
-
-        {page === "models" ? (
-          <Button
-            type="button"
-            size="xs"
-            variant="soft"
-            icon="search"
-            pill
-            onClick={() => setModelSquareOpen(true)}
-          >
-            模型广场
-          </Button>
-        ) : null}
-
-        {page === "engines" || page === "settings" ? (
-          <Button size="xs" variant="ghost" icon="refresh" onClick={() => void checkUpdates()}>
-            检查更新
-          </Button>
-        ) : null}
-
-        {page === "logs" ? (
-          <Button
-            size="xs"
-            variant={logsPaused ? "soft" : "ghost"}
-            icon={logsPaused ? "play" : "pause"}
-            onClick={() => setLogsPaused(!logsPaused)}
-          >
-            {logsPaused ? "继续" : "暂停"}
-          </Button>
-        ) : null}
-
-        {page === "gallery" ? (
-          <IconButton
-            icon="folder"
-            label="打开生成目录"
-            onClick={() => {
-              if (supportDir) {
-                void api.revealPath(supportDir).catch(() => undefined);
-              }
-            }}
+          <StatusGlyph
+            phase={statusPhase}
+            running={running}
+            starting={starting}
+            target={powerTarget}
+            switching={switchingModel}
+            onToggle={() => void togglePower()}
+            onOpenEngines={openEngines}
           />
-        ) : null}
 
-        {page === "models" || page === "gallery" || page === "logs" ? (
-          <div className="relative" ref={moreRef}>
-            <IconButton icon="more" label="更多" onClick={() => setMoreOpen((value) => !value)} />
-            <Popover
-              open={moreOpen}
-              className="absolute right-0 top-[34px] z-40 w-[184px]"
-            >
-              <MenuItem
-                icon="refresh"
-                label="刷新"
-                onClick={() => {
-                  setMoreOpen(false);
-                  void refresh();
-                }}
-              />
-              <MenuItem
-                icon="folder"
-                label="打开支持目录"
-                onClick={() => {
-                  setMoreOpen(false);
-                  if (supportDir) void api.revealPath(supportDir);
-                }}
-              />
-              {page === "logs" ? (
-                <>
-                  <MenuDivider />
-                  <MenuItem
-                    icon="copy"
-                    label="复制日志目录路径"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      void copyText("~/Library/Logs/flashCat").then((ok) => {
-                        if (ok) toast("success", "日志目录已复制");
-                      });
-                    }}
-                  />
-                  <MenuItem
-                    icon="trash"
-                    label="清空日志…"
-                    danger
-                    onClick={() => {
-                      setMoreOpen(false);
-                      window.dispatchEvent(new Event("flashcat:clear-logs"));
-                    }}
-                  />
-                </>
-              ) : null}
-            </Popover>
-          </div>
-        ) : null}
+          <PageSwitch page={page} onChange={setPage} />
 
-        {liveDecodeTps != null && liveDecodeTps > 0 ? (
-          <div
-            className="inline-flex h-[28px] items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2.5 text-[11.5px] font-medium text-accent animate-fade-in"
-            title="实时解码速度"
+          <button
+            type="button"
+            title="设置  ⌘,"
+            aria-label="设置"
+            onClick={() => setPage("settings")}
+            className={cx(
+              "flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] transition-colors duration-150 tactile",
+              page === "settings"
+                ? "bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] text-accent"
+                : "text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_5%,transparent)] hover:text-ink",
+            )}
           >
-            <Icon name="bolt" size={11.5} className="shrink-0" />
-            <span className="num font-semibold">{liveDecodeTps.toFixed(1)}</span>
-            <span className="text-[10.5px] opacity-80">tok/s</span>
-          </div>
-        ) : null}
-
-        <button
-          type="button"
-          onClick={() => void togglePower()}
-          title={
-            statusPhase === "running" && running
-              ? `停止 ${running.name}${running.runtime.model ? ` · ${shortModel(running.runtime.model)}` : ""}`
-              : statusPhase === "starting"
-                ? `停止 ${starting?.name ?? powerTarget?.name ?? "模型"}`
-                : statusPhase === "failed" && powerTarget
-                  ? `重启 ${powerTarget.name}`
-                  : statusPhase === "stopped" && powerTarget
-                    ? `启动 ${powerTarget.name}`
-                    : "前往引擎页安装运行时"
-          }
-          className={cx(
-            "group inline-grid h-[28px] place-items-center rounded-full px-3 text-[11.5px] font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 tactile",
-            statusPhase === "running" &&
-              "border border-[color-mix(in_oklab,var(--good)_30%,transparent)] bg-[color-mix(in_oklab,var(--good)_12%,transparent)] text-good hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
-            statusPhase === "starting" &&
-              "border border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_12%,transparent)] text-warn hover:border-[color-mix(in_oklab,var(--bad)_34%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad",
-            statusPhase === "failed" &&
-              "border border-[color-mix(in_oklab,var(--bad)_30%,transparent)] bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] text-bad hover:border-[color-mix(in_oklab,var(--bad)_40%,transparent)] hover:bg-[color-mix(in_oklab,var(--bad)_16%,transparent)]",
-            (statusPhase === "stopped" || statusPhase === "none") &&
-              "border border-line bg-canvas text-ink hover:border-accent-line hover:bg-accent-soft hover:text-accent",
-          )}
-        >
-          <span className="col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap transition-[opacity,transform] duration-150 group-hover:scale-90 group-hover:opacity-0">
-            {statusPhase === "running" ? (
-              <>
-                <PulseDot color="var(--good)" size={6} />
-                <span>运行中</span>
-              </>
-            ) : statusPhase === "starting" ? (
-              <>
-                <Spinner size={11} />
-                <span>
-                  {starting?.runtime.phase ??
-                    (switchingModel
-                      ? "切换中"
-                      : stateLabel(starting?.runtime.state ?? "starting"))}
-                </span>
-              </>
-            ) : statusPhase === "failed" ? (
-              <>
-                <Icon name="warning" size={11} />
-                <span>异常</span>
-              </>
-            ) : statusPhase === "stopped" ? (
-              <>
-                <span className="h-[7px] w-[7px] rounded-full border-[1.5px] border-current" />
-                <span>未运行</span>
-              </>
-            ) : (
-              <>
-                <span className="h-[7px] w-[7px] rounded-full border-[1.5px] border-current" />
-                <span>未安装</span>
-              </>
-            )}
-          </span>
-          <span className="col-start-1 row-start-1 inline-flex scale-90 items-center gap-1 whitespace-nowrap opacity-0 transition-[opacity,transform] duration-150 group-hover:scale-100 group-hover:opacity-100">
-            {statusPhase === "running" || statusPhase === "starting" ? (
-              <>
-                <Icon name="stop" size={10} />
-                <span>停止</span>
-              </>
-            ) : statusPhase === "failed" ? (
-              <>
-                <Icon name="refresh" size={10} />
-                <span>重启</span>
-              </>
-            ) : statusPhase === "stopped" ? (
-              <>
-                <Icon name="play" size={10} />
-                <span>启动</span>
-              </>
-            ) : (
-              <span>去安装</span>
-            )}
-          </span>
-        </button>
-
-        {page === "chat" ? <AutonomyButton /> : null}
-
-        <div className="relative">
-          <IconButton
-            icon="globe"
-            label={browserDockOpen ? "收起浏览器侧栏  ⌘8" : "打开浏览器侧栏  ⌘8"}
-            variant={browserDockOpen ? "soft" : "ghost"}
-            onClick={() => setBrowserDockOpen(!browserDockOpen)}
-          />
-          {!browserDockOpen && browserExists ? (
-            <span className="pointer-events-none absolute right-[5px] top-[5px] h-[5px] w-[5px] rounded-full bg-accent" />
-          ) : null}
+            <Icon name="settings" size={15} />
+          </button>
         </div>
-      </div>
-    </header>
+      </header>
+      <ImmersiveTrafficLights />
+    </>
   );
 }
 
-/// 窗口级的侧栏开关：展开时贴在侧栏右上（x=202），收起时落到内容左上
-/// （x=84，红绿灯之后）。始终是同一颗按钮，用 transform 在两处之间平移；
-/// 平移和侧栏宽度、页名内边距共用同一条 260ms 曲线，不会出现接力式的
-/// 消失/重新出现。
-export function SidebarToggle() {
-  const collapsed = useApp((state) => state.sidebarCollapsed);
-  const setCollapsed = useApp((state) => state.setSidebarCollapsed);
+/// 突破刘海全屏会去掉标题栏与原生红绿灯。鼠标移到屏幕顶部时，在左上角浮出
+/// 一枚玻璃胶囊，里面是仿原生的红黄绿三枚按钮：关闭（收进托盘）、最小化、
+/// 退出全屏。胶囊只在指针靠近顶部或停留在按钮上时出现，不占内容空间。
+function ImmersiveTrafficLights() {
+  const immersive = useApp((state) => state.fullscreenMode === "immersive");
+  const [visible, setVisible] = useState(false);
+  const hideTimer = useRef<number | null>(null);
+  const overLights = useRef(false);
+  const shown = useRef(false);
+
+  const cancelHide = useCallback(() => {
+    if (hideTimer.current !== null) {
+      window.clearTimeout(hideTimer.current);
+      hideTimer.current = null;
+    }
+  }, []);
+  const hideNow = useCallback(() => {
+    cancelHide();
+    overLights.current = false;
+    shown.current = false;
+    setVisible(false);
+  }, [cancelHide]);
+  const reveal = useCallback(() => {
+    cancelHide();
+    if (!shown.current) {
+      shown.current = true;
+      setVisible(true);
+    }
+  }, [cancelHide]);
+  const hideSoon = useCallback(() => {
+    if (!shown.current || hideTimer.current !== null || overLights.current) return;
+    hideTimer.current = window.setTimeout(() => {
+      hideTimer.current = null;
+      if (!overLights.current) {
+        shown.current = false;
+        setVisible(false);
+      }
+    }, 420);
+  }, []);
+
+  useEffect(() => {
+    if (!immersive) {
+      hideNow();
+      return;
+    }
+    const onMove = (event: PointerEvent) => {
+      if (event.clientY <= 16) reveal();
+      else if (event.clientY > 64) hideSoon();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("blur", hideNow);
+    document.addEventListener("pointerleave", hideNow);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("blur", hideNow);
+      document.removeEventListener("pointerleave", hideNow);
+      cancelHide();
+    };
+  }, [immersive, reveal, hideSoon, hideNow, cancelHide]);
+
+  if (!immersive) return null;
+
+  const appWindow = getCurrentWindow();
+  const minimize = async () => {
+    // 沉浸模式隐藏了 Dock 与菜单栏；先退出全屏再最小化，用户还能从 Dock 找回。
+    await api.exitFullscreen().catch(() => undefined);
+    await appWindow.minimize().catch(() => undefined);
+  };
+
   return (
     <div
-      className="absolute left-[84px] top-[12px] z-40 transition-transform duration-[260ms] ease-[var(--ease-spring)]"
-      style={{ transform: `translateX(${collapsed ? 0 : 118}px)` }}
+      role="group"
+      aria-label="窗口控制"
+      aria-hidden={!visible}
+      onPointerEnter={() => {
+        overLights.current = true;
+        cancelHide();
+      }}
+      onPointerLeave={() => {
+        overLights.current = false;
+        hideSoon();
+      }}
+      className={cx(
+        "glass-panel group/lights fixed left-3 top-2 z-[95] flex select-none items-center gap-2 rounded-full px-2.5 py-[7px] transition-[opacity,transform] duration-200 ease-[var(--ease-spring)]",
+        visible ? "opacity-100" : "pointer-events-none opacity-0",
+      )}
+      style={{
+        // 收起时整枚滑回屏幕上方，出现时从顶部滑下来。
+        transform: visible ? "translateY(0)" : "translateY(calc(-100% - 8px))",
+      }}
     >
-      <IconButton
-        icon="sidebar"
-        label={collapsed ? "显示边栏  ⌃⌘S" : "隐藏边栏  ⌃⌘S"}
-        onClick={() => setCollapsed(!collapsed)}
-      />
+      <TrafficLight
+        color="#ff5f57"
+        label="关闭窗口 ⌘W"
+        tabIndex={visible ? 0 : -1}
+        onClick={() => void appWindow.close()}
+      >
+        <svg viewBox="0 0 8 8" width="6.5" height="6.5" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" aria-hidden="true">
+          <path d="M1.7 1.7 6.3 6.3M6.3 1.7 1.7 6.3" />
+        </svg>
+      </TrafficLight>
+      <TrafficLight
+        color="#febc2e"
+        label="最小化（先退出全屏）"
+        tabIndex={visible ? 0 : -1}
+        onClick={() => void minimize()}
+      >
+        <svg viewBox="0 0 8 8" width="6.5" height="6.5" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" aria-hidden="true">
+          <path d="M1.7 4h4.6" />
+        </svg>
+      </TrafficLight>
+      <TrafficLight
+        color="#28c840"
+        label="退出突破刘海全屏 ⌃⌘F"
+        tabIndex={visible ? 0 : -1}
+        onClick={() => void api.exitFullscreen()}
+      >
+        {/* 全屏状态下系统绿色的图标是两枚向内指的三角。 */}
+        <svg viewBox="0 0 8 8" width="6.5" height="6.5" fill="currentColor" aria-hidden="true">
+          <path d="M1.1 1.1h3.1L1.1 4.2Z" />
+          <path d="M6.9 6.9H3.8l3.1-3.1Z" />
+        </svg>
+      </TrafficLight>
     </div>
+  );
+}
+
+function TrafficLight({
+  color,
+  label,
+  tabIndex,
+  onClick,
+  children,
+}: {
+  color: string;
+  label: string;
+  tabIndex: number;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      tabIndex={tabIndex}
+      onClick={onClick}
+      className="flex h-3 w-3 shrink-0 items-center justify-center rounded-full transition-[filter] duration-100 hover:brightness-105"
+      style={{
+        background: color,
+        boxShadow: "inset 0 0 0 0.5px rgba(0, 0, 0, 0.12)",
+      }}
+    >
+      <span className="flex h-full w-full items-center justify-center text-black/55 opacity-0 transition-opacity duration-100 group-hover/lights:opacity-100">
+        {children}
+      </span>
+    </button>
+  );
+}
+
+/// 顶栏右侧的页面切换：只有概览与对话两页。设置不参与切换——它的按钮在这组
+/// 切换的右边，始终是最靠右的一枚。
+function PageSwitch({
+  page,
+  onChange,
+}: {
+  page: PageId;
+  onChange: (page: PageId) => void;
+}) {
+  const options: Array<{ id: PageId; label: string }> = [
+    { id: "overview", label: "概览" },
+    { id: "chat", label: "对话" },
+  ];
+  return (
+    <div
+      role="tablist"
+      aria-label="页面切换"
+      className="ml-1 flex h-[28px] shrink-0 items-center rounded-full bg-well p-[2px]"
+    >
+      {options.map((option) => {
+        const active = page === option.id;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(option.id)}
+            className={cx(
+              "flex h-[24px] items-center rounded-full px-2.5 text-[11.5px] font-medium transition-colors duration-150",
+              active ? "bg-surface text-ink shadow-xs" : "text-ink3 hover:text-ink2",
+            )}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/// 顶栏的实时解码速度。不是一枚按钮：没有底色、没有描边，只有一枚等宽数字，
+/// 读起来像状态读数而不是可点的控件。数字前的闪电图标已去掉：`tok/s` 单位
+/// 已经说明读数是什么，只剩图标在空闲读数 0.0 旁边额外占位。
+///
+/// `show` 跟着引擎运行状态走，不是跟着有没有在出 token 走：引擎起来了读数就
+/// 常驻，空闲时显示 0.0。之前它是「有流量才出现、停发就整块塌成 0px」，于
+/// 是引擎开着但没人说话时，页名会跟着读数一下一下地横跳。
+///
+/// 槽宽固定，不跟着位数走：`9.8` 和 `128.4` 之前差 15px，右侧的引擎状态符号
+/// 就跟着左右挪。数字位固定 5 字符宽（`999.9`）并右对齐，所以读数变化时只
+/// 有数字自己在动。
+function RateReadout({ tps, show }: { tps: number | null; show: boolean }) {
+  // 12.5px 等宽数字每字符约 7.75px，5 字符约 39px；`tok/s` 约 26px。
+  const text = (tps ?? 0).toFixed(1);
+  const width = 39 + 6 + 26 + 2;
+  return (
+    <div
+      className={cx(
+        "h-[28px] shrink-0 transition-[width,opacity] duration-[300ms] ease-[var(--ease-spring)]",
+        !show && "pointer-events-none opacity-0",
+      )}
+      style={{ width: show ? width : 0 }}
+      aria-hidden={!show}
+    >
+      <div
+        className="flex h-[28px] items-center gap-1.5 overflow-hidden whitespace-nowrap"
+        title="实时解码速度"
+      >
+        {/* 入场只播一次，不跟着每个数值走：读数每秒都在变，key 绑数值会让
+            它每次变化都从 opacity 0 淡入一遍，整块看起来一直在闪。 */}
+        <span
+          className={cx(
+            "num w-[39px] shrink-0 text-right text-[12.5px] font-semibold tabular-nums",
+            tps ? "animate-rate-in text-ink" : "text-ink3",
+          )}
+        >
+          {text}
+        </span>
+        <span className="text-[10.5px] text-ink3">tok/s</span>
+      </div>
+    </div>
+  );
+}
+
+/// 顶栏的引擎开关：图标直接就是动作——运行中是停止，停止时是启动，异常是
+/// 重启，启动中显示转圈。悬浮时按钮向左延展出当前引擎名，不再弹浮层：是哪台
+/// 引擎、能不能点，已经由名字和图标说清楚了，多一层卡片只会挡视线。
+function StatusGlyph({
+  phase,
+  running,
+  starting,
+  target,
+  switching,
+  onToggle,
+  onOpenEngines,
+}: {
+  phase: "running" | "starting" | "failed" | "stopped" | "none";
+  running: EngineView | undefined;
+  starting: EngineView | undefined;
+  target: EngineView | null;
+  switching: { engineId: string; model: string } | null;
+  onToggle: () => void;
+  onOpenEngines: () => void;
+}) {
+  // 截图工具不会真的把指针停在元素上，悬浮态只能由验证页固定住再看。
+  const forced = (window as unknown as { __forceStatusHover?: boolean })
+    .__forceStatusHover === true;
+  const [hover, setHover] = useState(forced);
+
+  const engine = running ?? starting ?? target;
+  const name = engine?.name ?? "还没有安装引擎";
+  const stateText =
+    phase === "running"
+      ? "运行中"
+      : phase === "starting"
+        ? starting?.runtime.phase ?? (switching ? "切换中" : "启动中")
+        : phase === "failed"
+          ? "异常"
+          : phase === "stopped"
+            ? "未运行"
+            : "未安装";
+  const actionText =
+    phase === "running" || phase === "starting"
+      ? "停止"
+      : phase === "failed"
+        ? "重启"
+        : phase === "stopped"
+          ? "启动"
+          : "去安装";
+  const actionIcon: "stop" | "refresh" | "play" =
+    phase === "running" || phase === "starting"
+      ? "stop"
+      : phase === "failed"
+        ? "refresh"
+        : "play";
+  const tone =
+    phase === "starting"
+      ? "text-warn"
+      : phase === "failed"
+        ? "text-bad"
+        : "text-ink2";
+
+  const act = () => {
+    if (phase === "none") onOpenEngines();
+    else onToggle();
+  };
+
+  return (
+    <button
+      type="button"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+      onClick={act}
+      aria-label={`${name}${stateText}，点击${actionText}`}
+      title={`${name} · ${stateText}，点击${actionText}`}
+      className={cx(
+        "flex h-[28px] shrink-0 items-center rounded-[8px] transition-colors duration-150 ease-[var(--ease-spring)] outline-none focus-visible:ring-2 focus-visible:ring-accent/25",
+        hover && "bg-[color-mix(in_oklab,var(--ink)_6%,transparent)]",
+        tone,
+      )}
+    >
+      {/* 名字在图标左边展开，按钮因此向左生长，图标本身位置不变。 */}
+      <span
+        className={cx(
+          "flex items-center overflow-hidden whitespace-nowrap text-[11.5px] font-medium transition-[max-width,opacity,padding] duration-300 ease-[var(--ease-spring)]",
+          hover
+            ? "max-w-[180px] pl-2.5 pr-1 opacity-100"
+            : "max-w-0 px-0 opacity-0",
+        )}
+      >
+        {name}
+      </span>
+      <span className="grid h-[28px] w-[28px] shrink-0 place-items-center">
+        {phase === "starting" ? (
+          <Spinner size={12} />
+        ) : (
+          <Icon name={actionIcon} size={11.5} strokeWidth={1.9} />
+        )}
+      </span>
+    </button>
   );
 }
 
@@ -565,28 +606,6 @@ export function GlassRepaintSync() {
   }, [isTauri]);
 
   return null;
-}
-
-function compareVersion(left: string, right: string): number {
-  const parts = (value: string) =>
-    value
-      .split(/[^0-9A-Za-z]+/)
-      .filter(Boolean)
-      .map((part) => {
-        const number = Number(part);
-        return Number.isNaN(number) ? part.toLowerCase() : number;
-      });
-  const a = parts(left);
-  const b = parts(right);
-  const length = Math.max(a.length, b.length);
-  for (let index = 0; index < length; index += 1) {
-    const one = a[index] ?? 0;
-    const two = b[index] ?? 0;
-    if (one === two) continue;
-    if (typeof one === "number" && typeof two === "number") return one - two;
-    return String(one).localeCompare(String(two));
-  }
-  return 0;
 }
 
 export function ThemeSync() {

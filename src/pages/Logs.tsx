@@ -4,9 +4,9 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "../components/Icon";
-import { Button, Empty, Modal, PulseDot, SearchInput, Segmented, Select, cx, usePresence } from "../components/ui";
+import { Button, Empty, IconButton, Modal, PulseDot, SearchInput, Segmented, Select, cx, usePresence } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
-import { clock } from "../lib/format";
+import { clock, copyText } from "../lib/format";
 import type { LogLine } from "../lib/types";
 import { useApp } from "../store";
 
@@ -35,6 +35,7 @@ export function LogsPage() {
   const logs = useApp((state) => state.logs);
   const toast = useApp((state) => state.toast);
   const paused = useApp((state) => state.logsPaused);
+  const setPaused = useApp((state) => state.setLogsPaused);
   const [source, setSource] = useState("all");
   const [level, setLevel] = useState<"all" | "info" | "warning" | "error">("all");
   const [query, setQuery] = useState("");
@@ -84,11 +85,6 @@ export function LogsPage() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  useEffect(() => {
-    const open = () => setClearOpen(true);
-    window.addEventListener("flashcat:clear-logs", open);
-    return () => window.removeEventListener("flashcat:clear-logs", open);
-  }, []);
 
   useEffect(() => {
     if (!autoScroll || paused) return;
@@ -139,6 +135,30 @@ export function LogsPage() {
           placeholder="搜索日志…"
           containerClassName="w-[240px]"
         />
+        <div className="ml-auto flex items-center gap-1.5">
+          <IconButton
+            size="iconSm"
+            variant="ghost"
+            icon="copy"
+            label="复制日志目录路径"
+            onClick={() => {
+              void copyText("~/Library/Logs/flashCat").then((ok) => {
+                if (ok) toast("success", "日志目录已复制");
+              });
+            }}
+          />
+          <Button
+            size="xs"
+            variant={paused ? "soft" : "ghost"}
+            icon={paused ? "play" : "pause"}
+            onClick={() => setPaused(!paused)}
+          >
+            {paused ? "继续" : "暂停"}
+          </Button>
+          <Button size="xs" variant="ghost" icon="trash" onClick={() => setClearOpen(true)}>
+            清空日志
+          </Button>
+        </div>
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col">

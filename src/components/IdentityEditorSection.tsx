@@ -35,17 +35,13 @@ export function IdentityEditorSection({
   value,
   onChange,
   personaId,
-  target = "assistant",
   compact = false,
 }: {
   value: SelfIdentity;
   onChange: (next: SelfIdentity) => void;
   personaId?: string | null;
-  target?: "assistant" | "user";
   compact?: boolean;
 }) {
-  const isUser = target === "user";
-  const photoWord = isUser ? "本人照片" : "形象照";
   const toast = useApp((state) => state.toast);
   const engines = useApp((state) => state.snapshot?.engines ?? []);
   const [generating, setGenerating] = useState(false);
@@ -64,7 +60,7 @@ export function IdentityEditorSection({
   const handlePickImages = async () => {
     const remaining = MAX_REFERENCE_IMAGES - value.referenceImages.length;
     if (remaining <= 0) {
-      toast("warning", `最多可保存 ${MAX_REFERENCE_IMAGES} 张${photoWord}`);
+      toast("warning", `最多可保存 ${MAX_REFERENCE_IMAGES} 张形象照`);
       return;
     }
     setPicking(true);
@@ -82,7 +78,7 @@ export function IdentityEditorSection({
           MAX_REFERENCE_IMAGES,
         );
         onChange({ ...value, referenceImages: merged });
-        toast("success", `已存档 ${saved.length} 张${photoWord}`);
+        toast("success", `已存档 ${saved.length} 张形象照`);
       }
     } catch (error) {
       toast("error", errorMessage(error));
@@ -100,7 +96,7 @@ export function IdentityEditorSection({
         value.name.trim(),
     );
     if (!hasCustomText) {
-      toast("warning", `请先填写名字、外貌特征或生图锚点再生成${photoWord}`);
+      toast("warning", "请先填写名字、外貌特征或生图锚点再生成形象照");
       return;
     }
     setGenerating(true);
@@ -114,13 +110,12 @@ export function IdentityEditorSection({
       ].filter(Boolean);
       const chosenSeed = value.imageSeed ?? generateRandomSeed();
       const res = await api.generateIdentityPortrait({
-        personaId: isUser ? null : personaId ?? null,
+        personaId: personaId ?? null,
         prompt: promptParts[0] || null,
         seed: chosenSeed,
         model: value.imageModel ?? null,
         useExistingReference: value.referenceImages.length > 0,
         referenceImages: value.referenceImages,
-        target: isUser ? "user" : "assistant",
       });
       const nextRefs = Array.from(
         new Set([res.path, ...value.referenceImages]),
@@ -133,7 +128,7 @@ export function IdentityEditorSection({
       });
       toast(
         "success",
-        `${isUser ? "本人照片" : "定妆照"}已生成并锁定 seed ${value.imageSeed ?? res.seed}`,
+        `定妆照已生成并锁定 seed ${value.imageSeed ?? res.seed}`,
       );
     } catch (error) {
       toast("error", errorMessage(error));
@@ -159,17 +154,15 @@ export function IdentityEditorSection({
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="text-[12.5px] font-semibold text-ink">
-            {isUser ? "个人画像与形象一致性" : "自我档案与形象一致性"}
+            "自我档案与形象一致性"
           </div>
           <div className="text-[11px] text-ink3">
-            {isUser
-              ? "让 AI 记住你的名字、身材与长相，并用本人照片和固定 seed 在每次画你时保持同一个人"
-              : "让 AI 知道自己的名字、身材与长相，并用形象照和固定 seed 保持每次拍出来的样子一致"}
+            让 AI 知道自己的名字、身材与长相，并用形象照和固定 seed 保持每次拍出来的样子一致
           </div>
         </div>
         {value.referenceImages.length ? (
           <Tag>
-            {value.referenceImages.length} 张{isUser ? "照片" : "证据"}
+            {value.referenceImages.length} 张证据
           </Tag>
         ) : null}
       </div>
@@ -179,7 +172,7 @@ export function IdentityEditorSection({
           <Input
             value={value.name}
             maxLength={32}
-            placeholder={isUser ? "例如：我的名字、朋友怎么叫你" : "例如：小闪、林夏"}
+            placeholder="例如：小闪、林夏"
             onChange={(event) => updateField("name", event.target.value)}
           />
         </Field>
@@ -224,11 +217,7 @@ export function IdentityEditorSection({
 
       <Field
         label="生图外貌锚点 (Image Prompt)"
-        hint={
-          isUser
-            ? "每次画你时自动复用的固定特征描述，建议用英文写清年龄/身材/五官/发型"
-            : "每次画自己时自动复用的固定特征描述，建议用英文写清年龄/身材/五官/发型"
-        }
+        hint="每次画自己时自动复用的固定特征描述，建议用英文写清年龄/身材/五官/发型"
       >
         <Textarea
           rows={2}
@@ -291,12 +280,10 @@ export function IdentityEditorSection({
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-[12px] font-medium text-ink">
-              {isUser ? "本人照片 / 参考图" : "形象照 / 图片证据"}（最多 {MAX_REFERENCE_IMAGES} 张）
+              形象照 / 图片证据（最多 {MAX_REFERENCE_IMAGES} 张）
             </div>
             <div className="text-[11px] text-ink3">
-              {isUser
-                ? "画你本人（自拍、头像、日常照、换装）时会自动带上主图做参考，保持同一个人"
-                : "画自己的自拍或日常照时会自动带上主图做参考，保持同一个人"}
+              画自己的自拍或日常照时会自动带上主图做参考，保持同一个人
             </div>
           </div>
           <div className="flex items-center gap-1.5">
@@ -318,14 +305,12 @@ export function IdentityEditorSection({
               disabled={!hasImageModel || picking}
               title={
                 hasImageModel
-                  ? isUser
-                    ? "按当前外貌锚点与 seed 生成你的形象照并锁定存档"
-                    : "按当前外貌锚点与 seed 生成定妆照并锁定存档"
-                  : "请先在模型页安装一个图像模型"
+                  ? "按当前外貌锚点与 seed 生成定妆照并锁定存档"
+                  : "请先在「设置 → 模型」安装一个图像模型"
               }
               onClick={() => void handleGeneratePortrait()}
             >
-              {generating ? "生成中…" : isUser ? "生成形象照" : "生成定妆照"}
+              {generating ? "生成中…" : "生成定妆照"}
             </Button>
           </div>
         </div>
@@ -380,10 +365,8 @@ export function IdentityEditorSection({
         ) : (
           <div className="rounded-[9px] border border-dashed border-line px-3 py-2.5 text-[11px] text-ink3">
             {hasImageModel
-              ? isUser
-                ? "还没有存档本人照片。可以点击「生成形象照」或「选择图片」，上传一张你最满意的本人照片效果最好。"
-                : "还没有存档形象照。可以点击「生成定妆照」或「选择图片」，也可以在对话画图后点击「设为形象照」。"
-              : "还没有存档本人照片。可点击「选择图片」上传参考照，或安装图像模型后生成定妆照。"}
+              ? "还没有存档形象照。可以点击「生成定妆照」或「选择图片」，也可以在对话画图后点击「设为形象照」。"
+              : "还没有存档形象照。可点击「选择图片」上传参考照，或安装图像模型后生成定妆照。"}
           </div>
         )}
       </div>

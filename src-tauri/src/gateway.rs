@@ -361,18 +361,11 @@ async fn resolve_model(state: &Arc<AppState>, requested: Option<&str>) -> Result
 }
 
 /// Feed the meter what the live prefill bar needs before the engine counts
-/// anything: an estimated prompt denominator and the output cap, the only
-/// thing a decode ETA can be built from. The estimate skips the body's
-/// plumbing keys so it counts the conversation, not the request envelope.
+/// anything: an estimated prompt denominator that skips plumbing keys and
+/// base64 image payloads.
 fn meter_inputs(state: &Arc<AppState>, meter: &str, body: &Value) {
-    let prompt_estimate = body
-        .get("messages")
-        .map(crate::metrics::estimate_message_tokens)
-        .unwrap_or(0);
+    let prompt_estimate = crate::metrics::estimate_request_prompt_tokens(body);
     state.meter.set_prompt_tokens(meter, prompt_estimate, false);
-    if let Some(cap) = body.get("max_tokens").and_then(Value::as_u64) {
-        state.meter.set_max_output(meter, cap);
-    }
 }
 
 async fn openai_chat(
@@ -480,7 +473,7 @@ async fn openai_chat(
 
     let meter_state = MeterWalk {
         meter,
-        state: state.clone(),
+        meter_store: state.meter.clone(),
         first_token: None,
         content_tokens: 0,
         usage: UsageWalk::default(),
@@ -499,7 +492,7 @@ struct UsageWalk {
 
 struct MeterWalk {
     meter: String,
-    state: Arc<AppState>,
+    meter_store: Arc<crate::metrics::Meter>,
     first_token: Option<f64>,
     content_tokens: u64,
     usage: UsageWalk,
@@ -524,6 +517,10 @@ impl MeterWalk {
                     .and_then(Value::as_u64)
                     .unwrap_or(0),
             };
+            if self.usage.prompt > 0 {
+                self.meter_store
+                    .set_prompt_tokens(&self.meter, self.usage.prompt, true);
+            }
         }
         if let Some(choices) = value.get("choices").and_then(Value::as_array) {
             for choice in choices {
@@ -531,22 +528,50 @@ impl MeterWalk {
                     let piece = delta.get("content").and_then(Value::as_str).unwrap_or("");
                     let reasoning = delta
                         .get("reasoning_content")
+                        .or_else(|| delta.get("reasoning"))
+                        .or_else(|| delta.get("thinking"))
                         .and_then(Value::as_str)
                         .unwrap_or("");
-                    if (!piece.is_empty() || !reasoning.is_empty()) && self.first_token.is_none() {
-                        self.first_token = Some(now_seconds());
-                        self.state.meter.first_token(&self.meter);
+                    let mut tool_chars = 0usize;
+                    let mut tool_fragments: Vec<&str> = Vec::new();
+                    if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
+                        for call in calls {
+                            if let Some(function) = call.get("function") {
+                                if let Some(name) = function.get("name").and_then(Value::as_str) {
+                                    if !name.is_empty() {
+                                        tool_chars += name.chars().count();
+                                        tool_fragments.push(name);
+                                    }
+                                }
+                                if let Some(args) =
+                                    function.get("arguments").and_then(Value::as_str)
+                                {
+                                    if !args.is_empty() {
+                                        tool_chars += args.chars().count();
+                                        tool_fragments.push(args);
+                                    }
+                                }
+                            }
+                        }
                     }
-                    let tokens = ((piece.chars().count() + reasoning.chars().count()) as u64)
-                        .div_ceil(3)
-                        .max(if piece.is_empty() && reasoning.is_empty() {
-                            0
-                        } else {
-                            1
-                        });
+                    if (!piece.is_empty() || !reasoning.is_empty() || !tool_fragments.is_empty())
+                        && self.first_token.is_none()
+                    {
+                        self.first_token = Some(now_seconds());
+                        self.meter_store.first_token(&self.meter);
+                    }
+                    let char_total = piece.chars().count() + reasoning.chars().count() + tool_chars;
+                    let tokens = if char_total == 0 {
+                        0
+                    } else {
+                        (char_total as u64).div_ceil(3).max(1)
+                    };
                     self.content_tokens = self.content_tokens.saturating_add(tokens);
-                    self.state.meter.add_text(&self.meter, piece);
-                    self.state.meter.add_text(&self.meter, reasoning);
+                    self.meter_store.add_text(&self.meter, piece);
+                    self.meter_store.add_text(&self.meter, reasoning);
+                    for fragment in tool_fragments {
+                        self.meter_store.add_text(&self.meter, fragment);
+                    }
                 }
             }
         }
@@ -562,7 +587,7 @@ impl MeterWalk {
         } else {
             self.content_tokens
         };
-        self.state.meter.finish(
+        self.meter_store.finish(
             &self.meter,
             self.usage.prompt,
             completion,
@@ -570,6 +595,14 @@ impl MeterWalk {
             reason,
             error,
         );
+    }
+}
+
+impl Drop for MeterWalk {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.finish(None, Some("disconnected".into()));
+        }
     }
 }
 
@@ -581,13 +614,14 @@ fn tee_stream(
     anthropic: bool,
 ) -> impl futures_util::Stream<Item = Result<Bytes, Infallible>> + Send + 'static {
     let buffer = String::new();
+    let pending_reason: Option<String> = None;
     stream::unfold(
-        (Box::pin(upstream), buffer, walk, anthropic),
-        |(mut upstream, mut buffer, mut walk, anthropic)| async move {
+        (Box::pin(upstream), buffer, walk, anthropic, pending_reason),
+        |(mut upstream, mut buffer, mut walk, anthropic, mut pending_reason)| async move {
             match upstream.next().await {
                 Some(Ok(bytes)) => {
                     buffer.push_str(&String::from_utf8_lossy(&bytes));
-                    let mut reason = None;
+                    let mut done = false;
                     while let Some(index) = buffer.find('\n') {
                         let line = buffer[..index].trim_end_matches('\r').to_string();
                         buffer.drain(..=index);
@@ -595,7 +629,11 @@ fn tee_stream(
                             continue;
                         };
                         let payload = payload.trim();
-                        if payload == "[DONE]" || payload.is_empty() {
+                        if payload == "[DONE]" {
+                            done = true;
+                            continue;
+                        }
+                        if payload.is_empty() {
                             continue;
                         }
                         if let Ok(value) = serde_json::from_str::<Value>(payload) {
@@ -607,22 +645,42 @@ fn tee_stream(
                                 .and_then(|row| row.get("finish_reason"))
                                 .and_then(Value::as_str)
                             {
-                                reason = Some(found.to_string());
+                                pending_reason = Some(found.to_string());
                             }
                         }
                     }
-                    if reason.is_some() {
-                        walk.finish(reason, None);
+                    if done {
+                        walk.finish(pending_reason.take(), None);
                     }
                     let _ = anthropic;
-                    Some((Ok(bytes), (upstream, buffer, walk, anthropic)))
+                    Some((
+                        Ok(bytes),
+                        (upstream, buffer, walk, anthropic, pending_reason),
+                    ))
                 }
                 Some(Err(error)) => {
-                    walk.finish(None, Some(error.to_string()));
+                    walk.finish(pending_reason.take(), Some(error.to_string()));
                     None
                 }
                 None => {
-                    walk.finish(None, None);
+                    if let Some(payload) = buffer.trim().strip_prefix("data:") {
+                        let payload = payload.trim();
+                        if !payload.is_empty() && payload != "[DONE]" {
+                            if let Ok(value) = serde_json::from_str::<Value>(payload) {
+                                walk.observe(&value);
+                                if let Some(found) = value
+                                    .get("choices")
+                                    .and_then(Value::as_array)
+                                    .and_then(|rows| rows.first())
+                                    .and_then(|row| row.get("finish_reason"))
+                                    .and_then(Value::as_str)
+                                {
+                                    pending_reason = Some(found.to_string());
+                                }
+                            }
+                        }
+                    }
+                    walk.finish(pending_reason.take(), None);
                     None
                 }
             }
@@ -767,7 +825,7 @@ async fn anthropic_messages(
 
     let walk = MeterWalk {
         meter,
-        state: state.clone(),
+        meter_store: state.meter.clone(),
         first_token: None,
         content_tokens: 0,
         usage: UsageWalk::default(),
@@ -1399,5 +1457,91 @@ mod tests {
         assert_eq!(block["input"]["path"], "a.txt");
         assert_eq!(mapped["usage"]["input_tokens"], 5);
         assert_eq!(mapped["usage"]["output_tokens"], 7);
+    }
+
+    #[tokio::test]
+    async fn tee_stream_waits_for_trailing_usage_chunk_after_finish_reason() {
+        let dir =
+            std::env::temp_dir().join(format!("flashcat-gateway-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = crate::paths::Paths {
+            home: dir.clone(),
+            support: dir.join("support"),
+            logs: dir.join("logs"),
+        };
+        let meter_store = crate::metrics::Meter::new(&paths);
+        let meter_id = meter_store.start("splash", "test-model", "openai", "test", None);
+        let walk = MeterWalk {
+            meter: meter_id.clone(),
+            meter_store: meter_store.clone(),
+            first_token: None,
+            content_tokens: 0,
+            usage: UsageWalk::default(),
+            finished: false,
+        };
+        let chunks: Vec<reqwest::Result<Bytes>> = vec![
+            Ok(Bytes::from(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n",
+            )),
+            Ok(Bytes::from(
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+            )),
+            Ok(Bytes::from(
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":321,\"completion_tokens\":45,\"prompt_tokens_details\":{\"cached_tokens\":100}}}\n\n",
+            )),
+            Ok(Bytes::from("data: [DONE]\n\n")),
+        ];
+        let mut out = Box::pin(tee_stream(stream::iter(chunks), walk, false));
+        while let Some(item) = out.next().await {
+            assert!(item.is_ok());
+        }
+        let snap = meter_store.snapshot();
+        assert!(snap.active.is_empty());
+        let record = snap.recent.first().expect("recorded request");
+        assert_eq!(record.prompt_tokens, 321);
+        assert_eq!(record.completion_tokens, 45);
+        assert_eq!(record.cached_tokens, 100);
+        assert_eq!(record.finish_reason.as_deref(), Some("stop"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn meter_walk_observes_tool_call_deltas_as_first_token_and_tokens() {
+        let dir =
+            std::env::temp_dir().join(format!("flashcat-gateway-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = crate::paths::Paths {
+            home: dir.clone(),
+            support: dir.join("support"),
+            logs: dir.join("logs"),
+        };
+        let meter_store = crate::metrics::Meter::new(&paths);
+        let meter_id = meter_store.start("splash", "test-model", "openai", "test", None);
+        let mut walk = MeterWalk {
+            meter: meter_id.clone(),
+            meter_store: meter_store.clone(),
+            first_token: None,
+            content_tokens: 0,
+            usage: UsageWalk::default(),
+            finished: false,
+        };
+        walk.observe(&json!({
+            "choices": [{
+                "delta": {
+                    "tool_calls": [{
+                        "index": 0,
+                        "function": {"name": "read_file", "arguments": "{\"path\":\"src/main.rs\"}"}
+                    }]
+                }
+            }]
+        }));
+        assert!(walk.first_token.is_some());
+        assert!(walk.content_tokens > 0);
+        let snap = meter_store.snapshot();
+        assert_eq!(snap.active.len(), 1);
+        assert!(snap.active[0].first_token_seconds.is_some());
+        assert!(snap.active[0].tokens > 0);
+        walk.finish(Some("tool_calls".into()), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

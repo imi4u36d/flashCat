@@ -1,94 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-export type PageId =
-  | "chat"
-  | "gallery"
-  | "memory"
-  | "overview"
-  | "models"
-  | "engines"
-  | "logs"
-  | "settings"
-  | "plugins";
+/// 顶层只有三个页面：对话、概览与设置。画廊、模型、引擎、日志是设置页的
+/// 分区，不再各占一个顶层页面。
+export type PageId = "chat" | "overview" | "settings";
 
-export interface BrowserState {
-  exists: boolean;
-  url: string;
-  title: string;
-  loading: boolean;
-  canGoBack: boolean;
-  canGoForward: boolean;
-}
-
-export interface MissionPolicy {
-  allowedHosts: string[];
-  allowInteraction: boolean;
-  allowSubmit: boolean;
-  maxSteps: number;
-  maxMinutes: number;
-  maxTokens: number;
-}
-
-export interface MissionPlanStep {
-  text: string;
-  done: boolean;
-}
-
-export interface MissionJournalEntry {
-  step: number;
-  at: number;
-  action: string;
-  detail: string;
-  url: string;
-  ok: boolean;
-}
-
-export type MissionStatus =
-  | "running"
-  | "paused"
-  | "waiting"
-  | "done"
-  | "failed"
-  | "stopped";
-
-export interface Mission {
-  id: string;
-  goal: string;
-  mode: "goal" | "wander";
-  status: MissionStatus;
-  engine: string;
-  model: string;
-  personaId: string | null;
-  policy: MissionPolicy;
-  plan: MissionPlanStep[];
-  notes: string;
-  journal: MissionJournalEntry[];
-  steps: number;
-  promptTokens: number;
-  completionTokens: number;
-  startedAt: number;
-  updatedAt: number;
-  pausedAt: number | null;
-  finishedAt: number | null;
-  waitReason: string | null;
-  summary: string | null;
-  error: string | null;
-}
-
-export interface MissionDraft {
-  goal: string;
-  engine: string;
-  model: string;
-  personaId?: string | null;
-  allowedHosts: string[];
-  allowInteraction: boolean;
-  allowSubmit: boolean;
-  maxSteps: number;
-  maxMinutes: number;
-  maxTokens: number;
-  mode: "goal" | "wander";
-}
+/// Where the app shows an icon outside its window.
+export type TrayIconMode = "dock" | "dock+menubar";
 
 export interface Settings {
   appearance: "system" | "light" | "dark";
@@ -97,6 +15,9 @@ export interface Settings {
   gatewayPort: number;
   autoStartEngine: boolean;
   launchAtLogin: boolean;
+  /// `"dock"` shows only the Dock icon; `"dock+menubar"` also shows one in the
+  /// macOS menu bar.
+  trayIcon: TrayIconMode;
   defaultEngine: string | null;
   defaultModel: string | null;
   temperature: number;
@@ -112,25 +33,13 @@ export interface Settings {
   hfEndpoint: string;
   hfToken: string;
   hubSource: string;
-  sidebarVisible: boolean;
   chatColumnWidth: number;
   lastPage: PageId;
-  enabledPlugins: Record<string, boolean>;
   reduceMotion: boolean;
-  memoryEnabled: boolean;
-  memoryAutoExtract: boolean;
-  memoryMaxItems: number;
-  memoryCaptureMode: "rich" | "key";
   defaultPersonaId: string | null;
   activeVoiceId: string | null;
   speechStyle: string;
   assistantIdentity: SelfIdentity;
-  userIdentity: SelfIdentity;
-  /// Hosts where the agent may click/type without a per-action approval.
-  browserTrustedHosts: string[];
-  autonomyWanderEnabled?: boolean;
-  autonomyWanderIntervalMinutes?: number;
-  autonomyWanderLast?: number;
 }
 
 export interface SelfIdentity {
@@ -229,7 +138,15 @@ export interface PackView {
 /// what is still ahead, which is the only way to estimate a wait.
 export interface EngineThroughput {
   liveDecodeTps: number | null;
+  /// True when `liveDecodeTps` is a rate measured over time from the engine's
+  /// cumulative counters, not a last-request rate that happens to be labelled
+  /// live. Consumers that need "right now" require this flag.
+  liveDecodeMeasured: boolean;
   livePrefillTps: number | null;
+  /// The engine's most recently measured prefill rate, whether or not a
+  /// prefill is running. Used to keep the last number on the overview card
+  /// after the request moves on to decode.
+  lastPrefillTps: number | null;
   pendingPrefillTokens: number;
   pendingOutputTokens: number | null;
   waitingRequests: number;
@@ -259,6 +176,7 @@ export interface RuntimeView {
   chip: string | null;
   unifiedMemoryBytes: number | null;
   draftAcceptance: number | null;
+  cacheHitRate: number | null;
   throughput: EngineThroughput | null;
 }
 
@@ -363,6 +281,7 @@ export interface HubItem {
   library: string | null;
   tags: string[];
   format: "gguf" | "mlx" | "unknown" | string;
+  kind: "model" | "draft" | string;
   gated: boolean;
   bytes: number | null;
 }
@@ -406,6 +325,7 @@ export interface HubCompanion {
 export interface HubRepo {
   id: string;
   format: "gguf" | "mlx" | "unknown" | string;
+  kind: "model" | "draft" | string;
   size: number;
   files: HubFile[];
   variants: HubVariant[];
@@ -517,17 +437,6 @@ export interface ToolActivity {
   result?: string;
 }
 
-export interface ApprovalRequest {
-  id: string;
-  threadId: string;
-  turnId: string;
-  tool: string;
-  title: string;
-  detail: string;
-  preview: string;
-  danger: boolean;
-}
-
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant" | "tool" | "system";
@@ -550,7 +459,6 @@ export interface ChatMessage {
   toolCalls: ToolCall[];
   toolResults: ToolResult[];
   toolProtocol: string | null;
-  skill: string | null;
   attachmentNames: string[];
   userImagePaths: string[];
   imagePaths: string[];
@@ -565,12 +473,6 @@ export interface ChatMessage {
   speechNote: string | null;
 }
 
-/// Per-conversation permission mode. `default` asks before every write, move,
-/// delete and page interaction; `autonomous` runs ordinary writes and page
-/// interactions on its own but still asks before a delete; `full` runs
-/// everything. Read-only tools never ask.
-export type PermissionMode = "default" | "autonomous" | "full";
-
 export interface ChatThread {
   id: string;
   title: string;
@@ -579,8 +481,6 @@ export interface ChatThread {
   workspaceId: string | null;
   personaId: string | null;
   voiceReplies: boolean;
-  memoryEnabled: boolean;
-  permissionMode: PermissionMode;
   messages: ChatMessage[];
 }
 
@@ -595,148 +495,6 @@ export interface Workspace {
   name: string;
   sortIndex: number;
   pinnedAt: number | null;
-}
-
-export interface PluginPermission {
-  id: string;
-  title: string;
-  detail: string;
-  mode: "automatic" | "ask" | "denied" | string;
-}
-
-export interface PluginTool {
-  id: string;
-  title: string;
-  summary: string;
-  metaAction?: string;
-  parameters?: unknown[];
-  steps?: unknown[];
-}
-
-export interface ToolParameter {
-  name: string;
-  detail: string;
-  type: "string" | "boolean" | "integer" | "object" | string;
-  required: boolean;
-  defaultValue: string | null;
-}
-
-export interface ToolStep {
-  id: string;
-  operation: string;
-  arguments: Record<string, string>;
-  forEach: string | null;
-  output: string | null;
-}
-
-export interface ToolboxTool {
-  id: string;
-  title: string;
-  summary: string;
-  parameters: ToolParameter[];
-  steps: ToolStep[];
-  metaAction: string | null;
-  isBuiltIn: boolean;
-  enabled: boolean;
-  revision: number;
-  updatedAt: number;
-}
-
-export interface ToolboxView {
-  tools: ToolboxTool[];
-  available: boolean;
-  enabled: boolean;
-  path: string;
-}
-
-export interface PluginView {
-  id: string;
-  name: string;
-  version: string;
-  summary: string;
-  icon: string;
-  detail: string;
-  capabilities: string[];
-  permissions: PluginPermission[];
-  tools: PluginTool[];
-  sidebar: {
-    title?: string;
-    generalGroupTitle?: string;
-    generalGroupID?: string;
-  } | null;
-  enabled: boolean;
-  bundled: boolean;
-  path: string;
-}
-
-export interface SkillView {
-  id: string;
-  name: string;
-  description: string;
-  scope: "user" | "project" | "claude" | string;
-  path: string;
-  workspaceId: string | null;
-  enabled: boolean;
-  removable: boolean;
-  bytes: number;
-}
-
-export interface SkillResource {
-  name: string;
-  path: string;
-  isDirectory: boolean;
-  size: number;
-}
-
-export interface SkillDetail {
-  skill: SkillView;
-  body: string;
-  resources: SkillResource[];
-}
-
-export type MemoryCategory =
-  | "profile"
-  | "preference"
-  | "moment"
-  | "relationship"
-  | "work"
-  | "other";
-
-export type MemorySource = "manual" | "tool" | "auto";
-
-export interface MemoryMedia {
-  id: string;
-  kind: "image" | "sticker" | "video" | string;
-  path: string;
-  mime: string;
-  sourceUrl: string;
-  alt: string;
-}
-
-export interface MemoryItem {
-  id: string;
-  content: string;
-  category: MemoryCategory | string;
-  tags: string[];
-  pinned: boolean;
-  enabled: boolean;
-  source: MemorySource | string;
-  sourceThreadId: string | null;
-  sourceThreadTitle: string | null;
-  sourceUrl?: string | null;
-  body?: string | null;
-  media?: MemoryMedia[];
-  createdAt: number;
-  updatedAt: number;
-  lastRecalledAt: number | null;
-  recallCount: number;
-}
-
-export interface MemoryImportResult {
-  added: number;
-  updated: number;
-  skipped: number;
-  total: number;
 }
 
 export interface DownloadTask {
@@ -762,6 +520,8 @@ export interface DownloadTask {
   source: DownloadSource | string | null;
   companion: string | null;
   dedicated: boolean;
+  /// A DFlash2 draft head installed beside the models it serves.
+  draft: boolean;
   /// This run diffs an installed copy and transfers only changed files.
   updating: boolean;
   /// "verifying" while local files are hashed to decide an update.
@@ -829,6 +589,8 @@ export interface ActiveProgress {
   protocol: string;
   /// The conversation this request belongs to, when it came from one.
   threadId: string | null;
+  startedAt: number;
+  enginePhase: string | null;
   tokens: number;
   elapsed: number;
   firstTokenSeconds: number | null;
@@ -838,12 +600,6 @@ export interface ActiveProgress {
   promptEstimated: boolean;
   /// Prompt tokens already processed, only when the engine reports it.
   promptProcessed: number | null;
-  /// Output tokens still owed; null when no cap is set.
-  pendingOutputTokens: number | null;
-  /// Seconds until decoding ends, only when an output cap is set. The prefill
-  /// wait is combined on the page with the engine's live prefill rate, which
-  /// the meter cannot see before the first token.
-  decodeEtaSeconds: number | null;
 }
 
 export interface UsageDay {
@@ -878,9 +634,6 @@ export interface AppSnapshot {
   defaultEngine: string | null;
   chat: ChatSnapshot;
   workspaces: Workspace[];
-  plugins: PluginView[];
-  skills: SkillView[];
-  memories: MemoryItem[];
   personas: Persona[];
   voices: VoicePreset[];
   downloads: DownloadTask[];

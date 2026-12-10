@@ -77,10 +77,6 @@ pub fn spawn(state: Arc<AppState>) {
             .route("/v1/chat", get(chat_snapshot))
             .route("/v1/chat/send", post(chat_send))
             .route("/v1/chat/stop", post(chat_stop))
-            .route("/v1/tools/approvals", get(tool_approvals))
-            .route("/v1/tools/approve", post(tool_approve))
-            .route("/v1/browser", get(browser_state))
-            .route("/v1/browser/tool", post(browser_tool))
             .route("/v1/images/generate", post(image_generate))
             .route("/v1/videos/generate", post(video_generate))
             .route("/v1/hub/search", post(hub_search))
@@ -389,12 +385,7 @@ async fn chat_send(
         body.images,
         body.workspace_id,
         None,
-        None,
         body.voice_replies,
-        // No permission mode on the wire: only the app's own composer can
-        // relax a conversation's approvals. A control client inherits
-        // whatever mode the thread already has.
-        None,
     )
     .await
     {
@@ -423,92 +414,6 @@ async fn chat_stop(
     json_response(
         StatusCode::OK,
         json!({"ok": state.app.chat.cancel(&body.turn_id)}),
-    )
-}
-
-async fn tool_approvals(State(state): State<ControlState>, headers: HeaderMap) -> Response {
-    if !authorized(&state, &headers) {
-        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
-    }
-    json_response(
-        StatusCode::OK,
-        serde_json::to_value(crate::tools::pending(&state.app)).unwrap_or(Value::Null),
-    )
-}
-
-#[derive(Debug, Deserialize)]
-struct ToolApproveBody {
-    id: String,
-    approved: bool,
-}
-
-async fn tool_approve(
-    State(state): State<ControlState>,
-    headers: HeaderMap,
-    Json(body): Json<ToolApproveBody>,
-) -> Response {
-    if !authorized(&state, &headers) {
-        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
-    }
-    json_response(
-        StatusCode::OK,
-        json!({"ok": crate::tools::resolve(&state.app, &body.id, body.approved)}),
-    )
-}
-
-async fn browser_state(State(state): State<ControlState>, headers: HeaderMap) -> Response {
-    if !authorized(&state, &headers) {
-        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
-    }
-    json_response(
-        StatusCode::OK,
-        serde_json::to_value(state.app.browser.state()).unwrap_or(Value::Null),
-    )
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BrowserToolBody {
-    /// `browser.open`, `browser.read`, `browser.click`, … — the same names the
-    /// in-app model sees.
-    name: String,
-    #[serde(default)]
-    arguments: Value,
-    #[serde(default)]
-    thread_id: Option<String>,
-}
-
-async fn browser_tool(
-    State(state): State<ControlState>,
-    headers: HeaderMap,
-    Json(body): Json<BrowserToolBody>,
-) -> Response {
-    if !authorized(&state, &headers) {
-        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
-    }
-    if !crate::browser::is_tool(&body.name) {
-        return error(StatusCode::BAD_REQUEST, "bad_request", "未知的浏览器工具");
-    }
-    let cancel = CancellationToken::new();
-    let thread = body.thread_id.as_deref().unwrap_or("control");
-    let result = crate::browser::run_tool(
-        &state.app,
-        &body.name,
-        &body.arguments,
-        thread,
-        "control",
-        &cancel,
-        false,
-    )
-    .await;
-    json_response(
-        StatusCode::OK,
-        json!({
-            "ok": true,
-            "result": result,
-            "state": state.app.browser.state(),
-            "pendingApproval": crate::tools::pending(&state.app),
-        }),
     )
 }
 
@@ -678,7 +583,6 @@ async fn reload_engines(State(state): State<ControlState>, headers: HeaderMap) -
         return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
     }
     state.app.refresh_packs();
-    state.app.plugins.rescan(&state.app.paths);
     status(State(state), headers).await
 }
 

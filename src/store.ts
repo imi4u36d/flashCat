@@ -6,23 +6,16 @@ import { create } from "zustand";
 import { api, errorMessage, on, type FullscreenMode } from "./lib/api";
 import { IMAGE_SLOT_SUFFIX, isImageModel } from "./lib/capabilities";
 import { copyText, shortModel } from "./lib/format";
-import { sortMissions } from "./lib/missions";
-import { findActiveSidebarPlugin } from "./lib/sidebarOrganizer";
 import type {
   AppSnapshot,
-  ApprovalRequest,
-  BrowserState,
   ChatMessage,
   ChatSnapshot,
   ChatThread,
   DownloadTask,
   EngineView,
   LogLine,
-  MemoryItem,
-  Mission,
   PageId,
   Persona,
-  PermissionMode,
   RuntimeView,
   Settings,
   ToolActivity,
@@ -67,7 +60,6 @@ interface Payloads {
     workspaceId?: string | null;
     personaId?: string | null;
     voiceReplies?: boolean;
-    permissionMode?: PermissionMode;
     user: ChatMessage;
     assistant: ChatMessage;
     engine: string;
@@ -112,20 +104,14 @@ interface Payloads {
     status: "running" | "done";
     result?: string;
   };
-  "tool://approval": ApprovalRequest;
-  "browser://state": BrowserState;
-  "browser://activity": { action: string; url: string; title: string };
   "download://progress": DownloadTask;
   "settings://changed": Settings;
   "models://changed": { engine: string; model?: string };
-  "plugins://changed": { id: string; enabled: boolean };
   "workspaces://changed": Workspace[];
   "engine://active": { engineId: string };
   "tray://copy-gateway": string;
   "metrics://live": { liveTps: number; active: number };
   "window://fullscreen-mode": FullscreenMode;
-  "memory://changed": MemoryItem[];
-  "memory://captured": { items: MemoryItem[]; source: string };
   "personas://changed": Persona[];
   "voices://changed": VoicePreset[];
 }
@@ -140,51 +126,38 @@ interface AppStore {
   selectedEngine: string | null;
   selectedModel: string | null;
   switchingModel: { engineId: string; model: string } | null;
+  /// 实时解码速度。null 表示这个引擎还没有出过 token（读数显示 0.0），
+  /// 不是「速度掉到零」——请求结束后它保持在上一个数值，见下方 metrics://live。
   liveDecodeTps: number | null;
   streaming: Record<string, StreamState>;
   chatPhase: { threadId: string; turnId: string; phase: string } | null;
   /// 当前由后端原生播放器播放的语音文件；null 表示没有在播。
   speechPlayback: { path: string; playing: boolean } | null;
   toasts: Toast[];
-  pendingApproval: ApprovalRequest | null;
   fullscreenMode: FullscreenMode;
-  sidebarCollapsed: boolean;
   activeWorkspaceId: string | null;
   composerDraft: string;
   logsPaused: boolean;
   modelSquareOpen: boolean;
-  pluginsTab: "plugins" | "skills";
   settingsSection: string;
   commandPaletteOpen: boolean;
-  /// 内置浏览器的实时状态，由后端 browser://state 驱动。
-  browser: BrowserState;
-  /// AI 操作浏览器时自动展开右侧浏览器栏，让用户看见它在做什么。
-  browserFollow: boolean;
-  /// 右侧浏览器栏是否展开。
-  browserDockOpen: boolean;
-  /// 自主探索任务（含历史），由 mission://state 实时更新。
-  missions: Mission[];
-  /// 对话页的自主探索面板是否展开。关闭面板不会停止正在进行的任务。
-  missionPanelOpen: boolean;
   init: () => Promise<void>;
   refresh: () => Promise<void>;
   setPage: (page: PageId) => void;
-  setPluginsTab: (tab: "plugins" | "skills") => void;
   setSettingsSection: (section: string) => void;
+  /// 打开设置页并切到指定分区（引擎、模型、画廊、日志等）。
+  openSettingsSection: (section: string) => void;
   selectEngine: (engine: string, model?: string | null) => void;
   selectModel: (model: string) => void;
   switchModel: (engineId: string, model: string) => Promise<void>;
-  setSidebarCollapsed: (collapsed: boolean) => void;
   setFullscreenMode: (mode: FullscreenMode) => void;
   setActiveWorkspaceId: (id: string | null) => void;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   send: (
     text: string,
     images?: string[],
-    useMemory?: boolean,
     personaId?: string | null,
     voiceReplies?: boolean,
-    permissionMode?: PermissionMode,
   ) => Promise<boolean>;
   generateVideo: (prompt: string, images?: string[]) => Promise<boolean>;
   stop: (turnId: string) => Promise<void>;
@@ -192,16 +165,10 @@ interface AppStore {
   dismissToast: (id: string) => void;
   pauseToasts: () => void;
   resumeToasts: () => void;
-  resolveApproval: (approved: boolean) => Promise<void>;
   setComposerDraft: (draft: string) => void;
   setLogsPaused: (paused: boolean) => void;
   setModelSquareOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
-  setBrowserFollow: (follow: boolean) => void;
-  setBrowserDockOpen: (open: boolean) => void;
-  setMissions: (missions: Mission[]) => void;
-  upsertMission: (mission: Mission) => void;
-  setMissionPanelOpen: (open: boolean) => void;
   applyChat: (chat: ChatSnapshot) => void;
   startNewChat: (workspaceId?: string | null) => Promise<void>;
   selectPageForThread: (threadId: string) => Promise<void>;
@@ -210,7 +177,7 @@ interface AppStore {
 let initialized = false;
 let switchGeneration = 0;
 
-/// 日志和下载进度都是高频事件。逐条 set 会让侧栏、顶栏和当前页面按事件频率
+/// 日志和下载进度都是高频事件。逐条 set 会让顶栏和当前页面按事件频率
 /// 重渲染，所以先攒起来，再以 ~10fps 合并写入；日志只碰独立的 logs 字段。
 const LOG_LIMIT = 2500;
 const LOG_FLUSH_MS = 90;
@@ -404,7 +371,7 @@ function replaceMessage(
   return next;
 }
 
-/// 空会话只是「新建对话」的草稿：后端保留它以便继续发送，但侧栏、会话数与
+/// 空会话只是「新建对话」的草稿：后端保留它以便继续发送，但历史面板、会话数与
 /// 用量统计都不该把它当成一段历史。首条消息落盘后它才出现在列表里。
 export function threadHasContent(thread: ChatThread): boolean {
   return thread.messages.length > 0;
@@ -489,28 +456,13 @@ export const useApp = create<AppStore>((set, get) => ({
   chatPhase: null,
   speechPlayback: null,
   toasts: [],
-  pendingApproval: null,
   fullscreenMode: "none",
-  sidebarCollapsed: false,
   activeWorkspaceId: null,
   composerDraft: "",
   logsPaused: false,
   modelSquareOpen: false,
-  pluginsTab: "plugins",
   settingsSection: "general",
   commandPaletteOpen: false,
-  browser: {
-    exists: false,
-    url: "",
-    title: "",
-    loading: false,
-    canGoBack: false,
-    canGoForward: false,
-  },
-  browserFollow: localStorage.getItem("flashcat.browser.follow") !== "0",
-  browserDockOpen: localStorage.getItem("flashcat.browser.dock") === "1",
-  missions: [],
-  missionPanelOpen: false,
 
   init: async () => {
     if (initialized) return;
@@ -611,8 +563,6 @@ export const useApp = create<AppStore>((set, get) => ({
                 workspaceId: payload.workspaceId ?? null,
                 personaId: payload.personaId ?? null,
                 voiceReplies: payload.voiceReplies ?? false,
-                memoryEnabled: true,
-                permissionMode: payload.permissionMode ?? "default",
                 messages: [payload.user, payload.assistant],
               },
               ...snapshot.chat.threads,
@@ -701,36 +651,6 @@ export const useApp = create<AppStore>((set, get) => ({
           },
         });
       }),
-      on<Payloads["tool://approval"]>("tool://approval", (payload) => {
-        set({ pendingApproval: payload });
-      }),
-      on<Payloads["browser://state"]>("browser://state", (payload) => {
-        set({ browser: payload });
-      }),
-      on<Payloads["browser://activity"]>("browser://activity", (payload) => {
-        const state = get();
-        if (!payload.url) return;
-        // 用户没有关掉跟随、也没有弹窗遮住时，把右侧浏览器栏展开。
-        if (
-          state.browserFollow &&
-          !state.browserDockOpen &&
-          !state.pendingApproval &&
-          !state.commandPaletteOpen
-        ) {
-          // 自动展开只属于当前会话，不写 localStorage：用户没有主动开过侧栏
-          // 的话，下次启动仍然保持清爽。
-          set({ browserDockOpen: true });
-        }
-      }),
-      on<Mission>("mission://state", (mission) => {
-        const { missions } = get();
-        set({
-          missions: sortMissions([
-            mission,
-            ...missions.filter((row) => row.id !== mission.id),
-          ]),
-        });
-      }),
       on<Payloads["chat://done"]>("chat://done", (payload) => {
         clearPendingDelta(payload.turnId);
         const { snapshot, streaming } = get();
@@ -754,13 +674,7 @@ export const useApp = create<AppStore>((set, get) => ({
             },
           },
           streaming: nextStreaming,
-          liveDecodeTps:
-            Object.keys(nextStreaming).length === 0 ? null : get().liveDecodeTps,
           chatPhase: null,
-          pendingApproval:
-            get().pendingApproval?.turnId === payload.turnId
-              ? null
-              : get().pendingApproval,
         });
         if (payload.interrupted) {
           get().toast("info", "已停止生成");
@@ -790,13 +704,7 @@ export const useApp = create<AppStore>((set, get) => ({
             },
           },
           streaming: nextStreaming,
-          liveDecodeTps:
-            Object.keys(nextStreaming).length === 0 ? null : get().liveDecodeTps,
           chatPhase: null,
-          pendingApproval:
-            get().pendingApproval?.turnId === payload.turnId
-              ? null
-              : get().pendingApproval,
         });
         get().toast("error", payload.message);
       }),
@@ -864,12 +772,6 @@ export const useApp = create<AppStore>((set, get) => ({
       on<Payloads["models://changed"]>("models://changed", () => {
         scheduleRefresh(250);
       }),
-      on<Payloads["plugins://changed"]>("plugins://changed", async () => {
-        const plugins = await api.plugins();
-        const { snapshot } = get();
-        if (!snapshot) return;
-        set({ snapshot: { ...snapshot, plugins } });
-      }),
       on<Payloads["workspaces://changed"]>("workspaces://changed", (workspaces) => {
         const { snapshot, activeWorkspaceId } = get();
         if (!snapshot) return;
@@ -898,8 +800,16 @@ export const useApp = create<AppStore>((set, get) => ({
           selectedModel: chooseModel(engineById(snapshot, engineId)),
         });
       }),
-      on<Payloads["metrics://live"]>("metrics://live", ({ liveTps }) => {
-        set({ liveDecodeTps: liveTps > 0.05 ? liveTps : null });
+      // 停发时保留上一个数值，不清零：读数的意义是「这台引擎现在多快」，
+      // 一轮对话结束后它仍是这台引擎的速度，下一轮就从那个数字接着变，而不是
+      // 每次都从 0 爬上去。真正该归零的是引擎停止（见 snapshot 刷新）。
+      on<Payloads["metrics://live"]>("metrics://live", ({ liveTps, active }) => {
+        if (liveTps > 0.05) {
+          set({ liveDecodeTps: liveTps });
+          return;
+        }
+        // 后端只在没有活跃请求时发 0，且每 200ms 才发一次；引擎已停就清掉。
+        if (active === 0) set({ liveDecodeTps: null });
       }),
       on<Payloads["window://fullscreen-mode"]>(
         "window://fullscreen-mode",
@@ -907,11 +817,6 @@ export const useApp = create<AppStore>((set, get) => ({
           set({ fullscreenMode });
         },
       ),
-      on<Payloads["memory://changed"]>("memory://changed", (memories) => {
-        const { snapshot } = get();
-        if (!snapshot) return;
-        set({ snapshot: { ...snapshot, memories } });
-      }),
       on<Payloads["personas://changed"]>("personas://changed", (personas) => {
         const { snapshot } = get();
         if (!snapshot) return;
@@ -922,29 +827,11 @@ export const useApp = create<AppStore>((set, get) => ({
         if (!snapshot) return;
         set({ snapshot: { ...snapshot, voices } });
       }),
-      on<Payloads["memory://captured"]>("memory://captured", ({ items }) => {
-        if (!items.length) return;
-        if (items.length === 1) {
-          const text = items[0].content.trim();
-          const preview = text.length > 28 ? `${text.slice(0, 28)}…` : text;
-          get().toast("info", `已记住：${preview}`);
-        } else {
-          get().toast("info", `已记住 ${items.length} 条新点滴`);
-        }
-      }),
     ]);
 
     void api
       .fullscreenMode()
       .then((fullscreenMode) => set({ fullscreenMode }))
-      .catch(() => undefined);
-    void api
-      .browserState()
-      .then((browser) => set({ browser }))
-      .catch(() => undefined);
-    void api
-      .missions()
-      .then((missions) => set({ missions: sortMissions(missions) }))
       .catch(() => undefined);
 
     try {
@@ -964,7 +851,6 @@ export const useApp = create<AppStore>((set, get) => ({
         selectedEngine: active,
         selectedModel: chooseModel(engine),
         page: validPage(page) ? page : "overview",
-        sidebarCollapsed: !snapshot.settings.sidebarVisible,
         activeWorkspaceId: resolveWorkspaceForChat(
           snapshot.chat,
           snapshot.workspaces,
@@ -1005,30 +891,6 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  setBrowserFollow: (follow) => {
-    localStorage.setItem("flashcat.browser.follow", follow ? "1" : "0");
-    set({ browserFollow: follow });
-  },
-
-  setBrowserDockOpen: (open) => {
-    localStorage.setItem("flashcat.browser.dock", open ? "1" : "0");
-    set({ browserDockOpen: open });
-  },
-
-  setMissions: (missions) => set({ missions: sortMissions(missions) }),
-
-  upsertMission: (mission) => {
-    const { missions } = get();
-    set({
-      missions: sortMissions([
-        mission,
-        ...missions.filter((row) => row.id !== mission.id),
-      ]),
-    });
-  },
-
-  setMissionPanelOpen: (open) => set({ missionPanelOpen: open }),
-
   setPage: (page) => {
     const { snapshot, page: current } = get();
     if (current === page) return;
@@ -1047,8 +909,6 @@ export const useApp = create<AppStore>((set, get) => ({
         .catch(() => undefined);
     }, 500);
   },
-
-  setPluginsTab: (tab) => set({ pluginsTab: tab }),
 
   selectEngine: (engineId, model) => {
     const { snapshot } = get();
@@ -1125,16 +985,6 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  setSidebarCollapsed: (collapsed) => {
-    const { snapshot } = get();
-    set({ sidebarCollapsed: collapsed });
-    if (snapshot) {
-      const settings = { ...snapshot.settings, sidebarVisible: !collapsed };
-      set({ snapshot: { ...snapshot, settings } });
-      void api.updateSettings(settings).catch(() => undefined);
-    }
-  },
-
   setFullscreenMode: (fullscreenMode) => set({ fullscreenMode }),
 
   setActiveWorkspaceId: (id) => {
@@ -1160,14 +1010,7 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  send: async (
-    text,
-    images = [],
-    useMemory,
-    personaId,
-    voiceReplies,
-    permissionMode,
-  ) => {
+  send: async (text, images = [], personaId, voiceReplies) => {
     const { snapshot, selectedEngine, selectedModel, activeWorkspaceId } = get();
     if (!snapshot || !selectedEngine) {
       get().toast("warning", "先选择一个引擎");
@@ -1189,10 +1032,8 @@ export const useApp = create<AppStore>((set, get) => ({
         text,
         images,
         workspaceId,
-        useMemory: useMemory ?? snapshot.settings.memoryEnabled,
         personaId: personaId ?? null,
         voiceReplies,
-        permissionMode,
       });
       const current = get().snapshot;
       if (current) {
@@ -1206,7 +1047,6 @@ export const useApp = create<AppStore>((set, get) => ({
                     ...thread,
                     personaId: receipt.personaId ?? thread.personaId ?? null,
                     voiceReplies: voiceReplies ?? thread.voiceReplies,
-                    permissionMode: permissionMode ?? thread.permissionMode,
                     messages: appendMessage(
                       appendMessage(thread.messages, receipt.user),
                       receipt.assistant,
@@ -1223,8 +1063,6 @@ export const useApp = create<AppStore>((set, get) => ({
                 workspaceId: receipt.workspaceId ?? workspaceId ?? null,
                 personaId: receipt.personaId ?? personaId ?? null,
                 voiceReplies: voiceReplies ?? false,
-                memoryEnabled: true,
-                permissionMode: permissionMode ?? "default",
                 messages: [receipt.user, receipt.assistant],
               },
               ...current.chat.threads,
@@ -1312,8 +1150,6 @@ export const useApp = create<AppStore>((set, get) => ({
                 workspaceId: receipt.workspaceId ?? workspaceId ?? null,
                 personaId: receipt.personaId ?? null,
                 voiceReplies: false,
-                memoryEnabled: true,
-                permissionMode: "default" as const,
                 messages: [receipt.user, receipt.assistant],
               },
               ...current.chat.threads,
@@ -1477,17 +1313,6 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  resolveApproval: async (approved) => {
-    const pending = get().pendingApproval;
-    if (!pending) return;
-    set({ pendingApproval: null });
-    try {
-      await api.resolveToolApproval(pending.id, approved);
-    } catch (error) {
-      get().toast("error", errorMessage(error));
-    }
-  },
-
   setComposerDraft: (draft) => set({ composerDraft: draft }),
 
   setLogsPaused: (paused) => set({ logsPaused: paused }),
@@ -1497,6 +1322,9 @@ export const useApp = create<AppStore>((set, get) => ({
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
   setSettingsSection: (settingsSection) => set({ settingsSection }),
+
+  openSettingsSection: (settingsSection) =>
+    set({ settingsSection, page: "settings" }),
 
   applyChat: (chat) => {
     const { snapshot, activeWorkspaceId } = get();
@@ -1513,21 +1341,8 @@ export const useApp = create<AppStore>((set, get) => ({
 
   startNewChat: async (workspaceId) => {
     const { snapshot, activeWorkspaceId } = get();
-    let resolvedWorkspaceId: string | null;
-    if (workspaceId === undefined) {
-      const sidebarActive = Boolean(findActiveSidebarPlugin(snapshot?.plugins));
-      const activeThread = snapshot?.chat.threads.find(
-        (thread) => thread.id === snapshot.chat.activeThreadId,
-      );
-      resolvedWorkspaceId = sidebarActive
-        ? validWorkspaceId(
-            snapshot?.workspaces ?? [],
-            activeThread?.workspaceId ?? activeWorkspaceId,
-          )
-        : null;
-    } else {
-      resolvedWorkspaceId = workspaceId;
-    }
+    const resolvedWorkspaceId =
+      workspaceId ?? validWorkspaceId(snapshot?.workspaces ?? [], activeWorkspaceId);
     try {
       const chat = await api.newChat(resolvedWorkspaceId);
       get().applyChat(chat);
@@ -1548,15 +1363,5 @@ export const useApp = create<AppStore>((set, get) => ({
 }));
 
 function validPage(page: string): page is PageId {
-  return [
-    "chat",
-    "gallery",
-    "memory",
-    "overview",
-    "models",
-    "engines",
-    "logs",
-    "settings",
-    "plugins",
-  ].includes(page);
+  return ["chat", "overview", "settings"].includes(page);
 }

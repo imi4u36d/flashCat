@@ -13,8 +13,7 @@ use crate::engine::manifest::Tuning;
 use crate::engine::runtime::EngineRuntimeView;
 use crate::engine::store::EngineConfig;
 use crate::logs::LogLine;
-use crate::models::{Hardware, ModelRow, Recommendation};
-use crate::plugins::PluginView;
+use crate::models::{Hardware, ModelRow};
 use crate::settings::Settings;
 use crate::state::{AppSnapshot, AppState, EngineView};
 use crate::workspaces::Workspace;
@@ -54,27 +53,11 @@ pub fn hardware_info() -> Hardware {
 
 #[tauri::command]
 pub fn update_settings(state: Shared<'_>, settings: Settings) -> Result<Settings, String> {
-    let was_wander_enabled = state.settings.read().value.autonomy_wander_enabled;
     let mut store = state.settings.write();
     let saved = store.update(settings)?;
     drop(store);
     state.emit("settings://changed", saved.clone());
-    // The continuous-exploration switch is also the scheduler's master switch:
-    // flipping it on starts a topic right away, flipping it off stops free
-    // roaming (goal missions the user handed over keep running).
-    if saved.autonomy_wander_enabled != was_wander_enabled {
-        if saved.autonomy_wander_enabled {
-            state.missions.clone().kick_wander(state.inner());
-        } else {
-            state.missions.stop_active_wander(state.inner());
-        }
-    }
     Ok(saved)
-}
-
-#[tauri::command]
-pub fn resolve_tool_approval(state: Shared<'_>, id: String, approved: bool) -> bool {
-    crate::tools::resolve(&state, &id, approved)
 }
 
 #[tauri::command]
@@ -254,10 +237,6 @@ pub fn update_engine_config(
         .ok_or_else(|| "引擎不存在".into())
 }
 
-#[tauri::command]
-pub fn engine_recommendations(state: Shared<'_>, engine: String) -> Vec<Recommendation> {
-    state.recommendations_for(&engine)
-}
 
 /// Record which installed image model the `generate_images` tool should use by
 /// default. This is only a preference for the drawing capability; it never
@@ -459,6 +438,29 @@ pub fn download_model(
 }
 
 #[tauri::command]
+pub fn download_draft(
+    state: Shared<'_>,
+    repo: String,
+    variant: Option<String>,
+    source: Option<String>,
+    update: Option<bool>,
+) -> Result<DownloadTask, String> {
+    let state = state.inner().clone();
+    let source = source.unwrap_or_else(|| {
+        crate::hub::default_download_source(&state.settings.read().value.hub_source).to_string()
+    });
+    let task = state.downloads.start_draft_with_source(
+        &state,
+        &repo,
+        variant,
+        &source,
+        update.unwrap_or(false),
+    )?;
+    state.emit("download://progress", task.clone());
+    Ok(task)
+}
+
+#[tauri::command]
 pub fn download_shared_model(
     state: Shared<'_>,
     engines: Vec<String>,
@@ -539,19 +541,28 @@ pub async fn resume_download(state: Shared<'_>, id: String) -> Result<DownloadTa
         .into_iter()
         .find(|task| task.id == id)
         .ok_or_else(|| "没有这个下载任务".to_string())?;
-    let started = match task.shared.as_ref() {
-        Some(engines) => state.downloads.start_shared_with_source(
+    let started = match crate::downloads::resume_target(&task) {
+        crate::downloads::ResumeTarget::Draft => state.downloads.start_draft_with_source(
             &state,
-            engines,
             &task.repo,
             task.variant.clone(),
-            task.companion.clone(),
             task.source.as_deref().unwrap_or("huggingFace"),
             task.updating,
         )?,
-        None => state.downloads.start_with_source(
+        crate::downloads::ResumeTarget::Shared(engines) => {
+            state.downloads.start_shared_with_source(
+                &state,
+                &engines,
+                &task.repo,
+                task.variant.clone(),
+                task.companion.clone(),
+                task.source.as_deref().unwrap_or("huggingFace"),
+                task.updating,
+            )?
+        }
+        crate::downloads::ResumeTarget::Engine(engine) => state.downloads.start_with_source(
             &state,
-            &task.engine,
+            &engine,
             &task.repo,
             task.variant.clone(),
             task.companion.clone(),
@@ -690,26 +701,6 @@ pub fn set_chat_voice(state: Shared<'_>, thread_id: String, enabled: bool) -> Ch
 }
 
 #[tauri::command]
-pub fn set_chat_memory(state: Shared<'_>, thread_id: String, enabled: bool) -> ChatSnapshot {
-    state.chat.set_memory_enabled(&thread_id, enabled);
-    let snapshot = state.chat.snapshot();
-    state.emit("chat://threads", &snapshot);
-    snapshot
-}
-
-#[tauri::command]
-pub fn set_chat_permission(
-    state: Shared<'_>,
-    thread_id: String,
-    mode: crate::permissions::PermissionMode,
-) -> ChatSnapshot {
-    state.chat.set_permission_mode(&thread_id, mode);
-    let snapshot = state.chat.snapshot();
-    state.emit("chat://threads", &snapshot);
-    snapshot
-}
-
-#[tauri::command]
 pub fn clear_chat(state: Shared<'_>) -> ChatSnapshot {
     state.chat.clear_conversation();
     let snapshot = state.chat.snapshot();
@@ -726,10 +717,8 @@ pub async fn send_message(
     text: String,
     images: Option<Vec<String>>,
     workspace_id: Option<String>,
-    use_memory: Option<bool>,
     persona_id: Option<String>,
     voice_replies: Option<bool>,
-    permission_mode: Option<crate::permissions::PermissionMode>,
 ) -> Result<SendReceipt, String> {
     let state = state.inner().clone();
     send_chat_impl(
@@ -739,10 +728,8 @@ pub async fn send_message(
         text,
         images,
         workspace_id,
-        use_memory,
         Some(persona_id),
         voice_replies,
-        permission_mode,
     )
     .await
 }
@@ -755,10 +742,8 @@ pub async fn send_chat_impl(
     text: String,
     images: Option<Vec<String>>,
     workspace_id: Option<String>,
-    use_memory: Option<bool>,
     persona_override: Option<Option<String>>,
     voice_replies: Option<bool>,
-    permission_mode: Option<crate::permissions::PermissionMode>,
 ) -> Result<SendReceipt, String> {
     if model.trim().is_empty() {
         return Err("先选择一个模型".into());
@@ -778,9 +763,6 @@ pub async fn send_chat_impl(
     if text.trim().is_empty() && images.as_ref().map(|rows| rows.is_empty()).unwrap_or(true) {
         return Err("消息是空的".into());
     }
-    let use_memory = use_memory.unwrap_or(true);
-    state.memory.cancel_extract();
-    let user_text = text.clone();
     let mut thread = state.chat.ensure_thread(workspace_id);
     if thread.messages.is_empty() {
         let resolved = match persona_override {
@@ -806,24 +788,8 @@ pub async fn send_chat_impl(
             thread.voice_replies = enabled;
         }
     }
-    // Same for the permission mode: a pick made before the thread existed must
-    // survive the first message.
-    if let Some(mode) = permission_mode {
-        if thread.permission_mode != mode {
-            state.chat.set_permission_mode(&thread.id, mode);
-            thread.permission_mode = mode;
-        }
-    }
     let voice_replies = thread.voice_replies;
-    let skill = crate::skills::parse_invocation(&text).filter(|id| {
-        state
-            .skills
-            .resolve(thread.workspace_id.as_deref())
-            .iter()
-            .any(|skill| skill.id.eq_ignore_ascii_case(id))
-    });
-    let mut user = ChatMessage::user(text, Some(model.clone()), images.unwrap_or_default());
-    user.skill = skill.clone();
+    let user = ChatMessage::user(text, Some(model.clone()), images.unwrap_or_default());
     let assistant = ChatMessage::assistant(model.clone());
     state.chat.append(&thread.id, user.clone());
     state.chat.append(&thread.id, assistant.clone());
@@ -837,7 +803,6 @@ pub async fn send_chat_impl(
             "workspaceId": thread.workspace_id,
             "personaId": thread.persona_id,
             "voiceReplies": voice_replies,
-            "permissionMode": thread.permission_mode,
             "user": user,
             "assistant": assistant,
             "engine": engine,
@@ -862,7 +827,6 @@ pub async fn send_chat_impl(
             thread_id: &thread_id,
             turn_id: &turn_for_task,
             cancel,
-            use_memory,
             voice_replies,
         })
         .await;
@@ -886,13 +850,6 @@ pub async fn send_chat_impl(
                         .or_else(|| Some("generate_images 工具生成".into()));
                     message.image_seed = outcome.image_seed;
                     message.image_model = outcome.image_model.clone();
-                }
-                if let Some(video) = outcome.video_path.clone() {
-                    message.video_path = Some(video);
-                    message.video_note = outcome
-                        .video_note
-                        .clone()
-                        .or_else(|| Some("来自 AI 的记忆".into()));
                 }
                 if !outcome.speech_paths.is_empty() {
                     message.speech_paths = outcome.speech_paths.clone();
@@ -999,26 +956,6 @@ pub async fn send_chat_impl(
                                 &format!("语音自动播放失败：{error}"),
                             );
                         }
-                    }
-                }
-                if use_memory && !outcome.interrupted && !message.content.trim().is_empty() {
-                    let saved_in_turn = message.tool_calls.iter().any(|call| {
-                        crate::memory::is_mutating_tool(&call.name)
-                            || crate::learning::is_mutating_tool(&call.name)
-                    });
-                    if !saved_in_turn {
-                        crate::memory::spawn_auto_extract(
-                            task_state.clone(),
-                            engine_for_task.clone(),
-                            model_for_task.clone(),
-                            thread_id.clone(),
-                            user_text,
-                            message.content.clone(),
-                        );
-                    } else {
-                        task_state
-                            .memory
-                            .mark_thread_extracted(&thread_id, &message.id);
                     }
                 }
             }
@@ -1191,226 +1128,6 @@ pub fn logs(state: Shared<'_>, limit: Option<usize>) -> Vec<LogLine> {
 pub fn clear_logs(state: Shared<'_>, source: Option<String>) {
     state.logs.write().clear(source.as_deref());
     state.emit("logs://cleared", json!({"source": source}));
-}
-
-#[tauri::command]
-pub fn toolbox_tools(state: Shared<'_>) -> crate::toolbox::ToolboxView {
-    crate::toolbox::view(&state)
-}
-
-#[tauri::command]
-pub fn update_toolbox_tool(
-    state: Shared<'_>,
-    tool: crate::toolbox::ToolDefinition,
-) -> Result<crate::toolbox::ToolboxView, String> {
-    state.toolbox.update(tool)?;
-    let view = crate::toolbox::view(&state);
-    state.emit("toolbox://changed", view.clone());
-    Ok(view)
-}
-
-#[tauri::command]
-pub fn create_toolbox_tool(
-    state: Shared<'_>,
-    tool: crate::toolbox::ToolDefinition,
-) -> Result<crate::toolbox::ToolboxView, String> {
-    state.toolbox.create(tool)?;
-    let view = crate::toolbox::view(&state);
-    state.emit("toolbox://changed", view.clone());
-    Ok(view)
-}
-
-#[tauri::command]
-pub fn toggle_toolbox_tool(
-    state: Shared<'_>,
-    id: String,
-    enabled: bool,
-) -> Result<crate::toolbox::ToolboxView, String> {
-    state.toolbox.set_enabled(&id, enabled)?;
-    let view = crate::toolbox::view(&state);
-    state.emit("toolbox://changed", view.clone());
-    Ok(view)
-}
-
-#[tauri::command]
-pub fn delete_toolbox_tool(
-    state: Shared<'_>,
-    id: String,
-) -> Result<crate::toolbox::ToolboxView, String> {
-    state.toolbox.delete(&id)?;
-    let view = crate::toolbox::view(&state);
-    state.emit("toolbox://changed", view.clone());
-    Ok(view)
-}
-
-#[tauri::command]
-pub fn restore_toolbox_tools(state: Shared<'_>) -> crate::toolbox::ToolboxView {
-    state.toolbox.restore_builtins();
-    let view = crate::toolbox::view(&state);
-    state.emit("toolbox://changed", view.clone());
-    view
-}
-
-#[tauri::command]
-pub fn plugins(state: Shared<'_>) -> Vec<PluginView> {
-    state.plugins.list()
-}
-
-#[tauri::command]
-pub fn toggle_plugin(state: Shared<'_>, id: String, enabled: bool) -> Vec<PluginView> {
-    state.plugins.set_enabled(&id, enabled);
-    state.refresh_tool_seeds();
-    let toolbox = crate::toolbox::view(&state);
-    state.emit("toolbox://changed", toolbox);
-    state.emit("plugins://changed", json!({"id": id, "enabled": enabled}));
-    state.plugins.list()
-}
-
-#[tauri::command]
-pub fn remove_plugin(state: Shared<'_>, id: String) -> Result<Vec<PluginView>, String> {
-    state.plugins.remove(&id)?;
-    state.plugins.rescan(&state.paths);
-    state.refresh_tool_seeds();
-    let toolbox = crate::toolbox::view(&state);
-    state.emit("toolbox://changed", toolbox);
-    state.emit("plugins://changed", json!({"id": id, "enabled": false}));
-    Ok(state.plugins.list())
-}
-
-#[tauri::command]
-pub fn restore_plugin(state: Shared<'_>, id: String) -> Result<Vec<PluginView>, String> {
-    state.plugins.restore(&id)?;
-    state.plugins.rescan(&state.paths);
-    state.refresh_tool_seeds();
-    let toolbox = crate::toolbox::view(&state);
-    state.emit("toolbox://changed", toolbox);
-    state.emit("plugins://changed", json!({"id": id, "enabled": true}));
-    Ok(state.plugins.list())
-}
-
-#[tauri::command]
-pub fn removed_plugins(state: Shared<'_>) -> Vec<String> {
-    state.plugins.removed()
-}
-
-#[tauri::command]
-pub fn rescan_plugins(state: Shared<'_>) -> Vec<PluginView> {
-    state.plugins.rescan(&state.paths);
-    state.refresh_tool_seeds();
-    let toolbox = crate::toolbox::view(&state);
-    state.emit("toolbox://changed", toolbox);
-    state.emit("plugins://changed", json!({"id": "", "enabled": true}));
-    state.plugins.list()
-}
-
-fn skill_rows(state: &AppState) -> Vec<crate::skills::SkillView> {
-    state.skills.list(&state.workspaces.list())
-}
-
-fn emit_skills(state: &AppState) {
-    state.emit("skills://changed", skill_rows(state));
-}
-
-#[tauri::command]
-pub fn skills(state: Shared<'_>) -> Vec<crate::skills::SkillView> {
-    skill_rows(&state)
-}
-
-#[tauri::command]
-pub fn rescan_skills(state: Shared<'_>) -> Vec<crate::skills::SkillView> {
-    state.skills.rescan();
-    emit_skills(&state);
-    skill_rows(&state)
-}
-
-#[tauri::command]
-pub fn toggle_skill(
-    state: Shared<'_>,
-    scope: String,
-    id: String,
-    workspace_id: Option<String>,
-    enabled: bool,
-) -> Result<Vec<crate::skills::SkillView>, String> {
-    state
-        .skills
-        .set_enabled(&scope, &id, workspace_id.as_deref(), enabled)?;
-    emit_skills(&state);
-    Ok(skill_rows(&state))
-}
-
-#[tauri::command]
-pub fn skill_detail(
-    state: Shared<'_>,
-    scope: String,
-    id: String,
-    workspace_id: Option<String>,
-) -> Result<crate::skills::SkillDetail, String> {
-    state.skills.detail(&scope, &id, workspace_id.as_deref())
-}
-
-#[tauri::command]
-pub fn create_skill(
-    state: Shared<'_>,
-    name: String,
-    description: String,
-) -> Result<crate::skills::SkillView, String> {
-    let skill = state.skills.create(&name, &description)?;
-    state.log_line("app", "info", &format!("创建技能 {}", skill.id));
-    emit_skills(&state);
-    state
-        .skills
-        .detail("user", &skill.id, None)
-        .map(|detail| detail.skill)
-}
-
-#[tauri::command]
-pub async fn import_skill(state: Shared<'_>) -> Result<Option<crate::skills::SkillView>, String> {
-    let Some(folder) = rfd::AsyncFileDialog::new()
-        .set_title("选择包含 SKILL.md 的技能目录")
-        .pick_folder()
-        .await
-    else {
-        return Ok(None);
-    };
-    let skill = state.skills.import(folder.path())?;
-    state.log_line(
-        "app",
-        "info",
-        &format!("导入技能 {} ← {}", skill.id, folder.path().display()),
-    );
-    emit_skills(&state);
-    Ok(state
-        .skills
-        .detail("user", &skill.id, None)
-        .ok()
-        .map(|detail| detail.skill))
-}
-
-#[tauri::command]
-pub fn remove_skill(
-    state: Shared<'_>,
-    scope: String,
-    id: String,
-    workspace_id: Option<String>,
-) -> Result<Vec<crate::skills::SkillView>, String> {
-    state.skills.remove(&scope, &id, workspace_id.as_deref())?;
-    emit_skills(&state);
-    Ok(skill_rows(&state))
-}
-
-#[tauri::command]
-pub fn restore_skill(
-    state: Shared<'_>,
-    id: String,
-) -> Result<Vec<crate::skills::SkillView>, String> {
-    state.skills.restore(&id)?;
-    emit_skills(&state);
-    Ok(skill_rows(&state))
-}
-
-#[tauri::command]
-pub fn removed_skills(state: Shared<'_>) -> Vec<String> {
-    state.skills.removed()
 }
 
 #[tauri::command]
@@ -1603,6 +1320,17 @@ fn write_pasted_bytes(
     ));
     std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
     Ok(path)
+}
+
+/// Show or hide the menu bar icon. `"dock+menubar"` keeps it, `"dock"` hides it
+/// and leaves only the Dock icon. The icon stays registered either way, so this
+/// takes effect without restarting the app.
+#[tauri::command]
+pub fn set_tray_icon(state: Shared<'_>, mode: String) -> Result<(), String> {
+    if !matches!(mode.as_str(), "dock" | "dock+menubar") {
+        return Err("菜单栏图标模式应为 dock 或 dock+menubar".into());
+    }
+    state.set_tray_visible(mode == "dock+menubar")
 }
 
 #[tauri::command]
@@ -1859,133 +1587,6 @@ pub fn exit_fullscreen(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn memories(state: Shared<'_>) -> Vec<crate::memory::MemoryItem> {
-    state.memory.list()
-}
-
-#[tauri::command]
-pub fn add_memory(
-    state: Shared<'_>,
-    content: String,
-    category: Option<String>,
-    tags: Option<Vec<String>>,
-    pinned: Option<bool>,
-    thread_id: Option<String>,
-) -> Result<Vec<crate::memory::MemoryItem>, String> {
-    let thread_title = thread_id
-        .as_deref()
-        .and_then(|id| state.chat.thread_title(id));
-    let (item, created) = state.memory.add_or_merge(
-        &content,
-        category.as_deref(),
-        tags.unwrap_or_default(),
-        pinned.unwrap_or(false),
-        "manual",
-        thread_id,
-        thread_title,
-    )?;
-    let list = state.memory.list();
-    state.emit("memory://changed", &list);
-    if created {
-        state.emit(
-            "memory://captured",
-            json!({"items": [item], "source": "manual"}),
-        );
-    }
-    Ok(list)
-}
-
-#[tauri::command]
-pub fn update_memory(
-    state: Shared<'_>,
-    id: String,
-    content: Option<String>,
-    category: Option<String>,
-    tags: Option<Vec<String>>,
-    pinned: Option<bool>,
-    enabled: Option<bool>,
-) -> Result<Vec<crate::memory::MemoryItem>, String> {
-    state.memory.update(
-        &id,
-        crate::memory::MemoryPatch {
-            content,
-            category,
-            tags,
-            pinned,
-            enabled,
-        },
-    )?;
-    let list = state.memory.list();
-    state.emit("memory://changed", &list);
-    Ok(list)
-}
-
-#[tauri::command]
-pub fn delete_memory(
-    state: Shared<'_>,
-    id: String,
-) -> Result<Vec<crate::memory::MemoryItem>, String> {
-    state.memory.delete(&id)?;
-    let list = state.memory.list();
-    state.emit("memory://changed", &list);
-    Ok(list)
-}
-
-#[tauri::command]
-pub fn clear_memories(state: Shared<'_>) -> Result<Vec<crate::memory::MemoryItem>, String> {
-    state.memory.clear()?;
-    let list = state.memory.list();
-    state.emit("memory://changed", &list);
-    Ok(list)
-}
-
-#[tauri::command]
-pub async fn export_memories(state: Shared<'_>) -> Result<Option<String>, String> {
-    let Some(file) = rfd::AsyncFileDialog::new()
-        .set_title("导出记忆")
-        .set_file_name("flashcat-memories.json")
-        .add_filter("JSON", &["json"])
-        .save_file()
-        .await
-    else {
-        return Ok(None);
-    };
-    let json_text = state.memory.export_json()?;
-    let path = file.path().to_path_buf();
-    std::fs::write(&path, json_text).map_err(|error| error.to_string())?;
-    Ok(Some(path.display().to_string()))
-}
-
-#[tauri::command]
-pub async fn import_memories(
-    state: Shared<'_>,
-) -> Result<Option<crate::memory::MemoryImportResult>, String> {
-    let Some(file) = rfd::AsyncFileDialog::new()
-        .set_title("导入记忆")
-        .add_filter("JSON", &["json"])
-        .pick_file()
-        .await
-    else {
-        return Ok(None);
-    };
-    let raw = std::fs::read_to_string(file.path()).map_err(|error| error.to_string())?;
-    let result = state.memory.import_json(&raw)?;
-    state.emit("memory://changed", state.memory.list());
-    Ok(Some(result))
-}
-
-#[tauri::command]
-pub async fn extract_thread_memories(
-    state: Shared<'_>,
-    engine: String,
-    model: String,
-    thread_id: String,
-) -> Result<Vec<crate::memory::MemoryItem>, String> {
-    let state = state.inner().clone();
-    crate::memory::extract_from_thread(&state, &engine, &model, &thread_id).await
-}
-
-#[tauri::command]
 pub fn personas(state: Shared<'_>) -> Vec<crate::personas::Persona> {
     state.personas.list()
 }
@@ -2212,22 +1813,14 @@ pub async fn generate_identity_portrait(
     model: Option<String>,
     use_existing_reference: Option<bool>,
     reference_images: Option<Vec<String>>,
-    target: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let state = state.inner().clone();
-    let target_user = target
-        .as_deref()
-        .map(str::trim)
-        .map(|value| value.eq_ignore_ascii_case("user"))
-        .unwrap_or(false);
     let target_persona_id = persona_id
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToString::to_string);
-    let identity = if target_user {
-        state.settings.read().value.user_identity.clone()
-    } else if let Some(pid) = target_persona_id.as_deref() {
+    let identity = if let Some(pid) = target_persona_id.as_deref() {
         state
             .personas
             .get(pid)
@@ -2304,52 +1897,6 @@ pub async fn generate_identity_portrait(
         "model": generated.model,
         "usedReference": generated.used_reference,
     }))
-}
-
-#[tauri::command]
-pub fn mission_list(state: Shared<'_>) -> Vec<crate::missions::Mission> {
-    state.missions.list()
-}
-
-#[tauri::command]
-pub fn mission_get(state: Shared<'_>, id: String) -> Option<crate::missions::Mission> {
-    state.missions.get(&id)
-}
-
-#[tauri::command]
-pub fn mission_start(
-    state: Shared<'_>,
-    draft: crate::missions::MissionDraft,
-) -> Result<crate::missions::Mission, String> {
-    state.missions.clone().start(state.inner(), draft)
-}
-
-#[tauri::command]
-pub fn mission_wander(
-    state: Shared<'_>,
-    engine: String,
-    model: String,
-    persona_id: Option<String>,
-) -> Result<crate::missions::Mission, String> {
-    state
-        .missions
-        .clone()
-        .wander(state.inner(), engine, model, persona_id)
-}
-
-#[tauri::command]
-pub fn mission_pause(state: Shared<'_>, id: String) -> Result<crate::missions::Mission, String> {
-    state.missions.pause(state.inner(), &id)
-}
-
-#[tauri::command]
-pub fn mission_resume(state: Shared<'_>, id: String) -> Result<crate::missions::Mission, String> {
-    state.missions.clone().resume(state.inner(), &id)
-}
-
-#[tauri::command]
-pub fn mission_stop(state: Shared<'_>, id: String) -> Result<crate::missions::Mission, String> {
-    state.missions.stop(state.inner(), &id)
 }
 
 fn estimate_tokens(text: &str) -> u64 {

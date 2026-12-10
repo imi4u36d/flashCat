@@ -64,7 +64,7 @@ pub fn installed_models(paths: &Paths, engine: &str, layout: ModelLayout) -> Vec
     let mut rows = installed_models_with_drafts(paths, engine, layout);
     // DFlash2 draft heads are auxiliary weights, not launch targets. The model
     // page offers them from a main model's draft menu instead of as a model.
-    rows.retain(|row| !is_draft_model(&row.id));
+    rows.retain(|row| !is_draft_model(&row.id) && !is_marked_draft(Path::new(&row.path)));
     rows
 }
 
@@ -475,6 +475,12 @@ pub fn is_draft_model(id: &str) -> bool {
     base.to_ascii_lowercase().contains("dflash")
 }
 
+/// A repository installed through the model square's draft entry, which does
+/// not have to carry `DFlash2` in its name.
+fn is_marked_draft(path: &Path) -> bool {
+    path.join(crate::downloads::DRAFT_MARKER).is_file()
+}
+
 fn has_weight_file(path: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(path) else {
         return false;
@@ -579,7 +585,11 @@ fn installed_drafts(paths: &Paths, engine: &str, layout: ModelLayout) -> Vec<(St
                             continue;
                         };
                         let id = format!("{owner_name}/{repo_name}");
-                        if !is_draft_model(&id) {
+                        if repo_path
+                            .join(crate::downloads::INCOMPLETE_MARKER)
+                            .is_file()
+                            || (!is_draft_model(&id) && !is_marked_draft(&repo_path))
+                        {
                             continue;
                         }
                         if let Some(directory) = draft_directory(&repo_path) {
@@ -597,7 +607,9 @@ fn installed_drafts(paths: &Paths, engine: &str, layout: ModelLayout) -> Vec<(St
                     let Some(name) = clean_name(&path) else {
                         continue;
                     };
-                    if !is_draft_model(&name) {
+                    if path.join(crate::downloads::INCOMPLETE_MARKER).is_file()
+                        || (!is_draft_model(&name) && !is_marked_draft(&path))
+                    {
                         continue;
                     }
                     if let Some(directory) = draft_directory(&path) {
@@ -1001,13 +1013,18 @@ pub fn draft_options(
     };
 
     let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
-    if let Some(path) = automatic.as_ref() {
+    // The model's own draft child and an assembly's baked-in head are already
+    // represented by the automatic row, so they are not repeated. A standalone
+    // repository installed from the model square is different: list it too, so
+    // a freshly downloaded head is visible and can be pinned explicitly.
+    if let Some(path) = automatic.as_ref().filter(|_| auto_kind != "installed") {
         seen.insert(path.clone());
     }
     let mut options = Vec::new();
     for row in installed_models_with_drafts(paths, engine, layout) {
         let row_path = PathBuf::from(&row.path);
-        let candidate = if is_draft_model(&row.id) {
+        let draft_row = is_draft_model(&row.id) || is_marked_draft(&row_path);
+        let candidate = if draft_row {
             draft_directory(&row_path)
         } else {
             draft_child(&row_path)
@@ -1018,7 +1035,6 @@ pub fn draft_options(
         if !seen.insert(candidate.clone()) {
             continue;
         }
-        let draft_row = is_draft_model(&row.id);
         options.push(DraftOptionView {
             id: candidate.display().to_string(),
             label: if draft_row {
@@ -1782,6 +1798,28 @@ mod tests {
     }
 
     #[test]
+    fn marked_draft_is_hidden_and_offered_without_a_dflash_name() {
+        let (root, paths) = temp_paths();
+        let main = paths.models_dir("splash").join("acme/main");
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::write(main.join("model.gguf"), b"main").unwrap();
+        let head = paths.models_dir("splash").join("acme/release-head");
+        write_draft(&head);
+        std::fs::write(head.join(crate::downloads::DRAFT_MARKER), b"dflash2").unwrap();
+
+        let visible = installed_models(&paths, "splash", ModelLayout::Nested);
+        assert_eq!(visible.len(), 1, "{visible:?}");
+        assert_eq!(visible[0].id, "acme/main");
+
+        let options = draft_options(&paths, "splash", "acme/main", None, None);
+        assert!(options.options.iter().any(|option| {
+            option.path == head.display().to_string() && option.kind == "installed"
+        }));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn splash_arguments_respect_auto_off_and_custom_draft() {
         let (root, paths) = temp_paths();
         let main = paths.models_dir("splash").join("acme/main");
@@ -1918,10 +1956,17 @@ mod tests {
         assert!(!args.iter().any(|arg| arg == "--draft"));
 
         let options = draft_options(&paths, "splash", model, None, None);
-        let automatic = options.automatic.unwrap();
+        let automatic = options.automatic.as_ref().unwrap();
         assert_eq!(automatic.path, head.display().to_string());
         assert_eq!(automatic.kind, "installed");
         assert_eq!(automatic.label, "已安装的草稿头");
+        assert!(
+            options
+                .options
+                .iter()
+                .any(|option| option.path == head.display().to_string()),
+            "{options:?}"
+        );
 
         std::fs::remove_dir_all(root).unwrap();
     }

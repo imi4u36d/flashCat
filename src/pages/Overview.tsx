@@ -352,11 +352,6 @@ export function OverviewPage() {
     prefill.value ??
     (lastPrefillTps !== null && lastPrefillTps > 0.05 ? lastPrefillTps : null);
 
-  const oldestElapsed = useMemo(() => {
-    if (!active.length) return null;
-    return active.reduce((oldest, row) => Math.max(oldest, row.elapsed), 0);
-  }, [active]);
-
   const cacheHitInfo = useMemo<{
     rate: number | null;
     source: "engine" | "recent" | null;
@@ -1035,73 +1030,37 @@ export function OverviewPage() {
             </div>
           </section>
 
-          {/* KV 缓存 & 实时队列 */}
+          {/* KV 缓存 */}
           <section
-            className="overview-card flex min-h-0 flex-col justify-between rounded-[14px] px-4 py-3"
+            className="overview-card flex min-h-0 flex-col rounded-[14px] px-4 py-3"
           >
-            <div className="grid grid-cols-2 gap-3">
-              {/* KV 缓存命中 */}
-              <div className="min-w-0">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="pt-0.5 text-[11.5px] font-medium text-ink3">
-                    <span>KV 缓存</span>
-                  </div>
-                  <ShareRing
-                    share={cacheHitInfo.rate ?? 0}
-                    color={accent}
-                    size={38}
-                    label={
-                      cacheHitInfo.rate !== null
-                        ? `${Math.round(cacheHitInfo.rate * 100)}`
-                        : "—"
-                    }
-                  />
-                </div>
-                <div className="mt-1.5 flex items-baseline gap-1">
-                  <span
-                    className={cx(
-                      "num text-[24px] leading-none font-semibold tracking-[-0.03em]",
-                      cacheHitInfo.rate !== null ? "text-ink" : "text-ink3",
-                    )}
-                  >
-                    {cacheHitInfo.rate !== null
-                      ? `${Math.round(cacheHitInfo.rate * 100)}%`
-                      : "—"}
-                  </span>
-                </div>
+            <div className="flex items-start justify-between gap-2">
+              <div className="pt-0.5 text-[11.5px] font-medium text-ink3">
+                <span>KV 缓存</span>
               </div>
-
-              {/* 实时队列 */}
-              <div className="min-w-0 border-l border-line/70 pl-3">
-                <div className="flex items-center justify-between gap-1 text-[11.5px] font-medium text-ink3">
-                  <span>请求队列</span>
-                  {activeCount > 0 ? (
-                    <PulseDot color="var(--good)" size={5} active />
-                  ) : null}
-                </div>
-                <div className="mt-1.5 flex items-baseline gap-1">
-                  <span
-                    className={cx(
-                      "num text-[24px] leading-none font-semibold tracking-[-0.03em]",
-                      activeCount > 0 ? "text-ink" : "text-ink3",
-                    )}
-                  >
-                    {activeCount}
-                  </span>
-                  <span className="text-[11px] font-medium text-ink3">进行中</span>
-                </div>
-                <div className="mt-1.5 truncate text-[10.5px] text-ink3">
-                  {running
-                    ? waitingCount > 0
-                      ? `${waitingCount} 个排队中`
-                      : oldestElapsed !== null
-                        ? `最久 ${duration(oldestElapsed)}`
-                        : "队列空闲"
-                    : "未启动"}
-                </div>
-              </div>
+              <ShareRing
+                share={cacheHitInfo.rate ?? 0}
+                color={accent}
+                size={38}
+                label={
+                  cacheHitInfo.rate !== null
+                    ? `${Math.round(cacheHitInfo.rate * 100)}`
+                    : "—"
+                }
+              />
             </div>
-
+            <div className="mt-1.5 flex items-baseline gap-1">
+              <span
+                className={cx(
+                  "num text-[24px] leading-none font-semibold tracking-[-0.03em]",
+                  cacheHitInfo.rate !== null ? "text-ink" : "text-ink3",
+                )}
+              >
+                {cacheHitInfo.rate !== null
+                  ? `${Math.round(cacheHitInfo.rate * 100)}%`
+                  : "—"}
+              </span>
+            </div>
           </section>
         </div>
 

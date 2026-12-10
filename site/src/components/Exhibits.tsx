@@ -5,15 +5,15 @@ import {SectionHead, cx} from './ui';
 
 const LETTERS = ['A', 'B', 'C'];
 
-export function Plates() {
+export function Exhibits() {
   const {copy} = useI18n();
   const [active, setActive] = useState(0);
 
   return (
     <section className="section" id="plates">
-      <SectionHead code="03" title={copy.plates.title} lead={copy.plates.lead} />
+      <SectionHead code="03" title={copy.exhibits.title} lead={copy.exhibits.lead} />
       <div className="tabs" role="tablist" data-reveal>
-        {copy.plates.labels.map((label, index) => (
+        {copy.exhibits.labels.map((label, index) => (
           <button
             key={label}
             type="button"
@@ -34,12 +34,12 @@ export function Plates() {
           >
             <img
               src={shot.src}
-              alt={`${copy.plates.altPrefix}${copy.plates.labels[index]}`}
+              alt={`${copy.exhibits.altPrefix}${copy.exhibits.labels[index]}`}
               width={shot.width}
               height={shot.height}
               loading="lazy"
             />
-            <figcaption>{copy.plates.captions[index]}</figcaption>
+            <figcaption>{copy.exhibits.captions[index]}</figcaption>
           </figure>
         ))}
       </div>

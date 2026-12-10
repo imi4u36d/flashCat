@@ -1,6 +1,7 @@
 import {LANGS, LANG_META, type Lang} from '../copy';
 import {useI18n} from '../i18n';
 import {LINKS} from '../data';
+import {useClock} from './ui';
 
 const SECTIONS = [
   {code: '01', id: 'engines', key: 'engines'},
@@ -11,12 +12,13 @@ const SECTIONS = [
 
 export function Nav({downloadUrl}: {downloadUrl: string}) {
   const {lang, copy, setLang} = useI18n();
+  const clock = useClock();
 
   return (
     <header className="nav">
       <div className="nav-inner">
         <a className="nav-brand" href="#top">
-          <img src={LINKS.icon} alt="" width={22} height={22} />
+          <img src={LINKS.icon} alt="" width={20} height={20} />
           flashCat
         </a>
         <nav className="nav-links" aria-label={copy.ui.nav}>
@@ -27,6 +29,7 @@ export function Nav({downloadUrl}: {downloadUrl: string}) {
             </a>
           ))}
         </nav>
+        <span className="nav-clock">{clock}</span>
         <div className="nav-actions">
           <select
             className="lang-select"

@@ -13,6 +13,40 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+// 逐字翻转落下，像出发牌换字；reduced motion 下不翻。
+export function FlipText({
+  text,
+  stagger = 18,
+  delay = 0,
+}: {
+  text: string;
+  stagger?: number;
+  delay?: number;
+}) {
+  return (
+    <>
+      {[...text].map((char, index) => (
+        <span
+          className="flip-cell"
+          key={`${index}-${char}`}
+          style={{animationDelay: `${delay + index * stagger}ms`}}
+        >
+          {char === ' ' ? '\u00a0' : char}
+        </span>
+      ))}
+    </>
+  );
+}
+
+export function useClock(): string {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now.toLocaleTimeString('en-GB', {hour12: false});
+}
+
 // Sections fade in once as they enter the viewport; reduced motion skips it.
 export function useReveal() {
   useEffect(() => {

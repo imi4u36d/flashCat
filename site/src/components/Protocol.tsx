@@ -3,9 +3,8 @@ import {useI18n} from '../i18n';
 import {BASE_URL, CURL_SAMPLE} from '../data';
 import {SectionHead, copyText, useCopyFlash} from './ui';
 
-// 流式演示：把一段回答逐字打出来，带光标。明确标成演示，
-// 不发任何请求；reduced motion 下直接给全文。
-function DemoStream({prompt, reply}: {prompt: string; reply: string}) {
+// 流式演示：把回复逐字打印在票据上；明确标记为演示，不发请求。
+function TicketStream({prompt, reply}: {prompt: string; reply: string}) {
   const [shown, setShown] = useState(0);
 
   useEffect(() => {
@@ -26,7 +25,7 @@ function DemoStream({prompt, reply}: {prompt: string; reply: string}) {
   }, [reply]);
 
   return (
-    <div className="demo-body">
+    <div className="ticket-body">
       <span className="q">› {prompt}</span>
       {'\n'}
       {reply.slice(0, shown)}
@@ -35,17 +34,18 @@ function DemoStream({prompt, reply}: {prompt: string; reply: string}) {
   );
 }
 
-export function Api() {
+export function Protocol() {
   const {copy} = useI18n();
   const [flashed, flash] = useCopyFlash();
+  const gateway = BASE_URL.replace(/^https?:\/\//, '').replace(/\/v1$/, '');
 
   return (
     <section className="section" id="api">
-      <SectionHead code="04" title={copy.api.title} lead={copy.api.lead} />
-      <div className="api-grid">
+      <SectionHead code="04" title={copy.protocol.title} lead={copy.protocol.lead} />
+      <div className="protocol-grid">
         <div data-reveal>
           <div className="copybar">
-            <span className="copybar-label">{copy.api.baseLabel}</span>
+            <span className="copybar-label">{copy.protocol.baseLabel}</span>
             <code className="copybar-value">{BASE_URL}</code>
             <button
               type="button"
@@ -59,7 +59,7 @@ export function Api() {
           </div>
           <table className="endpoint-table">
             <tbody>
-              {copy.api.endpoints.map((endpoint) => (
+              {copy.protocol.endpoints.map((endpoint) => (
                 <tr key={endpoint.path}>
                   <td>{endpoint.method}</td>
                   <td>{endpoint.path}</td>
@@ -69,25 +69,35 @@ export function Api() {
             </tbody>
           </table>
           <p className="section-note">
-            {copy.api.clientsLabel}: {copy.api.clients.join(' · ')}
+            {copy.protocol.clientsLabel}: {copy.protocol.clients.join(' · ')}
           </p>
         </div>
         <div data-reveal>
-          <div className="demo">
-            <div className="demo-bar">
-              <span className="tag">{copy.ui.demo}</span>
+          <div className="ticket">
+            <div className="ticket-head">
+              <strong>{copy.protocol.ticketTitle}</strong>
               <span>POST /v1/chat/completions</span>
             </div>
-            <DemoStream prompt={copy.api.demoPrompt} reply={copy.api.demoReply} />
+            <dl className="ticket-fields">
+              <dt>{copy.protocol.from}</dt>
+              <dd>{copy.protocol.to} · {gateway}</dd>
+              <dt>{copy.protocol.modelLabel}</dt>
+              <dd>Qwen3-30B-A3B-4bit</dd>
+              <dt>{copy.protocol.streamLabel}</dt>
+              <dd>true</dd>
+              <dt>{copy.protocol.promptLabel}</dt>
+              <dd>{copy.protocol.prompt}</dd>
+            </dl>
+            <TicketStream prompt={copy.protocol.prompt} reply={copy.protocol.reply} />
           </div>
-          <p className="section-note">{copy.api.demoNote}</p>
+          <p className="section-note">{copy.protocol.note}</p>
           <div className="code-block">
-            <div className="code-bar">{copy.api.sampleBar}</div>
+            <div className="code-bar">{copy.protocol.sampleBar}</div>
             <pre>
               <code>{CURL_SAMPLE}</code>
             </pre>
           </div>
-          <p className="section-note">{copy.api.sampleNote}</p>
+          <p className="section-note">{copy.protocol.sampleNote}</p>
         </div>
       </div>
     </section>

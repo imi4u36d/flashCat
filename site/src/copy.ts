@@ -13,14 +13,7 @@ export const LANG_META: Record<
 
 export interface Copy {
   meta: {title: string; description: string; ogTitle: string; ogDescription: string};
-  ui: {
-    copy: string;
-    copied: string;
-    language: string;
-    nav: string;
-    live: string;
-    demo: string;
-  };
+  ui: {copy: string; copied: string; language: string; nav: string; live: string};
   nav: {engines: string; spec: string; plates: string; api: string; download: string};
   hero: {
     kicker: string;
@@ -30,40 +23,42 @@ export interface Copy {
     github: string;
     note: string;
     versionNote: string;
-    log: {label: string; value: string}[];
-    path: {client: string; gateway: string; engine: string; model: string};
-    imageAlt: string;
+    versionLabel: string;
+    caption: string;
   };
-  engines: {
+  board: {
     title: string;
     lead: string;
-    rows: string[];
+    head: {engine: string; port: string; mode: string; id: string; status: string};
     hot: string;
     restart: string;
+    ready: string;
+    standby: string;
   };
-  spec: {
-    title: string;
-    lead: string;
-    items: {title: string; body: string}[];
-  };
-  plates: {
+  spec: {title: string; lead: string; items: {title: string; body: string}[]};
+  exhibits: {
     title: string;
     lead: string;
     labels: string[];
     captions: string[];
     altPrefix: string;
   };
-  api: {
+  protocol: {
     title: string;
     lead: string;
     baseLabel: string;
     endpoints: {method: string; path: string; label: string}[];
     clientsLabel: string;
     clients: string[];
-    demoTitle: string;
-    demoPrompt: string;
-    demoReply: string;
-    demoNote: string;
+    ticketTitle: string;
+    from: string;
+    to: string;
+    modelLabel: string;
+    streamLabel: string;
+    promptLabel: string;
+    prompt: string;
+    reply: string;
+    note: string;
     sampleBar: string;
     sampleNote: string;
   };
@@ -91,9 +86,9 @@ export const copy: Record<Lang, Copy> = {
     meta: {
       title: 'flashCat — Mac 上的本地模型控制台 · flashXLab',
       description:
-        '一台 Mac、四个引擎、一个地址：装引擎、下模型、对话，并对外提供 OpenAI 与 Claude 接口。模型与数据留在本机。',
+        '一台 Mac、四个引擎、一个出发牌：装引擎、下模型、对话，并对外提供 OpenAI 与 Claude 接口。模型与数据留在本机。',
       ogTitle: 'flashCat — Mac 上的本地模型控制台',
-      ogDescription: '一台 Mac、四个引擎、一个地址，全部本地运行。',
+      ogDescription: '一台 Mac、四个引擎、一个出发牌，全部本地运行。',
     },
     ui: {
       copy: '复制',
@@ -101,17 +96,10 @@ export const copy: Record<Lang, Copy> = {
       language: '语言',
       nav: '章节导航',
       live: '实时',
-      demo: '演示',
     },
-    nav: {
-      engines: '引擎',
-      spec: '规格',
-      plates: '图版',
-      api: '接口',
-      download: '下载',
-    },
+    nav: {engines: '出发牌', spec: '规格', plates: '图版', api: '票据', download: '下载'},
     hero: {
-      kicker: '技术规格',
+      kicker: '出发牌',
       title: ['一台 Mac，', '四个引擎，', '一个地址。'],
       lead:
         '安装引擎、下载模型、对话，并把本机变成任何客户端都能接入的 OpenAI 与 Claude 接口。模型与数据留在这台 Mac 上。',
@@ -119,26 +107,17 @@ export const copy: Record<Lang, Copy> = {
       github: 'GitHub',
       note: '免费，MIT 许可。',
       versionNote: '版本号实时读取 GitHub Releases',
-      log: [
-        {label: '网关', value: '127.0.0.1:9000'},
-        {label: '引擎', value: 'oMLX :8100'},
-        {label: '模型', value: 'Qwen3-30B-A3B-4bit'},
-        {label: '解码', value: '41.6 tok/s'},
-      ],
-      path: {client: '客户端', gateway: '网关', engine: '引擎', model: '模型'},
-      imageAlt: 'flashCat 概览页截图',
+      versionLabel: 'LIVE VERSION',
+      caption: '四班引擎，一个网关，一个地址。',
     },
-    engines: {
-      title: '四个运行时',
-      lead: '端口按引擎分段；网关固定 9000，换引擎不改地址。',
-      rows: [
-        '单模型 GGUF 运行时，支持 DFlash2 草稿头与视觉。',
-        '通用 MLX 引擎，多模型热切换，MTP / DFlash2 按模型配置。',
-        'Qwen MTP 投机解码的单模型运行时。',
-        '原生 MLX / GGUF 引擎，支持图像与语音模型，无需 Python。',
-      ],
+    board: {
+      title: '出发牌',
+      lead: '每个引擎一个端口，网关固定 9000。状态为演示。',
+      head: {engine: '引擎', port: '端口', mode: '切换', id: 'ID', status: '状态'},
       hot: '热切换',
-      restart: '重启切换',
+      restart: '重启',
+      ready: '就绪',
+      standby: '待命',
     },
     spec: {
       title: '规格',
@@ -152,7 +131,7 @@ export const copy: Record<Lang, Copy> = {
         {title: '数据', body: '设置、对话与权重都在 ~/Library/Application Support/flashCat；接口只监听回环地址。'},
       ],
     },
-    plates: {
+    exhibits: {
       title: '图版',
       lead: '截图由应用代码渲染，与运行中一致。',
       labels: ['对话', '概览', '设置'],
@@ -163,8 +142,8 @@ export const copy: Record<Lang, Copy> = {
       ],
       altPrefix: 'flashCat 图版：',
     },
-    api: {
-      title: '本机接口',
+    protocol: {
+      title: '票据',
       lead: 'OpenAI 与 Claude 客户端填上地址即可用，Key 任意。',
       baseLabel: 'Base URL',
       endpoints: [
@@ -174,11 +153,15 @@ export const copy: Record<Lang, Copy> = {
       ],
       clientsLabel: '可用客户端',
       clients: ['Cursor', 'Zed', 'Continue', 'Claude Code', 'Open WebUI', 'Cherry Studio'],
-      demoTitle: '流式演示',
-      demoPrompt: '这台机器上你能做什么？',
-      demoReply:
-        '我可以装引擎、下模型、回答问题——都在这台 Mac 上完成，不出本机。',
-      demoNote: '演示 · 非真实请求',
+      ticketTitle: '请求票据',
+      from: '客户端',
+      to: '网关',
+      modelLabel: '模型',
+      streamLabel: '流式',
+      promptLabel: '消息',
+      prompt: '这台机器上你能做什么？',
+      reply: '我可以装引擎、下模型、回答问题——都在这台 Mac 上完成，不出本机。',
+      note: '演示 · 非真实请求',
       sampleBar: 'curl',
       sampleNote: '流式、用量与错误按原协议返回。',
     },
@@ -193,7 +176,7 @@ export const copy: Record<Lang, Copy> = {
     footer: {
       product: '章节',
       resources: '资源',
-      links: {engines: '引擎', spec: '规格', plates: '图版', api: '接口', download: '下载'},
+      links: {engines: '出发牌', spec: '规格', plates: '图版', api: '票据', download: '下载'},
       releases: '更新日志',
       issues: '问题反馈',
       local: '模型、对话与权重都留在本机。',
@@ -205,9 +188,9 @@ export const copy: Record<Lang, Copy> = {
     meta: {
       title: 'flashCat — local model console for Mac · flashXLab',
       description:
-        'One Mac, four engines, one address: install runtimes, download models, chat, and serve OpenAI and Claude APIs. Models and data stay local.',
+        'One Mac, four engines, one departure board: install runtimes, download models, chat, and serve OpenAI and Claude APIs. Models and data stay local.',
       ogTitle: 'flashCat — local model console for Mac',
-      ogDescription: 'One Mac, four engines, one address. Everything runs locally.',
+      ogDescription: 'One Mac, four engines, one departure board. Everything runs locally.',
     },
     ui: {
       copy: 'Copy',
@@ -215,17 +198,10 @@ export const copy: Record<Lang, Copy> = {
       language: 'Language',
       nav: 'Section navigation',
       live: 'live',
-      demo: 'demo',
     },
-    nav: {
-      engines: 'Engines',
-      spec: 'Spec',
-      plates: 'Plates',
-      api: 'API',
-      download: 'Download',
-    },
+    nav: {engines: 'Board', spec: 'Spec', plates: 'Plates', api: 'Ticket', download: 'Download'},
     hero: {
-      kicker: 'SPECIMEN',
+      kicker: 'DEPARTURE BOARD',
       title: ['One Mac,', 'four engines,', 'one address.'],
       lead:
         'Install runtimes, download models, chat, and serve OpenAI and Claude APIs from the same machine. Models and data stay on this Mac.',
@@ -233,26 +209,17 @@ export const copy: Record<Lang, Copy> = {
       github: 'GitHub',
       note: 'Free, MIT licensed.',
       versionNote: 'Version read live from GitHub Releases',
-      log: [
-        {label: 'gateway', value: '127.0.0.1:9000'},
-        {label: 'engine', value: 'oMLX :8100'},
-        {label: 'model', value: 'Qwen3-30B-A3B-4bit'},
-        {label: 'decode', value: '41.6 tok/s'},
-      ],
-      path: {client: 'Client', gateway: 'Gateway', engine: 'Engine', model: 'Model'},
-      imageAlt: 'flashCat overview screenshot',
+      versionLabel: 'LIVE VERSION',
+      caption: 'Four engines, one gateway, one address.',
     },
-    engines: {
-      title: 'Four runtimes',
-      lead: 'Ports are segmented per engine; the gateway stays on 9000, so switching engines never changes the address.',
-      rows: [
-        'Single-model GGUF runtime with DFlash2 draft heads and vision.',
-        'General MLX engine with hot model switching; MTP / DFlash2 per model.',
-        'Single-model runtime for Qwen MTP speculative decoding.',
-        'Native MLX / GGUF engine with image and speech models, no Python.',
-      ],
+    board: {
+      title: 'Departures',
+      lead: 'One port per engine, gateway fixed at 9000. Statuses are demo values.',
+      head: {engine: 'ENGINE', port: 'PORT', mode: 'MODE', id: 'ID', status: 'STATUS'},
       hot: 'hot switch',
       restart: 'restart',
+      ready: 'ready',
+      standby: 'standby',
     },
     spec: {
       title: 'Spec',
@@ -266,7 +233,7 @@ export const copy: Record<Lang, Copy> = {
         {title: 'Data', body: 'Settings, conversations and weights live in ~/Library/Application Support/flashCat; the API only listens on loopback.'},
       ],
     },
-    plates: {
+    exhibits: {
       title: 'Plates',
       lead: 'Screenshots are rendered from the app code, same as running.',
       labels: ['Chat', 'Overview', 'Settings'],
@@ -277,8 +244,8 @@ export const copy: Record<Lang, Copy> = {
       ],
       altPrefix: 'flashCat plate: ',
     },
-    api: {
-      title: 'Local API',
+    protocol: {
+      title: 'Ticket',
       lead: 'Point any OpenAI or Claude client at it; the key can be anything.',
       baseLabel: 'Base URL',
       endpoints: [
@@ -288,11 +255,15 @@ export const copy: Record<Lang, Copy> = {
       ],
       clientsLabel: 'Works with',
       clients: ['Cursor', 'Zed', 'Continue', 'Claude Code', 'Open WebUI', 'Cherry Studio'],
-      demoTitle: 'Streaming demo',
-      demoPrompt: 'What can you do on this machine?',
-      demoReply:
-        'I can install engines, download models and answer questions — all on this Mac, nothing leaves it.',
-      demoNote: 'demo · not a real request',
+      ticketTitle: 'Request ticket',
+      from: 'CLIENT',
+      to: 'GATEWAY',
+      modelLabel: 'MODEL',
+      streamLabel: 'STREAM',
+      promptLabel: 'MESSAGE',
+      prompt: 'What can you do on this machine?',
+      reply: 'I can install engines, download models and answer questions — all on this Mac, nothing leaves it.',
+      note: 'demo · not a real request',
       sampleBar: 'curl',
       sampleNote: 'Streaming, usage and errors follow the original protocols.',
     },
@@ -307,7 +278,7 @@ export const copy: Record<Lang, Copy> = {
     footer: {
       product: 'Sections',
       resources: 'Resources',
-      links: {engines: 'Engines', spec: 'Spec', plates: 'Plates', api: 'API', download: 'Download'},
+      links: {engines: 'Board', spec: 'Spec', plates: 'Plates', api: 'Ticket', download: 'Download'},
       releases: 'Releases',
       issues: 'Issues',
       local: 'Models, conversations and weights stay on this machine.',
@@ -319,9 +290,9 @@ export const copy: Record<Lang, Copy> = {
     meta: {
       title: 'flashCat — Mac 上面的ローカルモデルコンソール · flashXLab',
       description:
-        'Mac 1台、エンジン4つ、アドレス1つ：ランタイム导入、モデル取得、チャット、OpenAI と Claude API の提供。モデルとデータは手元に残る。',
+        'Mac 1台、エンジン4つ、ひとつの出発ボード：ランタイムの导入、モデル取得、チャット、OpenAI と Claude API の提供。モデルとデータは手元に残る。',
       ogTitle: 'flashCat — Mac 上面的ローカルモデルコンソール',
-      ogDescription: 'Mac 1台、エンジン4つ、アドレス1つ。すべてローカルで動く。',
+      ogDescription: 'Mac 1台、エンジン4つ、出発ボードひとつ。すべてローカルで動く。',
     },
     ui: {
       copy: 'コピー',
@@ -329,17 +300,10 @@ export const copy: Record<Lang, Copy> = {
       language: '言語',
       nav: 'セクションナビ',
       live: 'ライブ',
-      demo: 'デモ',
     },
-    nav: {
-      engines: 'エンジン',
-      spec: '仕様',
-      plates: 'プレート',
-      api: 'API',
-      download: 'ダウンロード',
-    },
+    nav: {engines: 'ボード', spec: '仕様', plates: 'プレート', api: 'チケット', download: 'ダウンロード'},
     hero: {
-      kicker: '技術仕様',
+      kicker: '出発ボード',
       title: ['Mac 1台、', 'エンジン4つ、', 'アドレス1つ。'],
       lead:
         'ランタイムの导入、モデルの取得、チャット、そして同じマシンから OpenAI と Claude API を提供する。モデルとデータはこの Mac に残る。',
@@ -347,26 +311,17 @@ export const copy: Record<Lang, Copy> = {
       github: 'GitHub',
       note: '無料、MIT ライセンス。',
       versionNote: 'バージョンは GitHub Releases からリアルタイムに取得',
-      log: [
-        {label: 'ゲートウェイ', value: '127.0.0.1:9000'},
-        {label: 'エンジン', value: 'oMLX :8100'},
-        {label: 'モデル', value: 'Qwen3-30B-A3B-4bit'},
-        {label: 'デコード', value: '41.6 tok/s'},
-      ],
-      path: {client: 'クライアント', gateway: 'ゲートウェイ', engine: 'エンジン', model: 'モデル'},
-      imageAlt: 'flashCat 概要ページのスクリーンショット',
+      versionLabel: 'LIVE VERSION',
+      caption: 'エンジン4つ、ゲートウェイ1つ、アドレス1つ。',
     },
-    engines: {
-      title: '4 つのランタイム',
-      lead: 'ポートはエンジンごとに分割。ゲートウェイは 9000 固定で、エンジンを切り替えてもアドレスは変わらない。',
-      rows: [
-        '単一モデルの GGUF ランタイム。DFlash2 ドラフトヘッドとビジョンに対応。',
-        '汎用 MLX エンジン。複数モデルのホット切替、MTP / DFlash2 はモデルごと。',
-        'Qwen MTP 投机 decoding 专用的单模型ランタイム。',
-        'ネイティブ MLX / GGUF エンジン。画像と音声モデルに対応、Python 不要。',
-      ],
+    board: {
+      title: '出発ボード',
+      lead: 'エンジンごとに 1 ポート、ゲートウェイは 9000 固定。ステータスはデモ値。',
+      head: {engine: 'エンジン', port: 'ポート', mode: '切替', id: 'ID', status: '状態'},
       hot: 'ホット切替',
       restart: '再起動',
+      ready: '準備完了',
+      standby: '待機',
     },
     spec: {
       title: '仕様',
@@ -380,7 +335,7 @@ export const copy: Record<Lang, Copy> = {
         {title: 'データ', body: '設定、会話、重みは ~/Library/Application Support/flashCat に。API はループバックのみでリッスン。'},
       ],
     },
-    plates: {
+    exhibits: {
       title: 'プレート',
       lead: 'スクリーンショットはアプリのコードからレンダリングしており、実行中と同一。',
       labels: ['チャット', '概要', '設定'],
@@ -391,8 +346,8 @@ export const copy: Record<Lang, Copy> = {
       ],
       altPrefix: 'flashCat プレート：',
     },
-    api: {
-      title: 'ローカル API',
+    protocol: {
+      title: 'チケット',
       lead: 'OpenAI または Claude クライアントにアドレスを設定するだけ。キーは何でもよい。',
       baseLabel: 'Base URL',
       endpoints: [
@@ -402,11 +357,15 @@ export const copy: Record<Lang, Copy> = {
       ],
       clientsLabel: '対応クライアント',
       clients: ['Cursor', 'Zed', 'Continue', 'Claude Code', 'Open WebUI', 'Cherry Studio'],
-      demoTitle: 'ストリーミング・デモ',
-      demoPrompt: 'このマシンでできることは？',
-      demoReply:
-        'エンジンの导入、モデルの取得、質問への回答——すべてこの Mac 上で完結します。',
-      demoNote: 'デモ · 実際のリクエストではありません',
+      ticketTitle: 'リクエスト・チケット',
+      from: 'クライアント',
+      to: 'ゲートウェイ',
+      modelLabel: 'モデル',
+      streamLabel: 'ストリーム',
+      promptLabel: 'メッセージ',
+      prompt: 'このマシンでできることは？',
+      reply: 'エンジンの导入、モデルの取得、質問への回答——すべてこの Mac 上で完結します。',
+      note: 'デモ · 実際のリクエストではありません',
       sampleBar: 'curl',
       sampleNote: 'ストリーミング、使用量、エラーは元のプロトコルに従う。',
     },
@@ -421,7 +380,7 @@ export const copy: Record<Lang, Copy> = {
     footer: {
       product: 'セクション',
       resources: 'リソース',
-      links: {engines: 'エンジン', spec: '仕様', plates: 'プレート', api: 'API', download: 'ダウンロード'},
+      links: {engines: 'ボード', spec: '仕様', plates: 'プレート', api: 'チケット', download: 'ダウンロード'},
       releases: '更新履歴',
       issues: '問題報告',
       local: 'モデル、会話、重みはすべて手元に残る。',

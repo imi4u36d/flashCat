@@ -77,8 +77,8 @@ async function checkOverflow(page, label) {
   const heroTitle = await page.locator('.hero-title').innerText();
   if (!heroTitle.includes('一个地址')) problems.push(`zh hero title wrong: ${heroTitle}`);
 
-  if ((await page.locator('.path-svg').count()) !== 1) {
-    problems.push('signal path diagram missing');
+  if ((await page.locator('.board-row').count()) !== 4) {
+    problems.push('expected 4 departure rows');
   }
 
   // plate switching swaps the visible screenshot
@@ -146,7 +146,7 @@ async function checkOverflow(page, label) {
 // ------------------------------------------------------------- direct /en/ load
 {
   const {context, page} = await open(1280, 800, `${BASE}en/`);
-  const text = await page.locator('.hero-title').innerText();
+  const text = (await page.locator('.hero-title').innerText()).replace(/\u00a0/g, ' ');
   if (!/one address/i.test(text)) problems.push(`/en/ hero not English: ${text}`);
   await context.close();
 }

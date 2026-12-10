@@ -1,16 +1,16 @@
 import {useI18n} from '../i18n';
 import {LINKS} from '../data';
 import type {Release} from '../release';
-import {SectionHead} from './ui';
+import {FlipText, SectionHead} from './ui';
 
 export function Download({release}: {release: Release}) {
   const {copy} = useI18n();
 
   return (
-    <section className="section section--download" id="download">
+    <section className="section" id="download">
       <SectionHead code="05" title={copy.download.title} lead={copy.download.lead} />
-      <p className="download-version" data-reveal>
-        flashCat {release.version}
+      <p className="download-version" key={release.version}>
+        <FlipText text={`flashCat ${release.version}`} stagger={28} />
       </p>
       {release.date ? (
         <p className="download-date" data-reveal>

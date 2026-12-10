@@ -601,7 +601,7 @@ export function OverviewPage() {
                 }}
               >
                 {model ? (
-                  <FamilyMark id={model} hint={selectedRow?.family} size={38} />
+                  <FamilyMark id={model} hint={selectedRow?.family} size={38} bare />
                 ) : engine ? (
                   <EngineMark
                     engine={engine.id}

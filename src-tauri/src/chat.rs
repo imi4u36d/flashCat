@@ -650,7 +650,7 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     while let Some(cause) = source {
         let text = cause.to_string();
         if !text.is_empty() && !message.contains(&text) {
-            message.push_str("：");
+            message.push('：');
             message.push_str(&text);
         }
         source = cause.source();

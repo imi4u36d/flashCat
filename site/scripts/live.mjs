@@ -1,0 +1,10 @@
+import {chromium} from 'playwright';
+const browser = await chromium.launch();
+const ctx = await browser.newContext({viewport: {width: 1440, height: 900}});
+const page = await ctx.newPage();
+const resp = await page.goto('https://flashxlab.com/', {waitUntil: 'domcontentloaded'});
+console.log('status', resp.status(), 'title', await page.title());
+await page.waitForTimeout(2500);
+console.log('h1', await page.locator('h1').first().textContent().catch(() => 'none'));
+await page.screenshot({path: 'shots/live.png'});
+await browser.close();

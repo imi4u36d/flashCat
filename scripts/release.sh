@@ -76,8 +76,8 @@ fi
 
 command -v gh >/dev/null 2>&1 || { echo "error: gh is required" >&2; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "error: gh 未登录" >&2; exit 1; }
-if git rev-parse --verify "$TAG" >/dev/null 2>&1; then
-    echo "error: tag $TAG 已存在" >&2
+if gh release view "$TAG" >/dev/null 2>&1; then
+    echo "error: release $TAG already exists" >&2
     exit 1
 fi
 
@@ -130,16 +130,17 @@ PREV="$(git tag --list 'v*' --sort=-v:refname | grep -v "^$TAG$" | head -1 || tr
 notes_args
 scripts/release-notes.sh "$VERSION" "${NOTES_ARGS[@]}" > "$STAGE/notes.md"
 
-git tag "$TAG"
+git rev-parse --verify "$TAG" >/dev/null 2>&1 || git tag "$TAG"
 ASSETS=("$STAGE/flashCat-$VERSION.dmg")
 if [ -e "$STAGE/flashCat-$VERSION.pkg" ]; then ASSETS+=("$STAGE/flashCat-$VERSION.pkg"); fi
-gh release create "$TAG" --title "flashCat $VERSION: $SUMMARY" --notes-file "$STAGE/notes.md" "${ASSETS[@]}"
-
 if [ "$PUSH" = 1 ]; then
-    git push origin HEAD
     git push origin "$TAG"
+    gh release create "$TAG" --title "flashCat $VERSION: $SUMMARY" --notes-file "$STAGE/notes.md" "${ASSETS[@]}"
+    git push origin HEAD
 else
-    echo "未推送。手动推送：git push origin HEAD && git push origin $TAG"
+    echo "tag $TAG 已在本地创建，release 未发布。准备好后："
+    echo "  git push origin HEAD && git push origin $TAG"
+    echo "  gh release create $TAG --title \"flashCat $VERSION: $SUMMARY\" --notes-file $STAGE/notes.md ${ASSETS[*]}"
 fi
 
 printf '\n发版完成：https://github.com/imi4u36d/flashCat/releases/tag/%s\n' "$TAG"

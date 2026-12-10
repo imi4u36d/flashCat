@@ -17,6 +17,7 @@ vendor/
 .agents/
 .build/
 .scratch/
+shots/
 .tools/
 .pnpm-store/
 .zcode/

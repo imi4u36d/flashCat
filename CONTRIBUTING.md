@@ -98,6 +98,9 @@ docs(architecture): 记录 pack 索引契约
 会读它，`scripts/check-version.sh` 校验 `package.json`、`Cargo.toml`、
 `tauri.conf.json` 与它一致。发版时 `VERSION` 与 tag 必须一致，CI 会校验。
 
+完整发版流程、Release 固定格式与网站同步见 [docs/release.md](docs/release.md)；
+界面截图用 `scripts/screenshots/render.mjs` 从真实代码渲染，不再手截窗口。
+
 ## 许可
 
 提交即表示同意以 [MIT](LICENSE) 授权。

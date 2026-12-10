@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { SparkPoint } from "../components/Sparkline";
 import { dateKey } from "./format";
+import i18n from "../i18n";
 import type { UsageDay } from "./types";
 
 export interface DayActivityPoint {
@@ -93,8 +94,11 @@ export function buildSevenDayActivity(
     const day = date.getDate();
     result.push({
       key,
-      shortLabel: offset === 0 ? "今天" : `${month}/${day}`,
-      fullLabel: offset === 0 ? `今天 (${month}月${day}日)` : `${month}月${day}日`,
+      shortLabel: offset === 0 ? i18n.t("app.today") : `${month}/${day}`,
+      fullLabel:
+        offset === 0
+          ? i18n.t("app.fullToday", { month, day })
+          : i18n.t("app.fullDate", { month, day }),
       requests,
       promptTokens,
       completionTokens,

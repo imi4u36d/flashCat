@@ -10,7 +10,9 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 
+import i18n from "../i18n";
 import { FamilyMark } from "../components/FamilyMark";
 import { HubSheet } from "../components/HubSheet";
 import { Icon } from "../components/Icon";
@@ -56,21 +58,21 @@ interface ModelPair {
 }
 
 const CAPABILITY_LABELS: Record<string, string> = {
-  chat: "对话",
-  vision: "视觉",
-  image: "画图",
-  video: "视频",
-  speech: "语音",
-  audio: "语音",
+  chat: "models.capChat",
+  vision: "models.capVision",
+  image: "models.capImage",
+  video: "models.capVideo",
+  speech: "models.capSpeech",
+  audio: "models.capSpeech",
 };
 
 const CAPABILITY_FILTERS = [
-  { id: "all", label: "全部" },
-  { id: "chat", label: "对话" },
-  { id: "vision", label: "视觉" },
-  { id: "image", label: "画图" },
-  { id: "video", label: "视频" },
-  { id: "speech", label: "语音" },
+  { id: "all", labelKey: "models.all" },
+  { id: "chat", labelKey: "models.capChat" },
+  { id: "vision", labelKey: "models.capVision" },
+  { id: "image", labelKey: "models.capImage" },
+  { id: "video", labelKey: "models.capVideo" },
+  { id: "speech", labelKey: "models.capSpeech" },
 ];
 
 const keyOf = (engine: string, model: string) => `${engine}\u0000${model}`;
@@ -89,6 +91,7 @@ function capabilityNames(model: ModelRow): string[] {
 }
 
 export function ModelsPage() {
+  const { t } = useTranslation();
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
   const supportDir = useApp((state) => state.snapshot?.supportDir);
   const downloads = useApp((state) => state.snapshot?.downloads) ?? [];
@@ -202,7 +205,7 @@ export function ModelsPage() {
     if (isSpeechModel(model)) {
       toast(
         "info",
-        `${shortModel(model.id)} 是语音模型，对话里让 AI 用语音回答时会自动使用`,
+        t("models.speechModelToast", { model: shortModel(model.id) }),
       );
       return;
     }
@@ -210,7 +213,7 @@ export function ModelsPage() {
       setBusy(`use:${engine.id}:${model.id}`);
       try {
         await api.setImageModel(engine.id, model.id);
-        toast("info", `${shortModel(model.id)} 已设为默认画图模型，对话中按需调用`);
+        toast("info", t("models.imageModelToast", { model: shortModel(model.id) }));
       } catch (error) {
         toast("error", errorMessage(error));
       } finally {
@@ -227,7 +230,7 @@ export function ModelsPage() {
     setBusy(`use:${engine.id}:${model.id}`);
     try {
       await api.startEngine(engine.id, model.id);
-      toast("info", `${engine.name} 正在加载 ${shortModel(model.id)}`);
+      toast("info", t("models.engineLoadingModel", { engine: engine.name, model: shortModel(model.id) }));
     } catch (error) {
       toast("error", errorMessage(error));
     } finally {
@@ -240,7 +243,7 @@ export function ModelsPage() {
     setBusy("switch");
     try {
       await api.switchModel(switchTarget.engine.id, switchTarget.model.id);
-      toast("success", `已切换到 ${shortModel(switchTarget.model.id)}`);
+      toast("success", t("models.switchedTo", { model: shortModel(switchTarget.model.id) }));
       setSwitchTarget(null);
     } catch (error) {
       toast("error", errorMessage(error));
@@ -255,10 +258,10 @@ export function ModelsPage() {
     try {
       if (deleteTarget.model.shared) {
         await api.deleteSharedModel(deleteTarget.model.id);
-        toast("success", "共享副本与授权已删除");
+        toast("success", t("models.sharedDeleted"));
       } else {
         await api.deleteModel(deleteTarget.engine.id, deleteTarget.model.id);
-        toast("success", "权重目录已删除");
+        toast("success", t("models.weightsDeleted"));
       }
       setDeleteTarget(null);
       await refresh();
@@ -291,14 +294,14 @@ export function ModelsPage() {
               </span>
               <div className="min-w-0">
                 <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] sm:text-[24px]">
-                  模型
+                  {t("models.pageTitle")}
                 </h1>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink3">
-                  <span>
-                    <span className="num">{installed.length}</span> 个引擎
+                  <span className="num">
+                    {t("models.engineCount", { count: installed.length })}
                   </span>
                   <span className="text-ink3/50">·</span>
-                  <span className="num">{totalModels} 个本地模型</span>
+                  <span className="num">{t("models.localModelCount", { count: totalModels })}</span>
                   <span className="text-ink3/50">·</span>
                   <span className="font-mono">{bytes(totalBytes)}</span>
                 </div>
@@ -313,7 +316,8 @@ export function ModelsPage() {
                   onClick={() => setDownloadsOpen(true)}
                 >
                   {wholeDownloading ? <Spinner size={11} /> : null}
-                  下载中心{activeTasks.length ? ` ${activeTasks.length}` : ""}
+                  {t("models.downloadCenter")}
+                  {activeTasks.length ? ` ${activeTasks.length}` : ""}
                 </Button>
               ) : null}
               <Button
@@ -322,20 +326,20 @@ export function ModelsPage() {
                 icon="download"
                 onClick={() => setHubOpen(true)}
               >
-                模型广场
+                {t("models.modelHub")}
               </Button>
               <IconButton
                 size="sm"
                 variant="secondary"
                 icon="refresh"
-                label="刷新"
+                label={t("models.refresh")}
                 onClick={() => void refresh()}
               />
               <IconButton
                 size="sm"
                 variant="secondary"
                 icon="folder"
-                label="打开支持目录"
+                label={t("models.openSupportDir")}
                 onClick={() => {
                   if (supportDir) void api.revealPath(supportDir);
                 }}
@@ -348,7 +352,7 @@ export function ModelsPage() {
         <nav className="flex shrink-0 flex-wrap items-center gap-0.5 border-b border-line">
           <ScopeButton
             active={scope === "all"}
-            label="全部"
+            label={t("models.all")}
             count={totalModels}
             icon={<Icon name="models" size={13} />}
             onClick={() => setScope("all")}
@@ -363,7 +367,7 @@ export function ModelsPage() {
                 disabled={!engine.installed}
                 label={engine.name}
                 count={engine.installed ? engine.models.length : null}
-                note={engine.installed ? undefined : "未安装"}
+                note={engine.installed ? undefined : t("models.notInstalled")}
                 running={running}
                 icon={
                   <EngineMark engine={engine.id} accent={engine.accent} size={14} />
@@ -378,11 +382,11 @@ export function ModelsPage() {
           <Empty
             className="mt-6"
             icon="engines"
-            title="还没有安装引擎运行时"
-            detail="模型归属由引擎决定。先安装一个 pack，本机权重才会出现在这里。"
+            title={t("models.noEnginesTitle")}
+            detail={t("models.noEnginesDetail")}
             action={
               <Button variant="primary" size="sm" onClick={() => openSettingsSection("engines")}>
-                去引擎设置
+                {t("models.goEngineSettings")}
               </Button>
             }
           />
@@ -394,7 +398,7 @@ export function ModelsPage() {
                 size="sm"
                 value={query}
                 onChange={setQuery}
-                placeholder="搜索模型"
+                placeholder={t("models.searchModels")}
                 containerClassName="w-[200px]"
               />
               <div className="flex flex-wrap items-center gap-0.5">
@@ -410,7 +414,7 @@ export function ModelsPage() {
                         : "text-ink3 hover:text-ink2",
                     )}
                   >
-                    {item.label}
+                    {t(item.labelKey)}
                   </button>
                 ))}
               </div>
@@ -425,8 +429,8 @@ export function ModelsPage() {
               {groups.length === 0 ? (
                 <div className="border-b border-line py-10 text-center text-[11.5px] text-ink3">
                   {pairs.length === 0
-                    ? "这个引擎还没有权重。去模型广场下载一个。"
-                    : "没有匹配的模型。清空搜索或换一个能力筛选。"}
+                    ? t("models.engineNoWeights")
+                    : t("models.noMatchModels")}
                 </div>
               ) : (
                 groups.map((group) => (
@@ -530,10 +534,10 @@ export function ModelsPage() {
                 source,
                 true,
               );
-              toast("info", `开始下载或更新 ${repo}，授权 ${targets.length} 个引擎`);
+              toast("info", t("models.manualSharedStart", { repo, count: targets.length }));
             } else {
               await api.downloadModel(targets[0], repo, variant || null, null, source, true);
-              toast("info", `开始下载或更新 ${repo}`);
+              toast("info", t("models.manualStart", { repo }));
             }
             setManualOpen(false);
           } catch (error) {
@@ -545,12 +549,12 @@ export function ModelsPage() {
       <Modal
         open={downloadsOpen}
         onClose={() => setDownloadsOpen(false)}
-        title="下载中心"
+        title={t("models.downloadCenter")}
         width={480}
       >
         <div className="space-y-2">
           {downloads.length === 0 ? (
-            <div className="py-8 text-center text-[11px] text-ink3">还没有下载任务。</div>
+            <div className="py-8 text-center text-[11px] text-ink3">{t("models.noDownloads")}</div>
           ) : (
             downloads.map((task) => (
               <DownloadTaskCard
@@ -577,27 +581,27 @@ export function ModelsPage() {
       <Modal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        title={deleteTarget?.model.shared ? "删除共享副本" : "删除权重"}
+        title={deleteTarget?.model.shared ? t("models.deleteSharedTitle") : t("models.deleteWeightsTitle")}
         width={440}
         footer={
           <>
             <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
-              取消
+              {t("models.cancel")}
             </Button>
             <Button
               variant="danger"
               loading={busy === "delete"}
               onClick={() => void removeModel()}
             >
-              {deleteTarget?.model.shared ? "删除共享副本" : "删除"}
+              {deleteTarget?.model.shared ? t("models.deleteSharedTitle") : t("models.delete")}
             </Button>
           </>
         }
       >
         <p className="text-[12.5px] leading-5 text-ink2">
           {deleteTarget?.model.shared
-            ? "这会删除 shared-models 里的唯一一份权重，并解除所有引擎的授权，无法撤销。"
-            : "这会直接删除磁盘上的权重目录，无法撤销。如果它正被引擎常驻，请先切换或停止引擎。"}
+            ? t("models.deleteSharedConfirm")
+            : t("models.deleteWeightsConfirm")}
         </p>
         <div className="mt-2 space-y-1 rounded-lg bg-well px-2.5 py-2">
           <div className="font-mono text-[11px] text-ink">{deleteTarget?.model.id}</div>
@@ -610,25 +614,25 @@ export function ModelsPage() {
       <Modal
         open={Boolean(switchTarget)}
         onClose={() => setSwitchTarget(null)}
-        title="切换模型"
+        title={t("models.switchModelTitle")}
         width={420}
         footer={
           <>
             <Button variant="ghost" onClick={() => setSwitchTarget(null)}>
-              取消
+              {t("models.cancel")}
             </Button>
             <Button
               variant="primary"
               loading={busy === "switch"}
               onClick={() => void confirmSwitch()}
             >
-              切换
+              {t("models.switchAction")}
             </Button>
           </>
         }
       >
         <p className="text-[12.5px] leading-5 text-ink2">
-          切换会先卸下当前常驻权重，{switchTarget?.engine.name} 会短暂不可用。
+          {t("models.switchConfirm", { engine: switchTarget?.engine.name ?? "" })}
         </p>
         <div className="mt-2 rounded-lg bg-well px-2.5 py-2 font-mono text-[11px] text-ink">
           {switchTarget?.model.id}
@@ -657,6 +661,7 @@ function ScopeButton({
   disabled?: boolean;
   onClick: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <button
       type="button"
@@ -686,7 +691,7 @@ function ScopeButton({
         <span
           className="h-1.5 w-1.5 rounded-full"
           style={{ backgroundColor: "var(--good)" }}
-          title="引擎正在运行"
+          title={t("models.engineRunning")}
         />
       ) : null}
       {active ? (
@@ -717,8 +722,9 @@ function ModelRowView({
   hidden: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useTranslation();
   const { engine, model } = pair;
-  const capabilities = capabilityNames(model).filter((label) => label !== "对话");
+  const capabilities = capabilityNames(model).filter((key) => key !== "models.capChat");
   const lastUsed = engine.lastModel === model.id;
   return (
     <button
@@ -744,12 +750,12 @@ function ModelRowView({
           {model.quantization ? <Tag className="shrink-0">{model.quantization}</Tag> : null}
           {model.shared ? (
             <span className="shrink-0 rounded-full border border-line px-1.5 text-[9px] leading-[16px] text-ink3">
-              共享
+              {t("models.sharedTag")}
             </span>
           ) : null}
           {hidden ? (
             <span className="shrink-0 rounded-full border border-line px-1.5 text-[9px] leading-[16px] text-ink3">
-              已淡化
+              {t("models.dimmedTag")}
             </span>
           ) : null}
         </div>
@@ -765,7 +771,7 @@ function ModelRowView({
           {capabilities.length ? (
             <>
               <span className="text-ink3/50">·</span>
-              <span className="truncate">{capabilities.join(" / ")}</span>
+              <span className="truncate">{capabilities.map((key) => t(key)).join(" / ")}</span>
             </>
           ) : null}
           <span className="text-ink3/50">·</span>
@@ -775,14 +781,14 @@ function ModelRowView({
       <div className="flex shrink-0 items-center gap-2">
         {current && loaded ? (
           <Pill tone="accent" dot className="h-[18px] px-1.5 text-[9.5px]">
-            使用中
+            {t("models.inUse")}
           </Pill>
         ) : imageDefault ? (
           <Pill tone="accent" className="h-[18px] px-1.5 text-[9.5px]">
-            画图默认
+            {t("models.imageDefaultTag")}
           </Pill>
         ) : lastUsed ? (
-          <span className="text-[9.5px] text-ink3">上次使用</span>
+          <span className="text-[9.5px] text-ink3">{t("models.lastUsed")}</span>
         ) : null}
         <Icon
           name={open ? "chevronDown" : "chevronRight"}
@@ -815,6 +821,7 @@ function ModelDetail({
   onSettings: () => void;
   onDraft?: () => void;
 }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const { engine, model } = pair;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -845,45 +852,45 @@ function ModelDetail({
 
   const copyId = async () => {
     const ok = await copyText(model.id);
-    toast(ok ? "success" : "error", ok ? "模型 ID 已复制" : "复制失败");
+    toast(ok ? "success" : "error", ok ? t("models.idCopied") : t("models.copyFailed"));
   };
 
   return (
     <div className="border-b border-line/65 bg-well/25 px-2.5 pb-3 pt-3 sm:px-4">
       <div className="flex flex-wrap items-center gap-1.5">
         {speech ? (
-          <Pill className="h-[28px] px-2.5 text-[11px]">语音模型 · 对话中按需调用</Pill>
+          <Pill className="h-[28px] px-2.5 text-[11px]">{t("models.speechModelPill")}</Pill>
         ) : model.capabilities.includes("image") ? (
           imageDefault ? (
             <Pill tone="accent" dot className="h-[28px] px-2.5 text-[11px]">
-              默认画图模型
+              {t("models.defaultImageModel")}
             </Pill>
           ) : (
             <Button size="sm" variant="primary" icon="image" loading={busy} onClick={onUse}>
-              设为画图模型
+              {t("models.setAsImageModel")}
             </Button>
           )
         ) : loaded ? (
           <Pill tone="accent" dot className="h-[28px] px-2.5 text-[11px]">
-            已加载
+            {t("models.loaded")}
           </Pill>
         ) : (
           <Button size="sm" variant="primary" icon="play" loading={busy} onClick={onUse}>
-            使用
+            {t("models.useAction")}
           </Button>
         )}
         <Button size="sm" variant="secondary" icon="sliders" onClick={onSettings}>
-          模型设置
+          {t("models.modelSettings")}
         </Button>
         <Button size="sm" variant="secondary" icon="folder" onClick={onReveal}>
-          目录
+          {t("models.directory")}
         </Button>
         <div ref={menuButtonRef}>
           <IconButton
             size="sm"
             variant="secondary"
             icon="more"
-            label="更多操作"
+            label={t("models.moreActions")}
             onClick={() => {
               if (!menuOpen) {
                 const rect = menuButtonRef.current?.getBoundingClientRect();
@@ -910,7 +917,7 @@ function ModelDetail({
                   >
                     <MenuItem
                       icon="copy"
-                      label="复制模型 ID"
+                      label={t("models.copyModelId")}
                       onClick={() => {
                         setMenuOpen(false);
                         void copyId();
@@ -919,7 +926,7 @@ function ModelDetail({
                     {onDraft ? (
                       <MenuItem
                         icon="spark"
-                        label="DFlash2 草稿头"
+                        label={t("models.dflashDraftHead")}
                         onClick={() => {
                           setMenuOpen(false);
                           onDraft();
@@ -928,7 +935,7 @@ function ModelDetail({
                     ) : null}
                     <MenuItem
                       icon="eye"
-                      label="在列表中淡化"
+                      label={t("models.dimInList")}
                       onClick={() => {
                         setMenuOpen(false);
                         onToggleHidden();
@@ -937,7 +944,7 @@ function ModelDetail({
                     <MenuDivider />
                     <MenuItem
                       icon="trash"
-                      label="删除模型"
+                      label={t("models.deleteModel")}
                       danger
                       onClick={() => {
                         setMenuOpen(false);
@@ -955,23 +962,23 @@ function ModelDetail({
       {/* 容器有 1120px 宽，元信息不跟着摊满：两列的标签与取值挨在一起才读得
           成对，路径也因此在宽窗口里不被截断。 */}
       <dl className="mt-3 grid max-w-[720px] grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[11.5px]">
-        <dt className="text-ink3">引擎</dt>
+        <dt className="text-ink3">{t("models.engineLabel")}</dt>
         <dd className="flex min-w-0 items-center gap-1.5 text-ink2">
           <EngineMark engine={engine.id} accent={engine.accent} size={12} />
           <span>{engine.name}</span>
-          <span className="text-ink3">· {runtime.state === "ready" ? "运行中" : stateText(runtime.state)}</span>
+          <span className="text-ink3">· {runtime.state === "ready" ? t("models.running") : stateText(runtime.state)}</span>
         </dd>
-        <dt className="text-ink3">能力</dt>
+        <dt className="text-ink3">{t("models.capabilitiesLabel")}</dt>
         <dd className="flex flex-wrap gap-1">
           {capabilities.length ? (
-            capabilities.map((label) => <Tag key={label}>{label}</Tag>)
+            capabilities.map((key) => <Tag key={key}>{t(key)}</Tag>)
           ) : (
             <span className="text-ink3">—</span>
           )}
         </dd>
-        <dt className="text-ink3">权重</dt>
-        <dd className="text-ink2">{model.shared ? "共享副本" : "引擎私有"}</dd>
-        <dt className="text-ink3">路径</dt>
+        <dt className="text-ink3">{t("models.weightsLabel")}</dt>
+        <dd className="text-ink2">{model.shared ? t("models.sharedCopy") : t("models.enginePrivate")}</dd>
+        <dt className="text-ink3">{t("models.pathLabel")}</dt>
         <dd className="selectable break-all font-mono text-[10px] leading-4 text-ink3">
           {model.path}
         </dd>
@@ -984,13 +991,13 @@ function stateText(state: string): string {
   switch (state) {
     case "starting":
     case "loading":
-      return "启动中";
+      return i18n.t("models.stateStarting");
     case "failed":
-      return "启动失败";
+      return i18n.t("models.stateStartFailed");
     case "unreachable":
-      return "无法连接";
+      return i18n.t("models.stateUnreachable");
     default:
-      return "已停止";
+      return i18n.t("models.stateStopped");
   }
 }
 
@@ -1015,6 +1022,7 @@ function ModelSettingsModal({
   target: ModelPair | null;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const refresh = useApp((state) => state.refresh);
   const engine = target?.engine ?? null;
@@ -1053,7 +1061,7 @@ function ModelSettingsModal({
       ? api.omlxModelSettings(engine.id).then((rows) => {
           const match = rows.find((item) => item.id === model.id);
           if (!match) {
-            throw new Error("oMLX 没有列出这个模型；它可能还没有被扫描到。");
+            throw new Error(t("models.omlxModelMissing"));
           }
           if (!cancelled) setOmlx(match);
         })
@@ -1123,12 +1131,12 @@ function ModelSettingsModal({
         toast(
           result.reloadDeferred ? "warning" : "success",
           result.reloadDeferred
-            ? "设置已保存，但引擎正在忙，仍在使用旧参数"
+            ? t("models.settingsSavedBusy")
             : result.requiresReload
               ? result.autoReloaded
-                ? "设置已保存，模型已按新参数重新加载"
-                : "设置已保存，模型已卸载，下次使用时按新参数加载"
-              : "设置已保存",
+                ? t("models.settingsReloaded")
+                : t("models.settingsUnloaded")
+              : t("models.settingsSaved"),
         );
       } else {
         const next = await api.updateModelSettings(engine.id, model.id, changed);
@@ -1136,8 +1144,8 @@ function ModelSettingsModal({
         toast(
           "success",
           engine.id === "mlx-serve"
-            ? "设置已保存，加载模型时生效"
-            : "设置已保存，下次启动引擎时生效",
+            ? t("models.settingsSavedOnLoad")
+            : t("models.settingsSavedOnRestart"),
         );
       }
       setDraft({});
@@ -1161,7 +1169,7 @@ function ModelSettingsModal({
         setFields(next);
       }
       setDraft({});
-      toast("success", "已恢复默认设置");
+      toast("success", t("models.defaultsRestored"));
       void refresh();
     } catch (reason) {
       toast("error", errorMessage(reason));
@@ -1179,7 +1187,7 @@ function ModelSettingsModal({
     <Modal
       open={Boolean(target)}
       onClose={close}
-      title="模型设置"
+      title={t("models.modelSettings")}
       width={560}
       footer={
         <>
@@ -1193,19 +1201,19 @@ function ModelSettingsModal({
             {dirty ? (
               <>
                 <span className="text-ink3/50">·</span>
-                <span className="text-accent">未保存</span>
+                <span className="text-accent">{t("models.unsaved")}</span>
               </>
             ) : null}
           </span>
           <Button variant="ghost" onClick={close}>
-            关闭
+            {t("models.close")}
           </Button>
           <Button
             variant="secondary"
             disabled={saving || loading || Boolean(error) || omlxIdle}
             onClick={() => void reset()}
           >
-            恢复默认
+            {t("models.resetDefaults")}
           </Button>
           <Button
             variant="primary"
@@ -1213,7 +1221,7 @@ function ModelSettingsModal({
             disabled={!dirty || loading || Boolean(error) || omlxIdle}
             onClick={() => void save()}
           >
-            保存
+            {t("models.save")}
           </Button>
         </>
       }
@@ -1227,13 +1235,16 @@ function ModelSettingsModal({
 
         {omlxIdle ? (
           <SettingsNote>
-            这个引擎没有运行时，读不到它的模型设置。启动之后再打开这里，值不会丢——它们
-            {isOmlx ? "存在 oMLX 自己的设置库里" : "存在 engines.json 里"}。
+            {t("models.omlxIdleNote", {
+              where: isOmlx
+                ? t("models.omlxIdleWhereOmlx")
+                : t("models.omlxIdleWhereEngines"),
+            })}
           </SettingsNote>
         ) : loading ? (
           <div className="flex h-[140px] items-center justify-center text-[11px] text-ink3">
             <Spinner size={12} />
-            <span className="ml-2">正在读取模型设置…</span>
+            <span className="ml-2">{t("models.loadingSettings")}</span>
           </div>
         ) : error ? (
           <div className="rounded-[9px] border border-bad/30 px-3 py-2 text-[10.5px] leading-4 text-bad">
@@ -1242,14 +1253,13 @@ function ModelSettingsModal({
         ) : isOmlx && omlx ? (
           <div className="space-y-4">
             <SettingsNote>
-              这些值存在 oMLX 自己的设置里，在 oMLX 界面里能看到同样的值。留空表示跟随默认；
-              保存后可能需要重新加载模型。
+              {t("models.omlxSettingsNote")}
             </SettingsNote>
 
-            <SettingGroup title="基本设置">
+            <SettingGroup title={t("models.basicSettings")}>
               <SettingText
-                label="模型别名"
-                hint="API 请求可以用这个别名调用，而不必用模型名"
+                label={t("models.modelAlias")}
+                hint={t("models.modelAliasHint")}
                 value={value("model_alias")}
                 placeholder={model?.id}
                 onChange={(next) =>
@@ -1257,21 +1267,21 @@ function ModelSettingsModal({
                 }
               />
               <SettingNumber
-                label="上下文窗口"
+                label={t("models.contextWindow")}
                 hint={
                   omlx.contextLength
-                    ? `留空使用模型原生 ${omlx.contextLength}`
-                    : "留空跟随模型"
+                    ? t("models.contextHintNative", { length: omlx.contextLength })
+                    : t("models.contextHintFollow")
                 }
                 value={value("max_context_window")}
-                placeholder="跟随模型"
+                placeholder={t("models.followModel")}
                 onChange={(next) =>
                   setDraft((patch) => ({ ...patch, max_context_window: next }))
                 }
               />
               <SettingSwitch
-                label="允许模型自带代码"
-                detail="执行权重目录里的 tokenizer / processor 代码。带自定义代码的模型需要打开。"
+                label={t("models.trustRemoteCode")}
+                detail={t("models.trustRemoteCodeDetail")}
                 value={value("trust_remote_code")}
                 defaultValue={current["trust_remote_code"]}
                 onChange={(next) =>
@@ -1285,19 +1295,21 @@ function ModelSettingsModal({
                 every request (chat.rs and gateway.rs), so a per-model value here
                 could never win. See docs/model-settings.md. */}
             <SettingGroup
-              title="思考"
+              title={t("models.thinking")}
               detail={
                 omlx.reasoningEfforts.length
-                  ? `这个模型支持 ${omlx.reasoningEfforts.join(" / ")}`
+                  ? t("models.thinkingSupported", { efforts: omlx.reasoningEfforts.join(" / ") })
                   : undefined
               }
             >
               <SettingSwitch
-                label="开启思考"
+                label={t("models.enableThinking")}
                 detail={
                   omlx.thinkingDefault == null
                     ? undefined
-                    : `默认${omlx.thinkingDefault ? "开启" : "关闭"}；改这个要重新加载模型`
+                    : omlx.thinkingDefault
+                      ? t("models.thinkingDefaultOnHint")
+                      : t("models.thinkingDefaultOffHint")
                 }
                 value={value("enable_thinking")}
                 defaultValue={omlx.thinkingDefault}
@@ -1306,10 +1318,10 @@ function ModelSettingsModal({
                 }
               />
               <SettingNumber
-                label="思考预算"
-                hint="思考 token 上限；请求自己带预算时以请求为准"
+                label={t("models.thinkingBudget")}
+                hint={t("models.thinkingBudgetHint")}
                 value={value("thinking_budget_tokens")}
-                placeholder="不限制"
+                placeholder={t("models.unlimited")}
                 onChange={(next) =>
                   setDraft((patch) => ({ ...patch, thinking_budget_tokens: next }))
                 }
@@ -1317,8 +1329,8 @@ function ModelSettingsModal({
               {/* oMLX only reads the budget when this is on, so setting a number
                   alone would be a field that changes nothing. */}
               <SettingSwitch
-                label="启用思考预算"
-                detail="关掉时上面的数字不生效"
+                label={t("models.enableThinkingBudget")}
+                detail={t("models.thinkingBudgetDetail")}
                 value={value("thinking_budget_enabled")}
                 defaultValue={current["thinking_budget_enabled"]}
                 onChange={(next) =>
@@ -1331,10 +1343,10 @@ function ModelSettingsModal({
           <div className="space-y-3">
             <SettingsNote>
               {engine.id === "mlx-serve"
-                ? "这些设置存在应用里，加载模型时生效。留空表示跟随模型。"
-                : "这些设置存在应用里，作为启动参数下发；换模型或重启引擎时生效。留空表示跟随模型。"}
+                ? t("models.settingsNoteServe")
+                : t("models.settingsNoteEngines")}
             </SettingsNote>
-            <SettingGroup title="启动参数">
+            <SettingGroup title={t("models.launchArgs")}>
               {fields.map((field) =>
                 // An engine with no argument for a setting shows it greyed out and
                 // says why, rather than hiding it: the user can see the capability
@@ -1343,7 +1355,7 @@ function ModelSettingsModal({
                   <div key={field.key} className="py-2 opacity-45">
                     <div className="text-[12px] font-medium text-ink2">{field.title}</div>
                     <div className="mt-0.5 text-[10.5px] leading-4 text-ink3">
-                      {engine.name} 没有这个启动参数
+                      {t("models.noLaunchArg", { engine: engine.name })}
                     </div>
                   </div>
                 ) : (
@@ -1405,6 +1417,7 @@ function EngineSettingField({
   value: unknown;
   onChange: (next: unknown) => void;
 }) {
+  const { t } = useTranslation();
   const flag = field.flag ? (
     <span className="shrink-0 whitespace-nowrap rounded-[4px] bg-well px-1 py-0.5 font-mono text-[8.5px] text-ink3">
       {field.flag}
@@ -1444,7 +1457,7 @@ function EngineSettingField({
           value={typeof value === "string" ? value : ""}
           onChange={(next) => onChange(next === "" ? null : next)}
           options={[
-            { value: "", label: "跟随模型" },
+            { value: "", label: t("models.followModel") },
             { value: "low", label: "low" },
             { value: "medium", label: "medium" },
             { value: "high", label: "high" },
@@ -1470,7 +1483,7 @@ function EngineSettingField({
       <Input
         type={numeric ? "number" : "text"}
         value={value == null ? "" : String(value)}
-        placeholder={field.key === "contextWindow" ? "如 128K" : "跟随模型"}
+        placeholder={field.key === "contextWindow" ? t("models.exampleContext") : t("models.followModel")}
         onChange={(event) => {
           const raw = event.target.value;
           if (raw === "") {
@@ -1503,6 +1516,7 @@ function SettingNumber({
   placeholder?: string;
   onChange: (next: number | null) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-start justify-between gap-3 py-2.5">
       <div className="min-w-0 flex-1">
@@ -1512,7 +1526,7 @@ function SettingNumber({
       <Input
         type="number"
         value={value == null ? "" : String(value)}
-        placeholder={placeholder ?? "跟随模型"}
+        placeholder={placeholder ?? t("models.followModel")}
         onChange={(event) => {
           const raw = event.target.value;
           onChange(raw === "" ? null : Number(raw));
@@ -1536,13 +1550,14 @@ function SettingText({
   placeholder?: string;
   onChange: (next: string | null) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="py-2.5">
       <div className="text-[12px] font-medium text-ink2">{label}</div>
       {hint ? <div className="mt-0.5 text-[10.5px] leading-4 text-ink3">{hint}</div> : null}
       <Input
         value={value == null ? "" : String(value)}
-        placeholder={placeholder ?? "跟随模型"}
+        placeholder={placeholder ?? t("models.followModel")}
         onChange={(event) => {
           const raw = event.target.value.trim();
           onChange(raw === "" ? null : raw);
@@ -1600,6 +1615,7 @@ function DownloadTaskCard({
   onCancel: () => void;
   onRemove: () => void;
 }) {
+  const { t } = useTranslation();
   const fraction = task.total > 0 ? task.received / task.total : 0;
   const active = task.state === "downloading" || task.state === "pending";
   const resumable =
@@ -1616,15 +1632,17 @@ function DownloadTaskCard({
         {task.shared?.length ? (
           <Pill tone="neutral" className="h-[17px] px-1.5 text-[8.5px]">
             {task.shared.length === engines.length
-              ? "共享给全部引擎"
-              : `共享给 ${task.shared
-                  .map((id) => engines.find((engine) => engine.id === id)?.name ?? id)
-                  .join("/")}`}
+              ? t("models.sharedWithAll")
+              : t("models.sharedWith", {
+                  engines: task.shared
+                    .map((id) => engines.find((engine) => engine.id === id)?.name ?? id)
+                    .join("/"),
+                })}
           </Pill>
         ) : null}
         {task.updating ? (
           <Pill tone="info" className="h-[17px] px-1.5 text-[8.5px]">
-            增量更新
+            {t("models.incrementalUpdate")}
           </Pill>
         ) : null}
         <Pill
@@ -1641,43 +1659,43 @@ function DownloadTaskCard({
         >
           {task.state === "downloading"
             ? task.phase === "verifying"
-              ? "校验中"
+              ? t("models.verifying")
               : task.updating
-                ? "更新中"
-                : "下载中"
+                ? t("models.updating")
+                : t("models.downloading")
             : task.state === "paused"
-              ? "已暂停"
+              ? t("models.paused")
               : task.state === "done"
                 ? task.updating
                   ? task.total === 0
-                    ? "已是最新"
-                    : "更新完成"
-                  : "已完成"
+                    ? t("models.upToDate")
+                    : t("models.updateDone")
+                  : t("models.done")
                 : task.state === "failed"
                   ? task.updating
-                    ? "更新失败"
-                    : "失败"
+                    ? t("models.updateFailed")
+                    : t("models.failed")
                   : task.state === "cancelled"
-                    ? "已取消"
-                    : "等待中"}
+                    ? t("models.cancelled")
+                    : t("models.waiting")}
         </Pill>
       </div>
       <div className="mt-1 flex items-center gap-2 text-[10px] text-ink3">
         <span className="font-mono">
           {task.state === "done" && task.updating && task.total === 0
-            ? "没有文件变化"
+            ? t("models.noFileChanges")
             : `${bytes(task.received)} / ${bytes(task.total)}`}
         </span>
         {task.state === "done" && task.updating && task.total === 0 ? null : (
           <span className="font-mono">{Math.round(fraction * 100)}%</span>
         )}
         <div className="ml-auto flex items-center gap-1">
-          {active ? <IconButton icon="pause" label="暂停" onClick={onPause} /> : null}
-          {resumable ? <IconButton icon="play" label="继续" onClick={onResume} /> : null}
+          {active ? <IconButton icon="pause" label={t("models.pause")} onClick={onPause} /> : null}
+          {resumable ? <IconButton icon="play" label={t("models.resume")} onClick={onResume} /> : null}
           {active || task.state === "paused" ? (
-            <IconButton icon="close" label="取消" onClick={onCancel} />
+            <IconButton icon="close" label={t("models.cancel")} onClick={onCancel} />
           ) : (
-            <IconButton icon="trash" label="清理记录" onClick={onRemove} />
+            <IconButton icon="trash" label={t("models.clearRecord")} onClick={onRemove} />
           )}
         </div>
       </div>
@@ -1694,6 +1712,7 @@ function DraftBindingModal({
   target: ModelPair | null;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const refresh = useApp((state) => state.refresh);
   const [options, setOptions] = useState<DraftOptions | null>(null);
@@ -1743,8 +1762,8 @@ function DraftBindingModal({
       toast(
         "success",
         running
-          ? "草稿头设置已保存，重启 Splash 后生效"
-          : "草稿头设置已保存，下次启动生效",
+          ? t("models.draftSavedRunning")
+          : t("models.draftSaved"),
       );
       await refresh();
       onClose();
@@ -1760,12 +1779,12 @@ function DraftBindingModal({
     <Modal
       open={Boolean(target)}
       onClose={onClose}
-      title="DFlash2 草稿头"
+      title={t("models.dflashDraftHead")}
       width={540}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            取消
+            {t("models.cancel")}
           </Button>
           <Button
             variant="primary"
@@ -1773,14 +1792,14 @@ function DraftBindingModal({
             disabled={!options?.editable || loading || Boolean(error)}
             onClick={() => void save()}
           >
-            保存
+            {t("models.save")}
           </Button>
         </>
       }
     >
       <div className="space-y-3">
         <div className="rounded-lg bg-well px-3 py-2">
-          <div className="text-[10px] text-ink3">主模型</div>
+          <div className="text-[10px] text-ink3">{t("models.mainModel")}</div>
           <div className="mt-0.5 selectable break-all font-mono text-[11px] text-ink">
             {target?.model.id}
           </div>
@@ -1789,15 +1808,14 @@ function DraftBindingModal({
         {dflashOff ? (
           <div className="flex gap-2 rounded-[9px] border border-warn/30 bg-warn/5 px-3 py-2 text-[10.5px] leading-4 text-ink2">
             <Icon name="warning" size={13} className="mt-0.5 shrink-0 text-warn" />
-            引擎配置里已关闭「DFlash2 投机解码」，启动时不会传 --draft；下面保存的绑定会保留，
-            但要先在那里打开才生效。关闭后 Splash 仍会从 HF 缓存解析官方草稿头。
+            {t("models.dflashOffNote")}
           </div>
         ) : null}
 
         {loading ? (
           <div className="flex h-[160px] items-center justify-center text-[11px] text-ink3">
             <Spinner size={12} />
-            <span className="ml-2">正在查找本机草稿头…</span>
+            <span className="ml-2">{t("models.findingDraftHeads")}</span>
           </div>
         ) : error ? (
           <div className="rounded-[9px] border border-bad/30 px-3 py-2 text-[10.5px] text-bad">
@@ -1815,25 +1833,25 @@ function DraftBindingModal({
               <div className="space-y-1">
                 <DraftChoiceRow
                   selected={choice === "auto"}
-                  title="自动"
+                  title={t("models.auto")}
                   detail={
                     options.automatic
                       ? `${options.automatic.label} · ${options.automatic.path}`
-                      : "没有检测到可用的草稿头；启动时 Splash 会从 HF 缓存解析官方草稿头，缓存里没有时会启动失败"
+                      : t("models.noDraftHeadsDetail")
                   }
                   onClick={() => setChoice("auto")}
                 />
                 <DraftChoiceRow
                   selected={choice === "off"}
-                  title="不指定草稿头"
-                  detail="启动时不传 --draft；Splash 仍会从 HF 缓存解析官方草稿头，缓存里没有时会启动失败"
+                  title={t("models.noDraftHead")}
+                  detail={t("models.noDraftHeadDetail")}
                   onClick={() => setChoice("off")}
                 />
               </div>
               {options.options.length > 0 ? (
                 <div>
                   <div className="mb-1.5 text-[10.5px] font-semibold text-ink">
-                    其他已安装草稿头
+                    {t("models.otherDraftHeads")}
                   </div>
                   <div className="max-h-[220px] space-y-1 overflow-y-auto pr-1">
                     {options.options.map((option) => (
@@ -1849,16 +1867,15 @@ function DraftBindingModal({
                 </div>
               ) : null}
               <p className="text-[10px] leading-4 text-ink3">
-                选择只对这个主模型生效，存在 engines.json 的 draftAssignments 里；
-                Splash 下次启动时按这里的路径传 --draft。
+                {t("models.draftBindingNote")}
               </p>
             </div>
           ) : (
             <div className="rounded-[9px] border border-line px-3 py-3 text-[10.5px] leading-5 text-ink3">
-              {options.note ?? "这个模型不能单独绑定草稿头。"}
+              {options.note ?? t("models.draftNotBindable")}
               {options.automatic ? (
                 <div className="mt-2 selectable break-all rounded-md bg-well px-2 py-1.5 font-mono text-[9.5px] text-ink2">
-                  自动：{options.automatic.path}
+                  {t("models.autoPrefix", { path: options.automatic.path })}
                 </div>
               ) : null}
             </div>
@@ -1928,6 +1945,7 @@ function CustomDownloadModal({
     source: DownloadSource,
   ) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const hubSource = useApp((state) => state.snapshot?.settings.hubSource);
   const updateSettings = useApp((state) => state.updateSettings);
   const [engine, setEngine] = useState(initialEngine);
@@ -1967,12 +1985,12 @@ function CustomDownloadModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="手动输入仓库"
+      title={t("models.manualRepoTitle")}
       width={520}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            取消
+            {t("models.cancel")}
           </Button>
           <Button
             variant="primary"
@@ -1994,13 +2012,13 @@ function CustomDownloadModal({
               }
             }}
           >
-            开始下载
+            {t("models.startDownload")}
           </Button>
         </>
       }
     >
       <div className="space-y-3">
-        <Field label="模型来源">
+        <Field label={t("models.modelSource")}>
           <Segmented
             value={source}
             onChange={(next) => {
@@ -2017,9 +2035,9 @@ function CustomDownloadModal({
         </Field>
         <div className="flex items-center justify-between gap-3 rounded-[10px] border border-line bg-well/30 px-3 py-2.5">
           <div>
-            <div className="text-[11.5px] font-medium text-ink">多个引擎共享这份权重</div>
+            <div className="text-[11.5px] font-medium text-ink">{t("models.shareWeightsTitle")}</div>
             <div className="mt-0.5 text-[10px] leading-4 text-ink3">
-              只下载一份到 shared-models，授权引擎用软链读取。
+              {t("models.shareWeightsDetail")}
             </div>
           </div>
           <Switch
@@ -2030,11 +2048,11 @@ function CustomDownloadModal({
                 setSharedTargets([engine]);
               }
             }}
-            label="共享下载"
+            label={t("models.sharedDownload")}
           />
         </div>
         {shared ? (
-          <Field label="授权给哪些引擎">
+          <Field label={t("models.grantEngines")}>
             <div className="flex flex-wrap gap-1.5">
               {engines.map((row) => {
                 const selected = sharedTargets.includes(row.id);
@@ -2067,7 +2085,7 @@ function CustomDownloadModal({
             </div>
           </Field>
         ) : (
-          <Field label="下载到哪个引擎">
+          <Field label={t("models.downloadToEngine")}>
             <Segmented
               value={engine}
               onChange={setEngine}
@@ -2078,8 +2096,8 @@ function CustomDownloadModal({
           </Field>
         )}
         <Field
-          label={source === "modelScope" ? "ModelScope 仓库" : "Hugging Face 仓库"}
-          hint={valid || !repo ? "owner/name" : "格式应为 owner/name"}
+          label={source === "modelScope" ? t("models.modelScopeRepo") : t("models.hfRepo")}
+          hint={valid || !repo ? "owner/name" : t("models.repoFormatHint")}
         >
           <Input
             autoFocus
@@ -2092,7 +2110,7 @@ function CustomDownloadModal({
             onChange={(event) => setRepo(event.target.value)}
           />
         </Field>
-        <Field label="GGUF 量化（可选）" hint="只有 Splash 的 GGUF 仓库需要">
+        <Field label={t("models.ggufQuant")} hint={t("models.ggufQuantHint")}>
           <Input
             value={variant}
             placeholder="UD-Q4_K_M"
@@ -2101,10 +2119,10 @@ function CustomDownloadModal({
         </Field>
         <p className="text-[10.5px] leading-4 text-ink3">
           {shared
-            ? "权重只下载一份，落到 shared-models 后按授权表给引擎建软链；Splash 直接读共享路径。"
+            ? t("models.noteShared")
             : source === "modelScope"
-              ? "ModelScope 仓库直接写入所选引擎的模型目录；Splash 的单引擎安装器只支持 Hugging Face，因此不在这里列出。"
-              : "权重会落在所选引擎自己的模型目录。Splash 的仓库由 pack 自带的安装器装配，视觉投影与 DFlash2 draft 会一起准备。"}
+              ? t("models.noteModelScope")
+              : t("models.noteEngine")}
         </p>
       </div>
     </Modal>

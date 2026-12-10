@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { compact, cx } from "../lib/format";
 
@@ -35,6 +36,7 @@ export function Sparkline({
   formatValue?: (value: number) => string;
   className?: string;
 }) {
+  const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const gradientId = useId().replace(/:/g, "");
   const [width, setWidth] = useState(0);
@@ -160,7 +162,7 @@ export function Sparkline({
           <span className="ml-0.5 text-ink3">{unit}</span>
           <span className="mx-1 text-ink3/50">·</span>
           <span className="num text-ink3">
-            {hoverAge === 0 ? "刚刚" : `${hoverAge}s 前`}
+            {hoverAge === 0 ? t("overview.sparkJustNow") : t("overview.sparkAgo", { seconds: hoverAge })}
           </span>
         </div>
       ) : null}

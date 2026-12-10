@@ -3,6 +3,7 @@
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { api, errorMessage } from "../lib/api";
 import type { VoiceDraft, VoiceGender, VoicePreset } from "../lib/types";
@@ -77,6 +78,7 @@ export function VoiceEditorModal({
   preset: VoicePreset | null;
   onSaved?: (list: VoicePreset[], saved?: VoicePreset) => void;
 }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const [form, setForm] = useState<EditorState>(() => makeInitialState(preset));
   const [saving, setSaving] = useState(false);
@@ -118,7 +120,7 @@ export function VoiceEditorModal({
     const audio = audioRef.current;
     if (audio) {
       if (audio.paused) {
-        void audio.play().catch(() => toast("error", "试听播放失败"));
+        void audio.play().catch(() => toast("error", t("profiles.auditionPlayFailed")));
       } else {
         audio.pause();
       }
@@ -129,7 +131,7 @@ export function VoiceEditorModal({
     const voice = form.voice.trim() || null;
     const seed = parseSeed(form.seed);
     if (!instructions && !voice) {
-      toast("warning", "请先填写音色描述或内置音色名");
+      toast("warning", t("profiles.styleOrVoiceRequired"));
       return;
     }
     setAuditionBusy(true);
@@ -158,13 +160,13 @@ export function VoiceEditorModal({
   const submit = async () => {
     const trimmedName = form.name.trim();
     if (!trimmedName) {
-      toast("warning", "请填写音色名称");
+      toast("warning", t("profiles.voiceNameRequired"));
       return;
     }
     const trimmedStyle = form.style.trim();
     const trimmedVoice = form.voice.trim();
     if (!trimmedStyle && !trimmedVoice) {
-      toast("warning", "请填写音色描述或内置音色名");
+      toast("warning", t("profiles.voiceDescriptionRequired"));
       return;
     }
     const seedTrimmed = form.seed.trim();
@@ -172,7 +174,7 @@ export function VoiceEditorModal({
     if (seedTrimmed) {
       parsedSeed = parseSeed(seedTrimmed);
       if (parsedSeed === null) {
-        toast("warning", "固定种子需要是正整数");
+        toast("warning", t("profiles.seedInvalid"));
         return;
       }
     }
@@ -192,7 +194,7 @@ export function VoiceEditorModal({
         const list = await api.updateVoice(preset.id, draft);
         syncVoicesInStore(list);
         const saved = list.find((item) => item.id === preset.id);
-        toast("success", `已更新「${trimmedName}」`);
+        toast("success", t("profiles.updated", { name: trimmedName }));
         onSaved?.(list, saved);
         onClose();
       } else {
@@ -202,7 +204,7 @@ export function VoiceEditorModal({
         const list = await api.createVoice(draft);
         syncVoicesInStore(list);
         const created = list.find((item) => !prevIds.has(item.id));
-        toast("success", `已创建「${trimmedName}」`);
+        toast("success", t("profiles.created", { name: trimmedName }));
         onSaved?.(list, created);
         onClose();
       }
@@ -220,7 +222,7 @@ export function VoiceEditorModal({
       const list = await api.resetVoice(preset.id);
       syncVoicesInStore(list);
       const restored = list.find((item) => item.id === preset.id);
-      toast("success", `已恢复「${preset.name}」的默认设定`);
+      toast("success", t("profiles.restored", { name: preset.name }));
       onSaved?.(list, restored);
       onClose();
     } catch (error) {
@@ -240,7 +242,7 @@ export function VoiceEditorModal({
     try {
       const list = await api.deleteVoice(preset.id);
       syncVoicesInStore(list);
-      toast("success", `已删除「${preset.name}」`);
+      toast("success", t("profiles.deleted", { name: preset.name }));
       onSaved?.(list);
       onClose();
     } catch (error) {
@@ -254,7 +256,7 @@ export function VoiceEditorModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={preset ? `编辑音色 · ${preset.name}` : "新建音色预设"}
+      title={preset ? t("profiles.voiceEditTitle", { name: preset.name }) : t("profiles.voiceNewTitle")}
       width={560}
       footer={
         <>
@@ -268,7 +270,7 @@ export function VoiceEditorModal({
                 className="mr-auto"
                 onClick={() => void handleDelete()}
               >
-                {confirmDelete ? "再次点击确认删除" : "删除"}
+                {confirmDelete ? t("profiles.confirmDelete") : t("profiles.delete")}
               </Button>
               {preset.builtin ? (
                 <Button
@@ -278,7 +280,7 @@ export function VoiceEditorModal({
                   disabled={saving}
                   onClick={() => void handleReset()}
                 >
-                  恢复预设默认
+                  {t("profiles.restoreDefaults")}
                 </Button>
               ) : null}
             </>
@@ -291,7 +293,7 @@ export function VoiceEditorModal({
               className="mr-auto"
               onClick={() => void toggleAudition()}
             >
-              {auditionBusy ? "生成中…" : playing ? "暂停试听" : "试听"}
+              {auditionBusy ? t("profiles.generating") : playing ? t("profiles.pauseAudition") : t("profiles.audition")}
             </Button>
           )}
           {preset ? (
@@ -302,65 +304,65 @@ export function VoiceEditorModal({
               disabled={auditionBusy || saving}
               onClick={() => void toggleAudition()}
             >
-              {auditionBusy ? "生成中…" : playing ? "暂停试听" : "试听"}
+              {auditionBusy ? t("profiles.generating") : playing ? t("profiles.pauseAudition") : t("profiles.audition")}
             </Button>
           ) : null}
           <Button variant="ghost" disabled={saving} onClick={onClose}>
-            取消
+            {t("profiles.cancel")}
           </Button>
           <Button variant="primary" loading={saving} onClick={() => void submit()}>
-            保存
+            {t("profiles.save")}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="名称" hint="最多 32 字">
+          <Field label={t("profiles.nameLabel")} hint={t("profiles.nameHint")}>
             <Input
               value={form.name}
               maxLength={32}
-              placeholder="例如：深夜电台、元气学妹"
+              placeholder={t("profiles.voiceNamePlaceholder")}
               onChange={(event) => setForm({ ...form, name: event.target.value })}
             />
           </Field>
           <div>
-            <span className="mb-1.5 block text-[12px] font-medium text-ink2">分类</span>
+            <span className="mb-1.5 block text-[12px] font-medium text-ink2">{t("profiles.genderLabel")}</span>
             <Segmented
               value={form.gender}
               onChange={(gender) => setForm({ ...form, gender })}
               options={[
-                { value: "female", label: "女声" },
-                { value: "male", label: "男声" },
-                { value: "other", label: "其他" },
+                { value: "female", label: t("profiles.genderFemale") },
+                { value: "male", label: t("profiles.genderMale") },
+                { value: "other", label: t("profiles.genderOther") },
               ]}
             />
           </div>
         </div>
 
-        <Field label="特征标签" hint="3 个短词概括，例如：低沉 · 微哑 · 从容">
+        <Field label={t("profiles.voiceTaglineLabel")} hint={t("profiles.voiceTaglineHint")}>
           <Input
             value={form.tagline}
             maxLength={80}
-            placeholder="例如：清亮 · 灵动 · 偏快"
+            placeholder={t("profiles.voiceTaglinePlaceholder")}
             onChange={(event) => setForm({ ...form, tagline: event.target.value })}
           />
         </Field>
 
         <Field
-          label="音色描述 (VoiceDesign 指令)"
-          hint="写明性别年龄、音色质感、语速节奏、情绪底色和负面约束，越具体越稳定"
+          label={t("profiles.styleLabel")}
+          hint={t("profiles.styleHint")}
         >
           <Textarea
             rows={4}
             value={form.style}
             maxLength={1200}
-            placeholder="例如：二十五岁左右温柔女声，音色柔和温暖带轻柔气声，语速放慢，像深夜在耳边轻声说话，不要播音腔。"
+            placeholder={t("profiles.stylePlaceholder")}
             onChange={(event) => setForm({ ...form, style: event.target.value })}
           />
         </Field>
 
-        <Field label="试听台词" hint="点击试听按钮时朗读这句">
+        <Field label={t("profiles.sampleTextLabel")} hint={t("profiles.sampleTextHint")}>
           <Input
             value={form.sampleText}
             maxLength={240}
@@ -370,21 +372,21 @@ export function VoiceEditorModal({
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="固定种子 (Seed)" hint="可选：正整数，锁定同一说话人声线">
+          <Field label={t("profiles.seedLabel")} hint={t("profiles.seedHint")}>
             <Input
               value={form.seed}
               inputMode="numeric"
-              placeholder="例如：20260421（留空用默认）"
+              placeholder={t("profiles.seedPlaceholder")}
               onChange={(event) =>
                 setForm({ ...form, seed: event.target.value.replace(/\D/g, "") })
               }
             />
           </Field>
-          <Field label="内置音色名" hint="可选：仅 CustomVoice / Kokoro 模型使用">
+          <Field label={t("profiles.builtinVoiceLabel")} hint={t("profiles.builtinVoiceHint")}>
             <Input
               value={form.voice}
               maxLength={64}
-              placeholder="例如：Serena、zf_xiaoni"
+              placeholder={t("profiles.builtinVoicePlaceholder")}
               onChange={(event) => setForm({ ...form, voice: event.target.value })}
             />
           </Field>

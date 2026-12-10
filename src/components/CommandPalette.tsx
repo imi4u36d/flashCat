@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { api, errorMessage } from "../lib/api";
 import { isImageModel } from "../lib/capabilities";
@@ -28,30 +29,31 @@ interface PaletteItem {
 
 const pageShortcuts: Array<{
   id: PageId;
-  label: string;
+  labelKey: string;
   icon: IconName;
   shortcut: string;
   keywords: string;
 }> = [
-  { id: "chat", label: "对话", icon: "chat", shortcut: "⌘1", keywords: "chat 对话 聊天" },
-  { id: "overview", label: "概览", icon: "overview", shortcut: "⌘2", keywords: "overview 概览 遥测 监控" },
-  { id: "settings", label: "设置", icon: "settings", shortcut: "⌘,", keywords: "settings 设置 偏好 外观" },
+  { id: "chat", labelKey: "palette.pageChat", icon: "chat", shortcut: "⌘1", keywords: "chat 对话 聊天" },
+  { id: "overview", labelKey: "palette.pageOverview", icon: "overview", shortcut: "⌘2", keywords: "overview 概览 遥测 监控" },
+  { id: "settings", labelKey: "palette.pageSettings", icon: "settings", shortcut: "⌘,", keywords: "settings 设置 偏好 外观" },
 ];
 
 /// 画廊、模型、引擎、日志都是设置页里的分区，入口放在「页面导航」组里直达。
 const sectionShortcuts: Array<{
   id: string;
-  label: string;
+  labelKey: string;
   icon: IconName;
   keywords: string;
 }> = [
-  { id: "gallery", label: "画廊", icon: "image", keywords: "gallery 画廊 图片 视频" },
-  { id: "models", label: "模型", icon: "models", keywords: "models 模型 权重 广场" },
-  { id: "engines", label: "引擎", icon: "engines", keywords: "engines 引擎 运行时" },
-  { id: "logs", label: "日志", icon: "logs", keywords: "logs 日志 终端" },
+  { id: "gallery", labelKey: "palette.sectionGallery", icon: "image", keywords: "gallery 画廊 图片 视频" },
+  { id: "models", labelKey: "palette.sectionModels", icon: "models", keywords: "models 模型 权重 广场" },
+  { id: "engines", labelKey: "palette.sectionEngines", icon: "engines", keywords: "engines 引擎 运行时" },
+  { id: "logs", labelKey: "palette.sectionLogs", icon: "logs", keywords: "logs 日志 终端" },
 ];
 
 export function CommandPalette() {
+  const { t } = useTranslation();
   const open = useApp((state) => state.commandPaletteOpen);
   const setOpen = useApp((state) => state.setCommandPaletteOpen);
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
@@ -104,8 +106,8 @@ export function CommandPalette() {
       ...pageShortcuts.map((item) => ({
         id: `nav:${item.id}`,
         group: "页面导航" as const,
-        label: item.label,
-        subtitle: page === item.id ? "当前所在页面" : undefined,
+        label: t(item.labelKey),
+        subtitle: page === item.id ? t("palette.currentSubtitle") : undefined,
         keywords: item.keywords,
         icon: item.icon,
         active: page === item.id,
@@ -117,8 +119,8 @@ export function CommandPalette() {
         return {
           id: `nav:settings:${item.id}`,
           group: "页面导航" as const,
-          label: item.label,
-          subtitle: active ? "当前所在页面" : "设置",
+          label: t(item.labelKey),
+          subtitle: active ? t("palette.currentSubtitle") : t("palette.pageSettings"),
           keywords: `${item.keywords} 设置`,
           icon: item.icon,
           active,
@@ -134,8 +136,8 @@ export function CommandPalette() {
       {
         id: "action:new-chat",
         group: "快捷操作",
-        label: "新建对话",
-        subtitle: "创建空白对话并跳转",
+        label: t("palette.newChat"),
+        subtitle: t("palette.newChatSubtitle"),
         keywords: "new chat 新建 对话",
         icon: "compose",
         shortcut: "⌘N",
@@ -144,8 +146,8 @@ export function CommandPalette() {
       {
         id: "action:hub",
         group: "快捷操作",
-        label: "打开模型广场",
-        subtitle: "搜索 Hugging Face / ModelScope 仓库",
+        label: t("palette.openHub"),
+        subtitle: t("palette.openHubSubtitle"),
         keywords: "hub market 模型广场 搜索 下载",
         icon: "search",
         run: () => {
@@ -159,9 +161,9 @@ export function CommandPalette() {
         group: "快捷操作",
         label:
           fullscreenMode === "immersive"
-            ? "退出突破刘海全屏"
-            : "突破刘海全屏（沉浸模式）",
-        subtitle: "铺满屏幕最顶端与刘海两侧，不创建独立全屏桌面",
+            ? t("palette.exitImmersive")
+            : t("palette.enterImmersive"),
+        subtitle: t("palette.immersiveSubtitle"),
         keywords: "fullscreen notch immersive 全屏 沉浸 刘海 顶栏",
         icon: "eye",
         shortcut: "⌃⌥⌘F",
@@ -176,8 +178,8 @@ export function CommandPalette() {
       {
         id: "action:manage-personas",
         group: "快捷操作",
-        label: "管理人格预设",
-        subtitle: "切换、编辑或新建聊天人格与去 AI 味提示词",
+        label: t("palette.managePersonas"),
+        subtitle: t("palette.managePersonasSubtitle"),
         keywords: "persona 人格 预设 角色 去AI味 提示词",
         icon: "persona",
         run: () => {
@@ -188,8 +190,8 @@ export function CommandPalette() {
       {
         id: "action:manage-voices",
         group: "快捷操作",
-        label: "管理语音音色",
-        subtitle: "切换、编辑、新建或试听语音音色预设",
+        label: t("palette.manageVoices"),
+        subtitle: t("palette.manageVoicesSubtitle"),
         keywords: "voice speech tts 声音 音色 语音 预设",
         icon: "speaker",
         run: () => {
@@ -200,13 +202,13 @@ export function CommandPalette() {
       {
         id: "action:copy-gateway",
         group: "快捷操作",
-        label: "复制本机网关地址",
+        label: t("palette.copyGateway"),
         subtitle: gatewayBase,
         keywords: "gateway copy url openai claude 接口",
         icon: "copy",
         run: async () => {
           if (await copyText(gatewayBase)) {
-            toast("success", "网关地址已复制");
+            toast("success", t("palette.gatewayCopied"));
           }
         },
       },
@@ -219,7 +221,7 @@ export function CommandPalette() {
       actions.push({
         id: "action:power",
         group: "快捷操作",
-        label: isStopped ? `启动 ${powerTarget.name}` : `停止 ${powerTarget.name}`,
+        label: isStopped ? t("palette.engineStart", { name: powerTarget.name }) : t("palette.engineStop", { name: powerTarget.name }),
         subtitle: powerTarget.lastModel ?? powerTarget.runtime.model ?? undefined,
         keywords: `engine power start stop 启动 停止 ${powerTarget.name}`,
         icon: "power",
@@ -230,10 +232,10 @@ export function CommandPalette() {
                 powerTarget.id,
                 powerTarget.lastModel ?? powerTarget.runtime.model ?? null,
               );
-              toast("info", `${powerTarget.name} 正在启动`);
+              toast("info", t("palette.engineStarting", { name: powerTarget.name }));
             } else {
               await api.stopEngine(powerTarget.id);
-              toast("success", `${powerTarget.name} 已停止`);
+              toast("success", t("palette.engineStopped", { name: powerTarget.name }));
             }
           } catch (error) {
             toast("error", errorMessage(error));
@@ -246,9 +248,9 @@ export function CommandPalette() {
       id: "system" | "light" | "dark";
       label: string;
     }> = [
-      { id: "system", label: "外观：跟随系统" },
-      { id: "light", label: "外观：日间模式" },
-      { id: "dark", label: "外观：夜间模式" },
+      { id: "system", label: t("palette.appearanceSystem") },
+      { id: "light", label: t("palette.appearanceLight") },
+      { id: "dark", label: t("palette.appearanceDark") },
     ];
     for (const mode of appearances) {
       const active = appearance === mode.id;
@@ -261,7 +263,7 @@ export function CommandPalette() {
         active,
         run: async () => {
           await updateSettings({ appearance: mode.id });
-          toast("success", "外观已切换");
+          toast("success", t("palette.appearanceSwitched"));
         },
       });
     }
@@ -310,6 +312,7 @@ export function CommandPalette() {
     updateSettings,
     startNewChat,
     toast,
+    t,
   ]);
 
   const filtered = useMemo(() => {
@@ -395,7 +398,7 @@ export function CommandPalette() {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="命令面板"
+        aria-label={t("palette.dialogLabel")}
         className={cx(
           "glass-panel relative flex w-full max-w-[580px] flex-col overflow-hidden rounded-[18px]",
           closing ? "animate-modal-out pointer-events-none" : "animate-modal-in",
@@ -407,7 +410,7 @@ export function CommandPalette() {
             ref={inputRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="跳转页面、执行操作或切换本机模型…"
+            placeholder={t("palette.searchPlaceholder")}
             className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink3"
           />
           <kbd className="rounded-[6px] border border-line bg-well px-1.5 py-0.5 font-mono text-[10.5px] text-ink3">
@@ -418,13 +421,17 @@ export function CommandPalette() {
         <div ref={listRef} className="max-h-[410px] overflow-y-auto p-2">
           {grouped.length === 0 ? (
             <div className="py-12 text-center text-[12.5px] text-ink3">
-              没有匹配的命令或模型
+              {t("palette.noResults")}
             </div>
           ) : (
             grouped.map((section) => (
               <div key={section.group} className="mb-2.5 last:mb-0">
                 <div className="px-2.5 py-1 text-[11px] font-medium tracking-[0.02em] text-ink3">
-                  {section.group}
+                  {section.group === "页面导航"
+                    ? t("palette.groupPages")
+                    : section.group === "快捷操作"
+                      ? t("palette.groupActions")
+                      : t("palette.groupLocalModels")}
                 </div>
                 {section.rows.map(({ item, index }) => {
                   const selected = index === activeIndex;
@@ -474,7 +481,7 @@ export function CommandPalette() {
                           ) : null}
                           {item.loaded ? (
                             <Pill tone="good" dot className="h-[18px] px-1.5 text-[10px]">
-                              常驻
+                              {t("palette.resident")}
                             </Pill>
                           ) : null}
                         </div>
@@ -502,8 +509,8 @@ export function CommandPalette() {
         </div>
 
         <div className="flex items-center justify-between border-t border-line bg-well/35 px-4 py-2 text-[11px] text-ink3">
-          <span>↑↓ 选择 · ↵ 执行 · Esc 关闭</span>
-          <span className="num">{filtered.length} 项</span>
+          <span>{t("palette.footerHint")}</span>
+          <span className="num">{t("palette.resultCount", { count: filtered.length })}</span>
         </div>
       </div>
     </div>

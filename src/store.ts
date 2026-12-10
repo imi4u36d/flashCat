@@ -6,14 +6,18 @@ import { create } from "zustand";
 import { api, errorMessage, on, type FullscreenMode } from "./lib/api";
 import { IMAGE_SLOT_SUFFIX, isImageModel } from "./lib/capabilities";
 import { copyText, shortModel } from "./lib/format";
+import i18n from "./i18n";
+import { emaStep, type StabilizedRate } from "./lib/overviewMetrics";
 import type {
   AppSnapshot,
   ChatMessage,
   ChatSnapshot,
   ChatThread,
   DownloadTask,
+  EngineThroughput,
   EngineView,
   LogLine,
+  MetricsSnapshot,
   PageId,
   Persona,
   RuntimeView,
@@ -129,6 +133,12 @@ interface AppStore {
   /// 实时解码速度。null 表示这个引擎还没有出过 token（读数显示 0.0），
   /// 不是「速度掉到零」——请求结束后它保持在上一个数值，见下方 metrics://live。
   liveDecodeTps: number | null;
+  /// 引擎实时吞吐的探测结果：store 每秒轮询一次 engineThroughput，概览大卡
+  /// 与顶栏共用这一份；引擎空闲或停止时为 null。
+  engineThroughput: EngineThroughput | null;
+  /// 解码速率的稳定读数（EMA 平滑 + 断流保持）。顶栏与概览解码大卡都渲染
+  /// 它，两处的数字与更新节奏始终一致。
+  liveDecodeRate: StabilizedRate;
   streaming: Record<string, StreamState>;
   chatPhase: { threadId: string; turnId: string; phase: string } | null;
   /// 当前由后端原生播放器播放的语音文件；null 表示没有在播。
@@ -183,6 +193,18 @@ const LOG_LIMIT = 2500;
 const LOG_FLUSH_MS = 90;
 const DOWNLOAD_FLUSH_MS = 140;
 
+/// 解码速率的共享管线：store 每秒轮询一次引擎吞吐，做 EMA 平滑与断流保持，
+/// 概览解码大卡与顶栏读数都渲染同一份 `liveDecodeRate`。两处曾经各读各的
+/// 源、各平滑各的，数字对不上；现在只剩这一份。
+const DECODE_TICK_MS = 1000;
+const DECODE_HOLD_MS = 1200;
+let decodeTickTimer: number | null = null;
+let decodeTickInFlight = false;
+let decodeEma: number | null = null;
+let decodeLastLiveAt = 0;
+let decodeHoldTimer: number | null = null;
+let decodeResetKey = "";
+
 const TOAST_DURATIONS: Record<Toast["kind"], number> = {
   success: 2800,
   info: 3600,
@@ -230,6 +252,10 @@ let pendingDownloads = new Map<string, DownloadTask>();
 let downloadFlushTimer: number | null = null;
 let refreshTimer: number | null = null;
 let lastPageTimer: number | null = null;
+// 设置保存的代际与在途计数：取色板拖拽时 change 每帧都发（Safari 尤其如此），
+// 会产生一串并发保存；迟到的旧响应与旧事件不得盖掉用户刚做的选择。
+let settingsGeneration = 0;
+let settingsInflight = 0;
 
 interface PendingDelta {
   content: string;
@@ -328,10 +354,10 @@ function flushDownloads() {
   useApp.setState({ snapshot: { ...snapshot, downloads } });
   for (const task of tasks) {
     if (task.state === "done") {
-      state.toast("success", `${task.repo} 下载完成`);
+      state.toast("success", i18n.t("app.downloadDone", { repo: task.repo }));
       scheduleRefresh(500);
     } else if (task.state === "failed") {
-      state.toast("error", task.error ?? `${task.repo} 下载失败`);
+      state.toast("error", task.error ?? i18n.t("app.downloadFailed", { repo: task.repo }));
     }
   }
 }
@@ -358,6 +384,159 @@ function scheduleRefresh(delay: number) {
     refreshTimer = null;
     void useApp.getState().refresh();
   }, delay);
+}
+
+function clearDecodeHoldTimer() {
+  if (decodeHoldTimer !== null) {
+    window.clearTimeout(decodeHoldTimer);
+    decodeHoldTimer = null;
+  }
+}
+
+function resetDecodeStabilizer() {
+  decodeEma = null;
+  decodeLastLiveAt = 0;
+  clearDecodeHoldTimer();
+}
+
+/// 状态没变就不写回：空闲时每秒一拍的空转不得带动订阅者重渲染。
+function setDecodeRate(rate: StabilizedRate) {
+  const prev = useApp.getState().liveDecodeRate;
+  if (
+    prev.value === rate.value &&
+    prev.isLive === rate.isLive &&
+    prev.isHolding === rate.isHolding
+  ) {
+    return;
+  }
+  useApp.setState({ liveDecodeRate: rate });
+}
+
+/// `useStabilizedLiveRate` 的 store 版：EMA 平滑（emaStep），忙时断流保持
+/// DECODE_HOLD_MS，空闲或换引擎/模型时清空。顶栏与概览大卡渲染同一份输出。
+function stepDecodeStabilizer(
+  raw: number | null,
+  active: boolean,
+  resetKey: string,
+) {
+  if (decodeResetKey !== resetKey) {
+    decodeResetKey = resetKey;
+    resetDecodeStabilizer();
+  }
+  if (!active) {
+    resetDecodeStabilizer();
+    setDecodeRate({ value: null, isLive: false, isHolding: false });
+    return;
+  }
+  if (raw !== null && Number.isFinite(raw) && raw > 0.05) {
+    decodeEma = emaStep(decodeEma, raw);
+    decodeLastLiveAt = Date.now();
+    clearDecodeHoldTimer();
+    setDecodeRate({ value: decodeEma, isLive: true, isHolding: false });
+    return;
+  }
+  const elapsed = Date.now() - decodeLastLiveAt;
+  if (decodeEma !== null && decodeLastLiveAt > 0 && elapsed < DECODE_HOLD_MS) {
+    setDecodeRate({ value: decodeEma, isLive: true, isHolding: true });
+    if (decodeHoldTimer === null) {
+      decodeHoldTimer = window.setTimeout(() => {
+        resetDecodeStabilizer();
+        setDecodeRate({ value: null, isLive: false, isHolding: false });
+      }, DECODE_HOLD_MS - elapsed);
+    }
+    return;
+  }
+  resetDecodeStabilizer();
+  setDecodeRate({ value: null, isLive: false, isHolding: false });
+}
+
+/// 每秒一拍：引擎在跑且有活跃请求时轮询它的实时吞吐，喂给共享的解码速率
+/// 稳定管线；空闲时清掉探测结果、让读数归位。引擎选择与忙闲判断和概览
+/// 大卡同一套口径：选中/active/installed，活跃数取引擎与网关的较大者。
+async function tickDecodeRate() {
+  if (decodeTickInFlight) return;
+  decodeTickInFlight = true;
+  try {
+    const state = useApp.getState();
+    const { snapshot, selectedEngine, selectedModel } = state;
+    const engine =
+      snapshot?.engines.find((row) => row.id === selectedEngine) ??
+      snapshot?.engines.find((row) => row.active) ??
+      snapshot?.engines.find((row) => row.installed) ??
+      null;
+    const runtime = engine?.runtime;
+    const running = runtime
+      ? runtime.state !== "stopped" && runtime.state !== "failed"
+      : false;
+    const model =
+      (selectedEngine === engine?.id ? selectedModel : null) ??
+      runtime?.model ??
+      engine?.lastModel ??
+      selectedModel ??
+      null;
+    const resetKey = `${engine?.id ?? ""}::${model ?? ""}::${running ? "1" : "0"}`;
+
+    const idle = () => {
+      if (useApp.getState().engineThroughput !== null) {
+        useApp.setState({ engineThroughput: null });
+      }
+      stepDecodeStabilizer(null, false, resetKey);
+    };
+    if (!engine || !running) {
+      idle();
+      return;
+    }
+
+    // 米器快照是进程内读取，几乎免费：活跃计数参与忙闲判断，liveTps 是
+    // 引擎吞吐缺席时的最后回退。
+    let meter: MetricsSnapshot | null = null;
+    try {
+      meter = await api.metrics();
+    } catch {
+      // 首帧可能抢在米器之前；下一拍会恢复。
+    }
+    const activeCount = Math.max(
+      runtime?.activeRequests ?? 0,
+      meter?.active.length ?? 0,
+    );
+    const waitingCount = Math.max(
+      state.engineThroughput?.waitingRequests ?? 0,
+      runtime?.throughput?.waitingRequests ?? 0,
+      runtime?.waitingRequests ?? 0,
+    );
+    if (activeCount === 0 && waitingCount === 0) {
+      idle();
+      return;
+    }
+
+    let next: EngineThroughput | null = null;
+    try {
+      next = await api.engineThroughput(engine.id);
+    } catch {
+      // 重启期间的瞬时探测失败无害；保留上一份读数。
+    }
+    if (next) useApp.setState({ engineThroughput: next });
+    const fresh = useApp.getState();
+    const throughput =
+      next ?? fresh.engineThroughput ?? runtime?.throughput ?? null;
+    // 引擎侧速率只认按时间窗口实测过的（liveDecodeMeasured）：MTPLX 的
+    // latest 是上一请求终值，不是「此刻」语义，弃用并回退网关估算。
+    const engineLive =
+      throughput?.liveDecodeMeasured === true ? throughput.liveDecodeTps : null;
+    const gatewayLive = fresh.liveDecodeTps;
+    const meterLive = meter?.liveTps ?? 0;
+    const raw =
+      engineLive !== null && engineLive > 0
+        ? engineLive
+        : gatewayLive !== null && gatewayLive > 0.05
+          ? gatewayLive
+          : meterLive > 0.05
+            ? meterLive
+            : null;
+    stepDecodeStabilizer(raw, true, resetKey);
+  } finally {
+    decodeTickInFlight = false;
+  }
 }
 
 function replaceMessage(
@@ -452,6 +631,8 @@ export const useApp = create<AppStore>((set, get) => ({
   selectedModel: null,
   switchingModel: null,
   liveDecodeTps: null,
+  engineThroughput: null,
+  liveDecodeRate: { value: null, isLive: false, isHolding: false },
   streaming: {},
   chatPhase: null,
   speechPlayback: null,
@@ -557,7 +738,7 @@ export const useApp = create<AppStore>((set, get) => ({
               {
                 id: payload.threadId,
                 title:
-                  payload.user.content.trim().slice(0, 28) || "新对话",
+                  payload.user.content.trim().slice(0, 28) || i18n.t("app.newChat"),
                 updatedAt: Date.now() / 1000,
                 pinnedAt: null,
                 workspaceId: payload.workspaceId ?? null,
@@ -677,7 +858,7 @@ export const useApp = create<AppStore>((set, get) => ({
           chatPhase: null,
         });
         if (payload.interrupted) {
-          get().toast("info", "已停止生成");
+          get().toast("info", i18n.t("app.generationStopped"));
         }
         scheduleRefresh(600);
       }),
@@ -765,6 +946,9 @@ export const useApp = create<AppStore>((set, get) => ({
         queueDownload(task);
       }),
       on<Payloads["settings://changed"]>("settings://changed", (settings) => {
+        // 本地保存还在途时，事件可能是更早一次写入的状态；等本地请求的响应
+        // 回写即可，避免把用户刚选的配色盖回去。
+        if (settingsInflight > 0) return;
         const { snapshot } = get();
         if (!snapshot) return;
         set({ snapshot: { ...snapshot, settings } });
@@ -782,7 +966,7 @@ export const useApp = create<AppStore>((set, get) => ({
       }),
       on<Payloads["tray://copy-gateway"]>("tray://copy-gateway", async (base) => {
         const ok = await copyText(base || `http://127.0.0.1:${get().snapshot?.settings.gatewayPort ?? 9000}/v1`);
-        if (ok) get().toast("success", "网关地址已复制");
+        if (ok) get().toast("success", i18n.t("app.gatewayCopied"));
       }),
       on<Payloads["engine://active"]>("engine://active", ({ engineId }) => {
         const { snapshot } = get();
@@ -828,6 +1012,14 @@ export const useApp = create<AppStore>((set, get) => ({
         set({ snapshot: { ...snapshot, voices } });
       }),
     ]);
+
+    // 共享解码速率管线随 init 启动：每秒一拍，顶栏与概览大卡都读这一份。
+    if (decodeTickTimer === null) {
+      decodeTickTimer = window.setInterval(
+        () => void tickDecodeRate(),
+        DECODE_TICK_MS,
+      );
+    }
 
     void api
       .fullscreenMode()
@@ -926,7 +1118,7 @@ export const useApp = create<AppStore>((set, get) => ({
     const { snapshot, streaming } = get();
     if (!snapshot) return;
     if (Object.keys(streaming).length > 0) {
-      get().toast("warning", "正在生成，先停止再切换模型");
+      get().toast("warning", i18n.t("app.stopBeforeSwitch"));
       return;
     }
     const targetEngine = engineById(snapshot, engineId);
@@ -938,7 +1130,7 @@ export const useApp = create<AppStore>((set, get) => ({
     if (isImageModel(targetEngine.models.find((row) => row.id === model))) {
       try {
         await api.setImageModel(engineId, model);
-        get().toast("success", `${shortModel(model)} 已设为默认画图模型`);
+        get().toast("success", i18n.t("app.imageModelDefault", { model: shortModel(model) }));
       } catch (error) {
         get().toast("error", errorMessage(error));
       }
@@ -965,9 +1157,9 @@ export const useApp = create<AppStore>((set, get) => ({
         row.runtime.state === "loading",
     );
     if (anyActive || targetEngine.runtime.state === "ready") {
-      get().toast("info", `正在切换到 ${shortModel(model)}`);
+      get().toast("info", i18n.t("app.switchingTo", { model: shortModel(model) }));
     } else {
-      get().toast("info", `${targetEngine.name} 正在启动 ${shortModel(model)}`);
+      get().toast("info", i18n.t("app.engineStarting", { engine: targetEngine.name, model: shortModel(model) }));
     }
     set({ switchingModel: { engineId, model } });
 
@@ -975,7 +1167,7 @@ export const useApp = create<AppStore>((set, get) => ({
       await api.switchModel(engineId, model);
       if (switchGeneration === generation) {
         set({ switchingModel: null });
-        get().toast("success", `${shortModel(model)} 已就绪`);
+        get().toast("success", i18n.t("app.modelReady", { model: shortModel(model) }));
       }
     } catch (error) {
       if (switchGeneration === generation) {
@@ -999,25 +1191,31 @@ export const useApp = create<AppStore>((set, get) => ({
   updateSettings: async (patch) => {
     const { snapshot } = get();
     if (!snapshot) return;
+    const generation = ++settingsGeneration;
     const next = { ...snapshot.settings, ...patch };
     set({ snapshot: { ...snapshot, settings: next } });
+    settingsInflight += 1;
     try {
       const saved = await api.updateSettings(next);
+      // 已有更新的保存发出：这份响应是旧的，丢弃，由更新的那次回写。
+      if (generation !== settingsGeneration) return;
       const current = get().snapshot;
       if (current) set({ snapshot: { ...current, settings: saved } });
     } catch (error) {
       get().toast("error", errorMessage(error));
+    } finally {
+      settingsInflight -= 1;
     }
   },
 
   send: async (text, images = [], personaId, voiceReplies) => {
     const { snapshot, selectedEngine, selectedModel, activeWorkspaceId } = get();
     if (!snapshot || !selectedEngine) {
-      get().toast("warning", "先选择一个引擎");
+      get().toast("warning", i18n.t("app.needEngine"));
       return false;
     }
     if (!selectedModel) {
-      get().toast("warning", "先下载或选择一个模型");
+      get().toast("warning", i18n.t("app.needModel"));
       return false;
     }
     const workspaceId = resolveWorkspaceForChat(
@@ -1057,7 +1255,7 @@ export const useApp = create<AppStore>((set, get) => ({
           : [
               {
                 id: receipt.threadId,
-                title: receipt.user.content.slice(0, 28) || "新对话",
+                title: receipt.user.content.slice(0, 28) || i18n.t("app.newChat"),
                 updatedAt: Date.now() / 1000,
                 pinnedAt: null,
                 workspaceId: receipt.workspaceId ?? workspaceId ?? null,
@@ -1108,7 +1306,7 @@ export const useApp = create<AppStore>((set, get) => ({
   generateVideo: async (prompt, images = []) => {
     const { snapshot, selectedEngine, selectedModel, activeWorkspaceId } = get();
     if (!snapshot || !selectedEngine || !selectedModel) {
-      get().toast("warning", "先选择一个视频模型");
+      get().toast("warning", i18n.t("app.needVideoModel"));
       return false;
     }
     const workspaceId = resolveWorkspaceForChat(
@@ -1144,7 +1342,7 @@ export const useApp = create<AppStore>((set, get) => ({
           : [
               {
                 id: receipt.threadId,
-                title: receipt.user.content.slice(0, 28) || "新对话",
+                title: receipt.user.content.slice(0, 28) || i18n.t("app.newChat"),
                 updatedAt: Date.now() / 1000,
                 pinnedAt: null,
                 workspaceId: receipt.workspaceId ?? workspaceId ?? null,

@@ -15,6 +15,7 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
 
 import { api } from "../lib/api";
 import { copyText, cx } from "../lib/format";
@@ -550,9 +551,10 @@ export const SearchInput = forwardRef<
     containerClassName?: string;
   }
 >(function SearchInput(
-  { value, onChange, size = "md", containerClassName, className, placeholder = "搜索", ...rest },
+  { value, onChange, size = "md", containerClassName, className, placeholder, ...rest },
   ref,
 ) {
+  const { t } = useTranslation();
   return (
     <div className={cx("relative", containerClassName)}>
       <Icon
@@ -564,7 +566,7 @@ export const SearchInput = forwardRef<
         ref={ref}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t("common.search")}
         className={cx(
           size === "sm" ? "h-[30px] rounded-[8px] pl-8 text-[12px]" : "h-[34px] pl-8.5",
           value ? "pr-7" : "pr-3",
@@ -576,7 +578,7 @@ export const SearchInput = forwardRef<
         <button
           type="button"
           onClick={() => onChange("")}
-          aria-label="清除搜索"
+          aria-label={t("common.clearSearch")}
           className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-ink3 transition-colors hover:bg-well hover:text-ink"
         >
           <Icon name="close" size={11} />
@@ -591,7 +593,7 @@ export function Select<T extends string>({
   options,
   onChange,
   icon,
-  placeholder = "请选择",
+  placeholder,
   size = "md",
   className,
   menuWidth,
@@ -605,6 +607,7 @@ export function Select<T extends string>({
   className?: string;
   menuWidth?: number | string;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const ref = useClickOutside<HTMLDivElement>(close);
@@ -630,7 +633,7 @@ export function Select<T extends string>({
         <span className="flex min-w-0 items-center gap-1.5">
           {icon ? <Icon name={icon} size={size === "sm" ? 12.5 : 13.5} className="shrink-0 text-ink3" /> : null}
           <span className={cx("truncate", selected ? "text-ink" : "text-ink3")}>
-            {selected ? selected.label : placeholder}
+            {selected ? selected.label : placeholder ?? t("common.selectPlaceholder")}
           </span>
         </span>
         <Icon
@@ -799,6 +802,7 @@ export function Modal({
   width?: number;
   footer?: ReactNode;
 }) {
+  const { t } = useTranslation();
   useEscape(open, onClose);
   const { mounted, state } = usePresence(open, 190);
   if (!mounted) return null;
@@ -824,7 +828,7 @@ export function Modal({
         {title ? (
           <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-line px-5">
             <div className="text-[14px] font-semibold tracking-[-0.01em] text-ink">{title}</div>
-            <IconButton icon="close" label="关闭" onClick={onClose} />
+            <IconButton icon="close" label={t("common.close")} onClick={onClose} />
           </div>
         ) : null}
         <div className="min-h-0 flex-1 overflow-auto p-5">{children}</div>
@@ -861,7 +865,7 @@ export function Spinner({ size = 14 }: { size?: number }) {
 
 export function CopyButton({
   text,
-  label = "复制",
+  label,
   size = "iconSm",
   className,
 }: {
@@ -870,15 +874,17 @@ export function CopyButton({
   size?: ButtonSize;
   className?: string;
 }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
+  const resolvedLabel = label ?? t("common.copy");
   const iconPx = buttonIconSize(size);
   const hasLabel = size === "xs" || size === "sm" || size === "md";
   return (
     <Button
       variant="ghost"
       size={size}
-      title={label}
-      aria-label={label}
+      title={resolvedLabel}
+      aria-label={resolvedLabel}
       className={cx(copied && "text-good hover:text-good", className)}
       onClick={async () => {
         if (await copyText(text)) {
@@ -894,7 +900,7 @@ export function CopyButton({
       ) : (
         <Icon name="copy" size={iconPx} />
       )}
-      {hasLabel ? (copied ? "已复制" : label) : null}
+      {hasLabel ? (copied ? t("common.copied") : resolvedLabel) : null}
     </Button>
   );
 }
@@ -967,14 +973,14 @@ const engineLogos: Record<string, string> = {
 };
 
 const engineAccents: Record<string, string> = {
-  splash: "#D26A20",
-  omlx: "#177F86",
-  mtplx: "#5B57C9",
-  "mlx-serve": "#0A84FF",
+  splash: "var(--engine-splash)",
+  omlx: "var(--engine-omlx)",
+  mtplx: "var(--engine-mtplx)",
+  "mlx-serve": "var(--engine-mlx-serve)",
 };
 
 export function engineColor(id: string, provided?: string | null): string {
-  return provided || engineAccents[id] || "#8E8E93";
+  return provided || engineAccents[id] || "var(--ink3)";
 }
 
 export function EngineMark({
@@ -1108,6 +1114,7 @@ export function LocalImage({
   alt?: string;
   className?: string;
 }) {
+  const { t } = useTranslation();
   const [fallback, setFallback] = useState<{ path: string; url: string } | null>(() => {
     const cached = imageCache.get(path);
     return cached ? { path, url: cached } : null;
@@ -1170,7 +1177,7 @@ export function LocalImage({
   return (
     <img
       src={cached ?? convertFileSrc(path)}
-      alt={alt ?? "附件"}
+      alt={alt ?? t("common.attachment")}
       className={className}
       loading="lazy"
       decoding="async"

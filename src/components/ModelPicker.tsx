@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { bytes, cx, shortModel } from "../lib/format";
 import { isImageModel, isSpeechModel } from "../lib/capabilities";
@@ -17,7 +18,7 @@ export function ModelPicker({
   engineId,
   value,
   onPick,
-  title = "选择模型",
+  title,
   footerHint,
   onGoModels,
 }: {
@@ -31,6 +32,7 @@ export function ModelPicker({
   footerHint?: string;
   onGoModels?: () => void;
 }) {
+  const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const rows = useMemo(() => {
     const scoped = engineId
@@ -62,23 +64,23 @@ export function ModelPicker({
   }, [engines, engineId, query]);
 
   return (
-    <Modal open={open} onClose={onClose} title={title} width={660}>
+    <Modal open={open} onClose={onClose} title={title ?? t("models.selectModel")} width={660}>
       <div className="space-y-3">
         <SearchInput
           autoFocus
           value={query}
           onChange={setQuery}
-          placeholder="搜索本机权重…"
+          placeholder={t("models.searchLocalWeights")}
         />
         <div className="max-h-[52vh] space-y-1.5 overflow-y-auto pr-0.5">
           {rows.length === 0 ? (
             <Empty
               icon="models"
-              title={query ? "没有匹配的模型" : "本机还没有权重"}
+              title={query ? t("models.pickerNoMatches") : t("models.pickerNoWeights")}
               detail={
                 query
-                  ? "换一个关键词，或者先在「模型」页下载。"
-                  : "先在「设置 → 模型」下载一个权重；下载完成后这里会直接列出来。"
+                  ? t("models.pickerNoMatchesHint")
+                  : t("models.pickerNoWeightsHint")
               }
               action={
                 onGoModels ? (
@@ -91,7 +93,7 @@ export function ModelPicker({
                       onGoModels();
                     }}
                   >
-                    去下载模型
+                    {t("models.goDownloadModels")}
                   </Button>
                 ) : null
               }
@@ -127,7 +129,7 @@ export function ModelPicker({
                       ) : null}
                       {loaded ? (
                         <Pill tone="good" dot className="h-[19px] px-1.5 text-[10.5px]">
-                          常驻
+                          {t("models.resident")}
                         </Pill>
                       ) : null}
                     </div>
@@ -137,7 +139,7 @@ export function ModelPicker({
                         <span>{engine.name}</span>
                       </span>
                       <span className="h-0.5 w-0.5 rounded-full bg-ink3" />
-                      <span>{model.family ?? "本地权重"}</span>
+                      <span>{model.family ?? t("models.localWeights")}</span>
                       <span className="h-0.5 w-0.5 rounded-full bg-ink3" />
                       <span className="font-mono">{bytes(model.bytes)}</span>
                     </div>
@@ -145,7 +147,7 @@ export function ModelPicker({
                   {selected ? (
                     <Icon name="check" size={14} className="shrink-0 text-accent" />
                   ) : (
-                    <span className="shrink-0 text-[11px] text-ink3">选择</span>
+                    <span className="shrink-0 text-[11px] text-ink3">{t("models.select")}</span>
                   )}
                 </button>
               );
@@ -171,6 +173,7 @@ export function ModelButton({
   quant?: string | null;
   onClick: () => void;
 }) {
+  const { t } = useTranslation();
   if (!engine) {
     return (
       <button
@@ -179,7 +182,7 @@ export function ModelButton({
         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-dashed border-line px-2.5 text-[11.5px] text-ink3 hover:text-ink"
       >
         <Icon name="models" size={13} />
-        选择模型
+        {t("models.selectModel")}
       </button>
     );
   }
@@ -188,7 +191,7 @@ export function ModelButton({
       type="button"
       onClick={onClick}
       className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[11.5px] text-ink2 transition-colors hover:border-line-strong"
-      title={model ?? "选择模型"}
+      title={model ?? t("models.selectModel")}
     >
       <EngineMark engine={engine.id} accent={engine.accent} size={18} />
       <span className="max-w-[190px] truncate font-medium text-ink">

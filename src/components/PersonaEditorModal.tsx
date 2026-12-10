@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { api, errorMessage } from "../lib/api";
 import type {
@@ -26,14 +27,14 @@ import {
   cx,
 } from "./ui";
 
-export const PERSONA_ICONS: Array<{ id: PersonaIconName; label: string }> = [
-  { id: "chat", label: "聊天" },
-  { id: "heart", label: "陪伴" },
-  { id: "bolt", label: "损友" },
-  { id: "terminal", label: "开发" },
-  { id: "book", label: "写作" },
-  { id: "spark", label: "灵感" },
-  { id: "persona", label: "人物" },
+export const PERSONA_ICONS: Array<{ id: PersonaIconName; labelKey: string }> = [
+  { id: "chat", labelKey: "profiles.iconChat" },
+  { id: "heart", labelKey: "profiles.iconCompanion" },
+  { id: "bolt", labelKey: "profiles.iconBanter" },
+  { id: "terminal", labelKey: "profiles.iconDev" },
+  { id: "book", labelKey: "profiles.iconWriting" },
+  { id: "spark", labelKey: "profiles.iconSpark" },
+  { id: "persona", labelKey: "profiles.iconPersona" },
 ];
 
 const VALID_ICON_SET = new Set<string>(PERSONA_ICONS.map((item) => item.id));
@@ -136,6 +137,7 @@ export function PersonaEditorModal({
   settings: Settings;
   onSaved?: (list: Persona[], savedId?: string) => void;
 }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const [form, setForm] = useState<EditorState>(() => makeInitialState(persona, settings));
   const [saving, setSaving] = useState(false);
@@ -151,7 +153,7 @@ export function PersonaEditorModal({
   const submit = async () => {
     const trimmedName = form.name.trim();
     if (!trimmedName) {
-      toast("warning", "请填写人格名称");
+      toast("warning", t("profiles.nameRequired"));
       return;
     }
     const draft: PersonaDraft = {
@@ -175,7 +177,7 @@ export function PersonaEditorModal({
       if (persona) {
         const list = await api.updatePersona(persona.id, draft);
         syncPersonasInStore(list);
-        toast("success", `已更新「${trimmedName}」`);
+        toast("success", t("profiles.updated", { name: trimmedName }));
         onSaved?.(list, persona.id);
         onClose();
       } else {
@@ -185,7 +187,7 @@ export function PersonaEditorModal({
         const list = await api.createPersona(draft);
         syncPersonasInStore(list);
         const created = list.find((item) => !prevIds.has(item.id));
-        toast("success", `已创建「${trimmedName}」`);
+        toast("success", t("profiles.created", { name: trimmedName }));
         onSaved?.(list, created?.id);
         onClose();
       }
@@ -202,7 +204,7 @@ export function PersonaEditorModal({
     try {
       const list = await api.resetPersona(persona.id);
       syncPersonasInStore(list);
-      toast("success", `已恢复「${persona.name}」的默认设定`);
+      toast("success", t("profiles.restored", { name: persona.name }));
       onSaved?.(list, persona.id);
       onClose();
     } catch (error) {
@@ -222,7 +224,7 @@ export function PersonaEditorModal({
     try {
       const list = await api.deletePersona(persona.id);
       syncPersonasInStore(list);
-      toast("success", `已删除「${persona.name}」`);
+      toast("success", t("profiles.deleted", { name: persona.name }));
       onSaved?.(list);
       onClose();
     } catch (error) {
@@ -236,7 +238,7 @@ export function PersonaEditorModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={persona ? `编辑人格 · ${persona.name}` : "新建人格预设"}
+      title={persona ? t("profiles.editTitle", { name: persona.name }) : t("profiles.newTitle")}
       width={620}
       footer={
         <>
@@ -250,7 +252,7 @@ export function PersonaEditorModal({
                 className="mr-auto"
                 onClick={() => void handleDelete()}
               >
-                {confirmDelete ? "再次点击确认删除" : "删除"}
+                {confirmDelete ? t("profiles.confirmDelete") : t("profiles.delete")}
               </Button>
               {persona.builtin ? (
                 <Button
@@ -260,42 +262,42 @@ export function PersonaEditorModal({
                   disabled={saving}
                   onClick={() => void handleReset()}
                 >
-                  恢复预设默认
+                  {t("profiles.restoreDefaults")}
                 </Button>
               ) : null}
             </>
           ) : null}
           <Button variant="ghost" disabled={saving} onClick={onClose}>
-            取消
+            {t("profiles.cancel")}
           </Button>
           <Button variant="primary" loading={saving} onClick={() => void submit()}>
-            保存
+            {t("profiles.save")}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="名称" hint="最多 32 字">
+          <Field label={t("profiles.nameLabel")} hint={t("profiles.nameHint")}>
             <Input
               value={form.name}
               maxLength={32}
-              placeholder="例如：微信损友、夜聊搭子"
+              placeholder={t("profiles.namePlaceholder")}
               onChange={(event) => setForm({ ...form, name: event.target.value })}
             />
           </Field>
-          <Field label="一句话简介" hint="显示在切换菜单里">
+          <Field label={t("profiles.taglineLabel")} hint={t("profiles.taglineHint")}>
             <Input
               value={form.tagline}
               maxLength={80}
-              placeholder="例如：嘴短口语、不端着、不写小作文"
+              placeholder={t("profiles.taglinePlaceholder")}
               onChange={(event) => setForm({ ...form, tagline: event.target.value })}
             />
           </Field>
         </div>
 
         <div>
-          <span className="mb-1.5 block text-[12px] font-medium text-ink2">图标</span>
+          <span className="mb-1.5 block text-[12px] font-medium text-ink2">{t("profiles.iconLabel")}</span>
           <div className="flex flex-wrap gap-1.5">
             {PERSONA_ICONS.map((item) => {
               const active = form.icon === item.id;
@@ -312,7 +314,7 @@ export function PersonaEditorModal({
                   )}
                 >
                   <Icon name={item.id} size={13.5} />
-                  <span>{item.label}</span>
+                  <span>{t(item.labelKey)}</span>
                 </button>
               );
             })}
@@ -320,14 +322,14 @@ export function PersonaEditorModal({
         </div>
 
         <Field
-          label="人格提示词 (System Prompt)"
-          hint="绑定此人格的对话会自动注入，建议写清楚关系、说话习惯和 2～3 句对话范例"
+          label={t("profiles.systemPromptLabel")}
+          hint={t("profiles.systemPromptHint")}
         >
           <Textarea
             rows={7}
             value={form.systemPrompt}
             maxLength={8000}
-            placeholder="例如：你是我平时经常聊天的朋友，像发微信一样自然口语化，不要用 1. 2. 3. 列表……"
+            placeholder={t("profiles.systemPromptPlaceholder")}
             onChange={(event) => setForm({ ...form, systemPrompt: event.target.value })}
           />
         </Field>
@@ -341,16 +343,16 @@ export function PersonaEditorModal({
         <div className="rounded-[12px] border border-line bg-well/40 p-3.5 space-y-3">
           <div>
             <div className="mb-1.5 flex items-baseline justify-between">
-              <span className="text-[12px] font-medium text-ink2">思考模式覆盖</span>
-              <span className="text-[11px] text-ink3">日常闲聊建议关闭思考以减少说教感</span>
+              <span className="text-[12px] font-medium text-ink2">{t("profiles.thinkingOverride")}</span>
+              <span className="text-[11px] text-ink3">{t("profiles.thinkingOverrideHint")}</span>
             </div>
             <Segmented
               value={form.thinkingChoice}
               onChange={(thinkingChoice) => setForm({ ...form, thinkingChoice })}
               options={[
-                { value: "inherit", label: "跟随全局" },
-                { value: "off", label: "关闭" },
-                { value: "on", label: "开启" },
+                { value: "inherit", label: t("profiles.thinkingInherit") },
+                { value: "off", label: t("profiles.thinkingOff") },
+                { value: "on", label: t("profiles.thinkingOn") },
               ]}
             />
             {form.thinkingChoice === "on" ? (
@@ -373,15 +375,15 @@ export function PersonaEditorModal({
           <div className="border-t border-line pt-3">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-[12px] font-medium text-ink">覆盖全局采样参数</div>
+                <div className="text-[12px] font-medium text-ink">{t("profiles.overrideSampling")}</div>
                 <div className="text-[11px] text-ink3">
-                  开启后可为该人格单独设置温度、Min P 与惩罚系数
+                  {t("profiles.overrideSamplingHint")}
                 </div>
               </div>
               <Switch
                 checked={form.overrideSampling}
                 onChange={(overrideSampling) => setForm({ ...form, overrideSampling })}
-                label="覆盖全局采样参数"
+                label={t("profiles.overrideSampling")}
               />
             </div>
 
@@ -389,7 +391,7 @@ export function PersonaEditorModal({
               <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line/70 pt-3">
                 <label className="block">
                   <span className="mb-1 flex items-baseline justify-between text-[11.5px] font-medium text-ink2">
-                    温度
+                    {t("profiles.temperature")}
                     <span className="font-mono text-[11px] text-ink3">
                       {form.temperature.toFixed(2)}
                     </span>
@@ -399,7 +401,7 @@ export function PersonaEditorModal({
                     max={2}
                     step={0.05}
                     value={form.temperature}
-                    label="温度"
+                    label={t("profiles.temperature")}
                     onChange={(temperature) => setForm({ ...form, temperature })}
                   />
                 </label>
@@ -437,7 +439,7 @@ export function PersonaEditorModal({
                 </label>
                 <label className="block">
                   <span className="mb-1 flex items-baseline justify-between text-[11.5px] font-medium text-ink2">
-                    存在惩罚
+                    {t("profiles.presencePenalty")}
                     <span className="font-mono text-[11px] text-ink3">
                       {form.presencePenalty.toFixed(2)}
                     </span>
@@ -447,13 +449,13 @@ export function PersonaEditorModal({
                     max={2}
                     step={0.05}
                     value={form.presencePenalty}
-                    label="存在惩罚"
+                    label={t("profiles.presencePenalty")}
                     onChange={(presencePenalty) => setForm({ ...form, presencePenalty })}
                   />
                 </label>
                 <label className="block">
                   <span className="mb-1 flex items-baseline justify-between text-[11.5px] font-medium text-ink2">
-                    重复惩罚
+                    {t("profiles.repetitionPenalty")}
                     <span className="font-mono text-[11px] text-ink3">
                       {form.repetitionPenalty.toFixed(2)}
                     </span>
@@ -463,7 +465,7 @@ export function PersonaEditorModal({
                     max={2}
                     step={0.01}
                     value={form.repetitionPenalty}
-                    label="重复惩罚"
+                    label={t("profiles.repetitionPenalty")}
                     onChange={(repetitionPenalty) => setForm({ ...form, repetitionPenalty })}
                   />
                 </label>
@@ -471,7 +473,7 @@ export function PersonaEditorModal({
                   <span className="mb-1 flex items-baseline justify-between text-[11.5px] font-medium text-ink2">
                     Top K
                     <span className="font-mono text-[11px] text-ink3">
-                      {form.topK === 0 ? "不限制" : form.topK}
+                      {form.topK === 0 ? t("profiles.topKUnlimited") : form.topK}
                     </span>
                   </span>
                   <Slider

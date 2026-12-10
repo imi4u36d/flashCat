@@ -12,9 +12,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useTranslation } from "react-i18next";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import i18n from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { copyText } from "../lib/format";
 import { useApp } from "../store";
@@ -23,6 +25,7 @@ import { CopyButton } from "./ui";
 const REMARK_PLUGINS = [remarkGfm];
 
 function CodeBlock({ children }: { children?: ReactNode }) {
+  const { t } = useTranslation();
   const child = Children.toArray(children)[0];
   if (!isValidElement(child)) {
     return <pre>{children}</pre>;
@@ -34,7 +37,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
     <div className="my-2.5 overflow-hidden rounded-[10px] border border-line bg-well/65">
       <div className="flex h-9 items-center justify-between border-b border-line bg-well/80 px-3">
         <span className="font-mono text-[11px] font-medium text-ink3">{language ?? "text"}</span>
-        <CopyButton text={text} label="复制代码" size="iconXs" />
+        <CopyButton text={text} label={t("chat.copyCode")} size="iconXs" />
       </div>
       <pre className="max-h-[520px] overflow-auto bg-transparent p-3.5 text-[12.5px]">
         <code>{text}</code>
@@ -59,7 +62,7 @@ const MARKDOWN_COMPONENTS: Components = {
             );
         } else {
           void copyText(href).then((ok) => {
-            if (ok) useApp.getState().toast("success", "链接已复制");
+            if (ok) useApp.getState().toast("success", i18n.t("chat.linkCopied"));
           });
         }
       }}

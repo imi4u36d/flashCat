@@ -3,9 +3,11 @@
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useTranslation } from "react-i18next";
 
 import { api, errorMessage } from "../lib/api";
 import { cx } from "../lib/format";
+import { useAnimatedNumber } from "../lib/overviewMetrics";
 import { useApp } from "../store";
 import type { EngineView, PageId } from "../lib/types";
 import { applyAccent } from "../lib/accent";
@@ -13,6 +15,7 @@ import { Icon } from "./Icon";
 import { AppMark, Button, Spinner } from "./ui";
 
 export function Topbar() {
+  const { t } = useTranslation();
   // 只订阅真正参与顶栏状态的对象；日志和下载进度不再带动顶栏重渲染。
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
   const page = useApp((state) => state.page);
@@ -21,7 +24,7 @@ export function Topbar() {
   const selectedEngine = useApp((state) => state.selectedEngine);
   const selectedModel = useApp((state) => state.selectedModel);
   const switchingModel = useApp((state) => state.switchingModel);
-  const liveDecodeTps = useApp((state) => state.liveDecodeTps);
+  const liveDecodeRate = useApp((state) => state.liveDecodeRate);
   const openSettingsSection = useApp((state) => state.openSettingsSection);
   const fullscreenMode = useApp((state) => state.fullscreenMode);
   const fullscreen = fullscreenMode !== "none";
@@ -32,19 +35,12 @@ export function Topbar() {
       engine.runtime.state === "starting" || engine.runtime.state === "loading",
   );
 
-  // 顶栏读数优先用引擎按累计生成量差分出来的窗口速率；只有引擎真正按时间窗口
-  // 测量过（liveDecodeMeasured）才采信，否则仍用网关的文本估算。Splash 的
-  // `current_decode_batch` 是单步 batch 速率，投机解码一步出 1–16 个 token，
-  // 读数会在几十和七百之间跳，已在后端换算成窗口速率；MTPLX 的 latest 则是
-  // 上一请求的终值，不能当此刻的速度。
-  const throughput = running?.runtime.throughput ?? null;
-  const engineLive =
-    throughput?.liveDecodeMeasured &&
-    throughput.liveDecodeTps !== null &&
-    throughput.liveDecodeTps > 0.05
-      ? throughput.liveDecodeTps
-      : null;
-  const readoutTps = engineLive ?? liveDecodeTps;
+  // 顶栏与概览解码大卡共用 store 的稳定读数：每秒一拍（EMA 平滑 + 断流
+  // 保持），顶栏再套与大卡相同的 280ms 补间——两处的数字与节奏始终同步。
+  const readoutTps = useAnimatedNumber(
+    liveDecodeRate.isLive ? liveDecodeRate.value : null,
+    280,
+  );
 
   // 模型运行状态按钮：运行中显示「运行中」，悬浮变为「停止」；未运行时悬浮可快速启动。
   const powerTarget =
@@ -84,12 +80,12 @@ export function Topbar() {
           powerTarget.runtime.model ??
           null;
         await api.startEngine(powerTarget.id, model);
-        toast("info", `${powerTarget.name} 正在启动`);
+        toast("info", t("common.engineStarting", { name: powerTarget.name }));
       } else {
         const activeTarget = running ?? starting;
         if (!activeTarget) return;
         await api.stopEngine(activeTarget.id);
-        toast("success", `${activeTarget.name} 已停止`);
+        toast("success", t("common.engineStopped", { name: activeTarget.name }));
       }
     } catch (error) {
       toast("error", errorMessage(error));
@@ -123,8 +119,8 @@ export function Topbar() {
 
           <button
             type="button"
-            title="设置  ⌘,"
-            aria-label="设置"
+            title={t("common.settingsTooltip")}
+            aria-label={t("common.settings")}
             onClick={() => setPage("settings")}
             className={cx(
               "flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] transition-colors duration-150 tactile",
@@ -146,6 +142,7 @@ export function Topbar() {
 /// 一枚玻璃胶囊，里面是仿原生的红黄绿三枚按钮：关闭（收进托盘）、最小化、
 /// 退出全屏。胶囊只在指针靠近顶部或停留在按钮上时出现，不占内容空间。
 function ImmersiveTrafficLights() {
+  const { t } = useTranslation();
   const immersive = useApp((state) => state.fullscreenMode === "immersive");
   const [visible, setVisible] = useState(false);
   const hideTimer = useRef<number | null>(null);
@@ -214,7 +211,7 @@ function ImmersiveTrafficLights() {
   return (
     <div
       role="group"
-      aria-label="窗口控制"
+      aria-label={t("common.windowControls")}
       aria-hidden={!visible}
       onPointerEnter={() => {
         overLights.current = true;
@@ -235,7 +232,7 @@ function ImmersiveTrafficLights() {
     >
       <TrafficLight
         color="#ff5f57"
-        label="关闭窗口 ⌘W"
+        label={t("common.closeWindow")}
         tabIndex={visible ? 0 : -1}
         onClick={() => void appWindow.close()}
       >
@@ -245,7 +242,7 @@ function ImmersiveTrafficLights() {
       </TrafficLight>
       <TrafficLight
         color="#febc2e"
-        label="最小化（先退出全屏）"
+        label={t("common.minimizeWindow")}
         tabIndex={visible ? 0 : -1}
         onClick={() => void minimize()}
       >
@@ -255,7 +252,7 @@ function ImmersiveTrafficLights() {
       </TrafficLight>
       <TrafficLight
         color="#28c840"
-        label="退出突破刘海全屏 ⌃⌘F"
+        label={t("common.exitImmersiveFullscreen")}
         tabIndex={visible ? 0 : -1}
         onClick={() => void api.exitFullscreen()}
       >
@@ -311,14 +308,15 @@ function PageSwitch({
   page: PageId;
   onChange: (page: PageId) => void;
 }) {
+  const { t } = useTranslation();
   const options: Array<{ id: PageId; label: string }> = [
-    { id: "overview", label: "概览" },
-    { id: "chat", label: "对话" },
+    { id: "overview", label: t("common.overview") },
+    { id: "chat", label: t("common.chat") },
   ];
   return (
     <div
       role="tablist"
-      aria-label="页面切换"
+      aria-label={t("common.pageSwitch")}
       className="ml-1 flex h-[28px] shrink-0 items-center rounded-full bg-well p-[2px]"
     >
       {options.map((option) => {
@@ -355,6 +353,7 @@ function PageSwitch({
 /// 就跟着左右挪。数字位固定 5 字符宽（`999.9`）并右对齐，所以读数变化时只
 /// 有数字自己在动。
 function RateReadout({ tps, show }: { tps: number | null; show: boolean }) {
+  const { t } = useTranslation();
   // 12.5px 等宽数字每字符约 7.75px，5 字符约 39px；`tok/s` 约 26px。
   const text = (tps ?? 0).toFixed(1);
   const width = 39 + 6 + 26 + 2;
@@ -369,7 +368,7 @@ function RateReadout({ tps, show }: { tps: number | null; show: boolean }) {
     >
       <div
         className="flex h-[28px] items-center gap-1.5 overflow-hidden whitespace-nowrap"
-        title="实时解码速度"
+        title={t("common.decodeRate")}
       >
         {/* 入场只播一次，不跟着每个数值走：读数每秒都在变，key 绑数值会让
             它每次变化都从 opacity 0 淡入一遍，整块看起来一直在闪。 */}
@@ -407,31 +406,32 @@ function StatusGlyph({
   onToggle: () => void;
   onOpenEngines: () => void;
 }) {
+  const { t } = useTranslation();
   // 截图工具不会真的把指针停在元素上，悬浮态只能由验证页固定住再看。
   const forced = (window as unknown as { __forceStatusHover?: boolean })
     .__forceStatusHover === true;
   const [hover, setHover] = useState(forced);
 
   const engine = running ?? starting ?? target;
-  const name = engine?.name ?? "还没有安装引擎";
+  const name = engine?.name ?? t("common.noEngineInstalled");
   const stateText =
     phase === "running"
-      ? "运行中"
+      ? t("common.stateRunning")
       : phase === "starting"
-        ? starting?.runtime.phase ?? (switching ? "切换中" : "启动中")
+        ? starting?.runtime.phase ?? (switching ? t("common.switching") : t("common.stateStarting"))
         : phase === "failed"
-          ? "异常"
+          ? t("common.stateFailed")
           : phase === "stopped"
-            ? "未运行"
-            : "未安装";
+            ? t("common.stateStopped")
+            : t("common.notInstalled");
   const actionText =
     phase === "running" || phase === "starting"
-      ? "停止"
+      ? t("common.stop")
       : phase === "failed"
-        ? "重启"
+        ? t("common.restart")
         : phase === "stopped"
-          ? "启动"
-          : "去安装";
+          ? t("common.start")
+          : t("common.goInstall");
   const actionIcon: "stop" | "refresh" | "play" =
     phase === "running" || phase === "starting"
       ? "stop"
@@ -458,8 +458,8 @@ function StatusGlyph({
       onFocus={() => setHover(true)}
       onBlur={() => setHover(false)}
       onClick={act}
-      aria-label={`${name}${stateText}，点击${actionText}`}
-      title={`${name} · ${stateText}，点击${actionText}`}
+      aria-label={t("common.statusAria", { name, state: stateText, action: actionText })}
+      title={t("common.statusTitle", { name, state: stateText, action: actionText })}
       className={cx(
         "flex h-[28px] shrink-0 items-center rounded-[8px] transition-colors duration-150 ease-[var(--ease-spring)] outline-none focus-visible:ring-2 focus-visible:ring-accent/25",
         hover && "bg-[color-mix(in_oklab,var(--ink)_6%,transparent)]",
@@ -628,6 +628,7 @@ export function ThemeSync() {
 }
 
 export function BootScreen() {
+  const { t } = useTranslation();
   const fatal = useApp((state) => state.fatal);
   return (
     <div className="flex h-screen flex-col items-center justify-center gap-4 bg-canvas text-ink animate-fade-in">
@@ -636,7 +637,7 @@ export function BootScreen() {
       </div>
       {fatal ? (
         <div className="max-w-[460px] text-center animate-fade-up">
-          <div className="text-[14px] font-semibold">界面没有连上 Rust 后端</div>
+          <div className="text-[14px] font-semibold">{t("common.bootFatal")}</div>
           <p className="mt-1.5 text-[12.5px] leading-5 text-ink3">{fatal}</p>
           <Button
             size="sm"
@@ -644,13 +645,13 @@ export function BootScreen() {
             className="mt-4"
             onClick={() => window.location.reload()}
           >
-            重试
+            {t("common.retry")}
           </Button>
         </div>
       ) : (
         <div className="flex items-center gap-2 text-[12.5px] text-ink3 animate-fade-up">
           <Spinner size={13} />
-          正在读取引擎、模型与会话…
+          {t("common.bootLoading")}
         </div>
       )}
     </div>

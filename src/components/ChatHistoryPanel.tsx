@@ -9,7 +9,9 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 
+import i18n from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { cx, relativeTime } from "../lib/format";
 import type { ChatThread } from "../lib/types";
@@ -36,6 +38,7 @@ export function ChatHistoryPanel({
   open: boolean;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const chat = useApp((state) => state.snapshot?.chat);
   const applyChat = useApp((state) => state.applyChat);
   const toast = useApp((state) => state.toast);
@@ -75,7 +78,7 @@ export function ChatHistoryPanel({
       thread.title.toLowerCase().includes(needle),
     );
   }, [threads, query]);
-  const groups = useMemo(() => groupThreads(filtered), [filtered]);
+  const groups = useMemo(() => groupThreads(filtered), [filtered, t]);
 
   // Escape 关面板；菜单或弹窗打开时它们先消费按键，面板保持不动。
   useEffect(() => {
@@ -195,7 +198,7 @@ export function ChatHistoryPanel({
         <div className="flex h-[46px] shrink-0 items-center gap-1.5 border-b border-line/70 px-3">
           <Icon name="clock" size={13} className="shrink-0 text-ink3" />
           <span className="text-[12.5px] font-semibold tracking-[-0.01em] text-ink">
-            对话历史
+            {t("chat.history")}
           </span>
           <span className="num rounded-[5px] bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)] px-1.5 py-px text-[10px] text-ink3">
             {threads.length}
@@ -203,7 +206,7 @@ export function ChatHistoryPanel({
           <IconButton
             size="iconXs"
             icon="close"
-            label="关闭历史面板"
+            label={t("chat.closeHistoryPanel")}
             className="ml-auto"
             onClick={onClose}
           />
@@ -214,7 +217,7 @@ export function ChatHistoryPanel({
             size="sm"
             value={query}
             onChange={setQuery}
-            placeholder="搜索标题"
+            placeholder={t("chat.searchTitles")}
           />
         </div>
 
@@ -227,20 +230,20 @@ export function ChatHistoryPanel({
           {groups.length === 0 ? (
             query ? (
               <div className="px-2 py-8 text-center">
-                <div className="text-[11.5px] text-ink3">没有匹配的对话</div>
+                <div className="text-[11.5px] text-ink3">{t("chat.noMatchingChats")}</div>
                 <button
                   type="button"
                   onClick={() => setQuery("")}
                   className="mt-1.5 text-[11.5px] font-medium text-accent hover:underline"
                 >
-                  清除搜索
+                  {t("chat.clearSearch")}
                 </button>
               </div>
             ) : (
               <Empty
                 icon="chat"
-                title="还没有对话"
-                detail="发一条消息开始新对话，落盘后就会出现在这里。"
+                title={t("chat.noChatsYet")}
+                detail={t("chat.noChatsDetail")}
                 className="!px-4 !py-14"
               />
             )
@@ -273,12 +276,12 @@ export function ChatHistoryPanel({
         <FloatingMenu left={menu!.left} top={menu!.top}>
           <MenuItem
             icon="pin"
-            label={menuThread.pinnedAt ? "取消置顶" : "置顶"}
+            label={menuThread.pinnedAt ? t("chat.unpin") : t("chat.pin")}
             onClick={() => void pinThread(menuThread)}
           />
           <MenuItem
             icon="sliders"
-            label="重命名"
+            label={t("chat.rename")}
             onClick={() => {
               setRenameTarget(menuThread);
               setRenameText(menuThread.title);
@@ -288,7 +291,7 @@ export function ChatHistoryPanel({
           <MenuDivider />
           <MenuItem
             icon="trash"
-            label="删除"
+            label={t("chat.delete")}
             danger
             onClick={() => {
               setDeleteTarget(menuThread);
@@ -301,15 +304,15 @@ export function ChatHistoryPanel({
       <Modal
         open={Boolean(renameTarget)}
         onClose={() => setRenameTarget(null)}
-        title="重命名对话"
+        title={t("chat.renameConversation")}
         width={380}
         footer={
           <>
             <Button variant="ghost" onClick={() => setRenameTarget(null)}>
-              取消
+              {t("chat.cancel")}
             </Button>
             <Button variant="primary" onClick={() => void renameThread()}>
-              保存
+              {t("chat.save")}
             </Button>
           </>
         }
@@ -327,21 +330,21 @@ export function ChatHistoryPanel({
       <Modal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        title="删除对话"
+        title={t("chat.deleteConversation")}
         width={400}
         footer={
           <>
             <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
-              取消
+              {t("chat.cancel")}
             </Button>
             <Button variant="danger" onClick={() => void deleteThread()}>
-              删除
+              {t("chat.delete")}
             </Button>
           </>
         }
       >
         <p className="text-[12.5px] leading-5 text-ink2">
-          删除后本机历史里不再保留这段对话，且无法恢复。
+          {t("chat.deleteConversationBody")}
         </p>
         <p className="mt-2 truncate rounded-lg bg-well px-2.5 py-2 font-mono text-[11px] text-ink2">
           {deleteTarget?.title}
@@ -366,18 +369,19 @@ function ThreadRow({
   onOpen: () => void;
   onMenu: (event: ReactMouseEvent<HTMLElement>, fromContextMenu?: boolean) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="group relative">
       <button
         type="button"
         onClick={onOpen}
         onContextMenu={(event) => onMenu(event, true)}
-        title={thread.title || "新对话"}
+        title={thread.title || t("chat.newChat")}
         className={cx(
           "flex h-[31px] w-full items-center gap-1.5 rounded-[8px] pl-2.5 pr-2 text-left text-[12.5px] transition-colors duration-150 tactile",
           active
-            ? "bg-black/[0.06] font-medium text-ink dark:bg-white/[0.08]"
-            : "font-normal text-ink2 hover:bg-black/[0.04] hover:text-ink dark:hover:bg-white/[0.05]",
+            ? "bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] font-medium text-ink"
+            : "font-normal text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_5%,transparent)] hover:text-ink",
         )}
       >
         {active ? (
@@ -386,11 +390,11 @@ function ThreadRow({
         {thread.pinnedAt ? (
           <Icon name="pin" size={10} className="shrink-0 text-ink3" />
         ) : null}
-        <span className="truncate">{thread.title || "新对话"}</span>
+        <span className="truncate">{thread.title || t("chat.newChat")}</span>
         {streaming ? (
           <span
             className="breathing-dot h-[6px] w-[6px] shrink-0 rounded-full bg-accent"
-            title="生成中"
+            title={t("chat.generating")}
           />
         ) : null}
         <span
@@ -405,7 +409,7 @@ function ThreadRow({
       <button
         type="button"
         data-menu-trigger
-        aria-label="会话操作"
+        aria-label={t("chat.threadActions")}
         onClick={(event) => onMenu(event, false)}
         className={cx(
           "absolute right-1.5 top-1/2 -translate-y-1/2 rounded-[6px] p-0.5 text-ink3 transition-opacity duration-150 hover:bg-well hover:text-ink",
@@ -457,22 +461,22 @@ function groupThreads(threads: ChatThread[]) {
   ).getTime();
   const day = 86400000;
   const buckets: Array<{ label: string; from: number; to: number }> = [
-    { label: "今天", from: startOfToday, to: Number.POSITIVE_INFINITY },
-    { label: "昨天", from: startOfToday - day, to: startOfToday },
+    { label: i18n.t("chat.groupToday"), from: startOfToday, to: Number.POSITIVE_INFINITY },
+    { label: i18n.t("chat.groupYesterday"), from: startOfToday - day, to: startOfToday },
     {
-      label: "最近 7 天",
+      label: i18n.t("chat.groupLast7Days"),
       from: startOfToday - 7 * day,
       to: startOfToday - day,
     },
     {
-      label: "最近 30 天",
+      label: i18n.t("chat.groupLast30Days"),
       from: startOfToday - 30 * day,
       to: startOfToday - 7 * day,
     },
-    { label: "更早", from: 0, to: startOfToday - 30 * day },
+    { label: i18n.t("chat.groupEarlier"), from: 0, to: startOfToday - 30 * day },
   ];
   const groups: Array<{ label: string; threads: ChatThread[] }> = [];
-  if (pinned.length) groups.push({ label: "置顶", threads: pinned });
+  if (pinned.length) groups.push({ label: i18n.t("chat.groupPinned"), threads: pinned });
   for (const bucket of buckets) {
     const rows = rest.filter((thread) => {
       const time = thread.updatedAt * 1000;

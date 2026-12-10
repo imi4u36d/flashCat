@@ -69,6 +69,13 @@
   --family-liquid: #0e7490;
   --family-minimax: #dc2626;
   --family-other: #64748b;
+  /* 引擎与日志来源的品牌色：与 native 引擎标识一致，夜间单独调亮。 */
+  --engine-splash: #d26a20;
+  --engine-omlx: #177f86;
+  --engine-mtplx: #5b57c9;
+  --engine-mlx-serve: #0a84ff;
+  --source-gateway: #8b5cf6;
+  --source-control: #64748b;
   --surface-grad: #ffffff;
   --btn-secondary-grad: #ffffff;
   --user-bubble-ink: #171717;
@@ -137,6 +144,12 @@
   --family-liquid: #38bdf8;
   --family-minimax: #f87171;
   --family-other: #94a3b8;
+  --engine-splash: #e8873f;
+  --engine-omlx: #2fa8ae;
+  --engine-mtplx: #8f8ae6;
+  --engine-mlx-serve: #4da3ff;
+  --source-gateway: #a78bfa;
+  --source-control: #94a3b8;
   --surface-grad: #1f1f1f;
   --btn-secondary-grad: #262626;
   --user-bubble-ink: #f2f2f2;
@@ -322,18 +335,19 @@ textarea {
   }
 }
 
-/* 没有输出上限的解码行：只表示「还在生成」，不假装知道百分比。 */
+/* 无输出上限的行（解码、预填充未上报进度）：只表示「还在生成」，
+   匀速扫过的加载动画，而不是弹簧式的光条闪过。 */
 @keyframes progress-drift {
   from {
-    transform: translateX(-120%);
+    transform: translateX(-100%);
   }
   to {
-    transform: translateX(420%);
+    transform: translateX(457%);
   }
 }
 
 .progress-drift {
-  animation: progress-drift 2.4s var(--ease-spring) infinite;
+  animation: progress-drift 2.4s linear infinite;
 }
 
 /* 微信式语音消息：播放时三根短竖线错峰起伏。 */
@@ -672,6 +686,46 @@ textarea {
   animation: shimmer 1.8s linear infinite;
 }
 
+/* 最近请求行：新请求从顶部渐入并撑开高度，把列表平滑往下推；高度不够时
+   被挤出的行同步渐出，不再靠滚动条或硬裁剪。34px 与 DoneRequestRow 的
+   h-[34px]（REQUEST_ROW_HEIGHT）保持一致。 */
+@keyframes request-row-in {
+  from {
+    opacity: 0;
+    height: 0;
+  }
+  to {
+    opacity: 1;
+    height: 34px;
+  }
+}
+
+@keyframes request-row-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.request-row-in {
+  overflow: hidden;
+  animation: request-row-in 260ms var(--ease-spring) both;
+}
+
+.request-row-out {
+  pointer-events: none;
+  animation: request-row-out 260ms var(--ease-exit) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .request-row-in,
+  .request-row-out {
+    animation: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
   .animate-message-in,
@@ -701,7 +755,6 @@ textarea {
   .voice-bar-live,
   .shimmer-label,
   .progress-drift,
-  .overview-energy-bar,
   .overview-aura-live {
     animation: none !important;
   }
@@ -774,16 +827,10 @@ html.glass-repaint .glass-scrim-soft {
 }
 
 .toast-surface {
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid rgba(0, 0, 0, 0.10);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
   backdrop-filter: blur(22px) saturate(1.2);
   -webkit-backdrop-filter: blur(22px) saturate(1.2);
-  box-shadow: var(--shadow-float);
-}
-
-.dark .toast-surface {
-  background: rgba(30, 30, 30, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow: var(--shadow-float);
 }
 
@@ -923,7 +970,7 @@ html.glass-repaint .glass-scrim-soft {
 }
 
 .dark .composer-shell:hover {
-  border-color: rgba(255, 255, 255, 0.24);
+  border-color: color-mix(in oklab, var(--ink) 24%, transparent);
 }
 
 .dark .composer-shell:focus-within {
@@ -999,7 +1046,7 @@ html.glass-repaint .glass-scrim-soft {
 }
 
 .dark .composer-tray-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in oklab, var(--ink) 8%, transparent);
   box-shadow: none;
 }
 
@@ -1323,20 +1370,6 @@ html.glass-repaint .glass-scrim-soft {
 
 .overview-card:hover {
   border-color: var(--line-strong);
-}
-
-@keyframes overview-energy-flow {
-  from {
-    background-position: 200% 50%;
-  }
-  to {
-    background-position: -200% 50%;
-  }
-}
-
-.overview-energy-bar {
-  background-size: 200% 100%;
-  animation: overview-energy-flow 2.4s linear infinite;
 }
 
 @keyframes overview-aura-breathe {

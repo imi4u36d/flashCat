@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 
@@ -43,6 +44,7 @@ import { GalleryPage } from "./Gallery";
 import { LogsPage } from "./Logs";
 import { ModelsPage } from "./Models";
 import { useApp } from "../store";
+import { changeLanguage, currentLanguage, type LanguageId } from "../i18n";
 
 const FONT_PX_MIN = 12;
 const FONT_PX_MAX = 18;
@@ -59,31 +61,32 @@ function storedFontPx(): number {
 }
 
 const sections = [
-  { id: "engines", label: "引擎", icon: "engines" },
-  { id: "models", label: "模型", icon: "models" },
-  { id: "gallery", label: "画廊", icon: "image" },
-  { id: "logs", label: "日志", icon: "logs" },
-  { id: "general", label: "通用", icon: "sliders" },
-  { id: "source", label: "模型来源", icon: "globe" },
-  { id: "interface", label: "接口", icon: "link" },
-  { id: "chat", label: "对话", icon: "chat" },
-  { id: "voice", label: "语音", icon: "speaker" },
-  { id: "personas", label: "人格预设", icon: "persona" },
-  { id: "about", label: "关于", icon: "info" },
+  { id: "engines", label: "settings.navEngines", icon: "engines" },
+  { id: "models", label: "settings.navModels", icon: "models" },
+  { id: "gallery", label: "settings.navGallery", icon: "image" },
+  { id: "logs", label: "settings.navLogs", icon: "logs" },
+  { id: "general", label: "settings.navGeneral", icon: "sliders" },
+  { id: "source", label: "settings.navSource", icon: "globe" },
+  { id: "interface", label: "settings.navInterface", icon: "link" },
+  { id: "chat", label: "settings.navChat", icon: "chat" },
+  { id: "voice", label: "settings.navVoice", icon: "speaker" },
+  { id: "personas", label: "settings.navPersonas", icon: "persona" },
+  { id: "about", label: "settings.navAbout", icon: "info" },
 ] as const;
 
 type SectionId = (typeof sections)[number]["id"];
 
 const speechGroups = [
-  { id: "female", label: "女声" },
-  { id: "male", label: "男声" },
-  { id: "other", label: "其他" },
+  { id: "female", label: "settings.voiceGroupFemale" },
+  { id: "male", label: "settings.voiceGroupMale" },
+  { id: "other", label: "settings.voiceGroupOther" },
 ] as const;
 
 const defaultSpeechStyle =
   "体现四十岁左右成熟御姐的声音：女中音，音色低沉宽厚，胸腔共鸣明显，带一点沙哑烟嗓，语速缓慢从容，不要少女感。";
 
 export function SettingsPage() {
+  const { t } = useTranslation();
   const settings = useApp((state) => state.snapshot?.settings);
   const enginesAll = useApp((state) => state.snapshot?.engines) ?? [];
   const gateway = useApp((state) => state.snapshot?.gateway);
@@ -184,7 +187,9 @@ export function SettingsPage() {
       const restored = list.length - before;
       toast(
         "success",
-        restored > 0 ? `已恢复 ${restored} 个内置人格` : "内置人格预设已齐全",
+        restored > 0
+          ? t("settings.personaRestoreDone", { count: restored })
+          : t("settings.personaRestoreComplete"),
       );
     } catch (error) {
       toast("error", errorMessage(error));
@@ -199,14 +204,16 @@ export function SettingsPage() {
       const restored = list.length - before;
       toast(
         "success",
-        restored > 0 ? `已恢复 ${restored} 个内置音色` : "内置音色预设已齐全",
+        restored > 0
+          ? t("settings.voiceRestoreDone", { count: restored })
+          : t("settings.voiceRestoreComplete"),
       );
     } catch (error) {
       toast("error", errorMessage(error));
     }
   };
 
-  const save = async (patch: Partial<Settings>, label = "设置已保存") => {
+  const save = async (patch: Partial<Settings>, label = t("settings.saved")) => {
     try {
       await updateSettings(patch);
       toast("success", label);
@@ -219,12 +226,12 @@ export function SettingsPage() {
     try {
       const port = Number(gatewayPort);
       if (!port || port < 1024 || port > 65535) {
-        toast("warning", "端口应在 1024–65535 之间");
+        toast("warning", t("settings.portRange"));
         return;
       }
       await api.restartGateway(port);
       await refresh();
-      toast("success", `网关已监听 127.0.0.1:${port}`);
+      toast("success", t("settings.gatewayListening", { port }));
     } catch (error) {
       toast("error", errorMessage(error));
     }
@@ -245,7 +252,7 @@ export function SettingsPage() {
     try {
       await api.setLaunchAtLogin(enabled);
       await updateSettings({ launchAtLogin: enabled });
-      toast("success", enabled ? "已写入登录项" : "已移除登录项");
+      toast("success", enabled ? t("settings.launchAdded") : t("settings.launchRemoved"));
     } catch (error) {
       toast("error", errorMessage(error));
     }
@@ -293,7 +300,7 @@ export function SettingsPage() {
                 )}
               >
                 <Icon name={item.icon} size={15} className={active ? "text-accent" : "text-ink3"} />
-                {item.label}
+                {t(item.label)}
               </button>
             );
           })}
@@ -312,19 +319,36 @@ export function SettingsPage() {
             <div className="divide-y divide-line">
               <div className="pb-4">
                 <SettingRow
-                  title="外观"
-                  detail="跟随系统自动切换日间与夜间，或固定模式"
+                  title={t("settings.appearance")}
+                  detail={t("settings.appearanceDetail")}
                   control={
                     <Segmented
                       value={draft.appearance}
                       onChange={(value) => {
                         setDraft({ ...draft, appearance: value });
-                        void save({ appearance: value }, "外观已切换");
+                        void save({ appearance: value }, t("settings.appearanceSwitched"));
                       }}
                       options={[
-                        { value: "system", label: "跟随系统" },
-                        { value: "light", label: "日间" },
-                        { value: "dark", label: "夜间" },
+                        { value: "system", label: t("settings.appearanceSystem") },
+                        { value: "light", label: t("settings.appearanceLight") },
+                        { value: "dark", label: t("settings.appearanceDark") },
+                      ]}
+                    />
+                  }
+                />
+              </div>
+
+              <div className="pb-4">
+                <SettingRow
+                  title={t("settings.language")}
+                  detail={t("settings.languageDetail")}
+                  control={
+                    <Segmented
+                      value={currentLanguage()}
+                      onChange={(value) => changeLanguage(value as LanguageId)}
+                      options={[
+                        { value: "zh", label: "中文" },
+                        { value: "en", label: "English" },
                       ]}
                     />
                   }
@@ -333,8 +357,8 @@ export function SettingsPage() {
 
               <div className="py-5">
                 <SettingRow
-                  title="界面字号"
-                  detail={`窗口内正文与字段的字号，${FONT_PX_MIN}–${FONT_PX_MAX} px`}
+                  title={t("settings.fontPx")}
+                  detail={t("settings.fontPxDetail", { min: FONT_PX_MIN, max: FONT_PX_MAX })}
                   control={
                     <div className="flex items-center gap-1.5">
                       <Input
@@ -362,18 +386,18 @@ export function SettingsPage() {
                 />
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <div className="text-[13px] font-semibold text-ink">主题色</div>
+                    <div className="text-[13px] font-semibold text-ink">{t("settings.accent")}</div>
                     <div className="mt-0.5 text-[11.5px] text-ink3">
-                      默认图标橙；只影响强调色，状态色与引擎色不跟随
+                      {t("settings.accentDetail")}
                     </div>
                   </div>
                   <Button
                     size="xs"
                     variant="secondary"
                     pill
-                    onClick={() => void save({ accentPreset: "iconOrange", accentSeed: null }, "已恢复图标橙")}
+                    onClick={() => void save({ accentPreset: "iconOrange", accentSeed: null }, t("settings.accentReset"))}
                   >
-                    恢复默认
+                    {t("settings.restoreDefaults")}
                   </Button>
                 </div>
                 <div className="mt-3.5 flex items-center gap-2.5">
@@ -385,8 +409,8 @@ export function SettingsPage() {
                         type="button"
                         title={preset.label}
                         onClick={() => {
-                          setDraft({ ...draft, accentPreset: preset.id });
-                          void save({ accentPreset: preset.id }, `主题色：${preset.label}`);
+                          setDraft({ ...draft, accentPreset: preset.id, accentSeed: null });
+                          void save({ accentPreset: preset.id, accentSeed: null }, t("settings.accentPicked", { label: preset.label }));
                         }}
                         className={cx(
                           "relative flex h-[25px] w-[25px] items-center justify-center rounded-full border border-black/10 transition-transform duration-200 ease-[var(--ease-spring-snappy)] hover:scale-115 active:scale-95",
@@ -403,14 +427,14 @@ export function SettingsPage() {
                     );
                   })}
                   <div className="ml-2 flex items-center gap-2">
-                    <span className="text-[11.5px] text-ink3">自定义</span>
+                    <span className="text-[11.5px] text-ink3">{t("settings.custom")}</span>
                     <label
                       className="relative h-[20px] w-[52px] cursor-pointer overflow-hidden rounded-full border border-line"
                       style={{
                         background:
                           "linear-gradient(90deg, #7c3aed 0%, #ec4899 38%, #f59e0b 70%, #10b981 100%)",
                       }}
-                      title="选择自定义强调色"
+                      title={t("settings.accentCustomTitle")}
                     >
                       <input
                         type="color"
@@ -419,7 +443,7 @@ export function SettingsPage() {
                         onChange={(event) => {
                           const seed = Number.parseInt(event.target.value.slice(1), 16);
                           setDraft({ ...draft, accentPreset: "custom", accentSeed: seed });
-                          void save({ accentPreset: "custom", accentSeed: seed }, "主题色已更新");
+                          void save({ accentPreset: "custom", accentSeed: seed }, t("settings.accentUpdated"));
                         }}
                       />
                     </label>
@@ -427,7 +451,7 @@ export function SettingsPage() {
                 </div>
                 <div className="mt-4 flex items-center gap-3">
                   <span className="btn-primary-tactile inline-flex h-[22px] items-center rounded-full px-2.5 text-[10.5px] font-medium text-on-accent">
-                    概览
+                    {t("settings.accentPreview")}
                   </span>
                   <svg viewBox="0 0 120 16" className="h-4 w-[120px]" fill="none">
                     <path
@@ -446,8 +470,8 @@ export function SettingsPage() {
 
               <div className="divide-y divide-line py-2">
                 <SettingRow
-                  title="突破刘海全屏"
-                  detail="快捷键 ⌃⌥⌘F；铺满屏幕最顶端与刘海两侧，不创建独立全屏桌面"
+                  title={t("settings.immersive")}
+                  detail={t("settings.immersiveDetail")}
                   control={
                     <Switch
                       checked={fullscreenMode === "immersive"}
@@ -456,13 +480,13 @@ export function SettingsPage() {
                           .setImmersiveFullscreen(value)
                           .catch((error) => toast("info", errorMessage(error)));
                       }}
-                      label="突破刘海全屏"
+                      label={t("settings.immersive")}
                     />
                   }
                 />
                 <SettingRow
-                  title="减少动态效果"
-                  detail="关闭淡入、呼吸与轨道动画"
+                  title={t("settings.reduceMotion")}
+                  detail={t("settings.reduceMotionDetail")}
                   control={
                     <Switch
                       checked={draft.reduceMotion}
@@ -470,38 +494,38 @@ export function SettingsPage() {
                         setDraft({ ...draft, reduceMotion: value });
                         void save({ reduceMotion: value });
                       }}
-                      label="减少动态效果"
+                      label={t("settings.reduceMotion")}
                     />
                   }
                 />
                 <SettingRow
-                  title="登录时启动"
-                  detail="加入 macOS 登录项"
+                  title={t("settings.launchAtLogin")}
+                  detail={t("settings.launchAtLoginDetail")}
                   control={
                     <Switch
                       checked={settings.launchAtLogin}
                       onChange={(value) => void toggleLaunch(value)}
-                      label="登录时启动"
+                      label={t("settings.launchAtLogin")}
                     />
                   }
                 />
                 <SettingRow
-                  title="菜单栏图标"
-                  detail="仅 Dock 只留程序坞图标；Dock + 菜单栏同时在菜单栏显示，可从中启停引擎"
+                  title={t("settings.trayIcon")}
+                  detail={t("settings.trayIconDetail")}
                   control={
                     <Segmented
                       value={settings.trayIcon}
                       onChange={(value) => void toggleTrayIcon(value)}
                       options={[
-                        { value: "dock", label: "仅 Dock" },
-                        { value: "dock+menubar", label: "Dock + 菜单栏" },
+                        { value: "dock", label: t("settings.trayDockOnly") },
+                        { value: "dock+menubar", label: t("settings.trayDockMenubar") },
                       ]}
                     />
                   }
                 />
                 <SettingRow
-                  title="随应用启动引擎"
-                  detail="打开应用时拉起默认引擎"
+                  title={t("settings.autoStartEngine")}
+                  detail={t("settings.autoStartEngineDetail")}
                   control={
                     <Switch
                       checked={draft.autoStartEngine}
@@ -509,20 +533,20 @@ export function SettingsPage() {
                         setDraft({ ...draft, autoStartEngine: value });
                         void save({ autoStartEngine: value });
                       }}
-                      label="随应用启动引擎"
+                      label={t("settings.autoStartEngine")}
                     />
                   }
                 />
                 <SettingRow
-                  title="默认引擎"
-                  detail="只影响下次启动，不会停掉正在服务的引擎"
+                  title={t("settings.defaultEngine")}
+                  detail={t("settings.defaultEngineDetail")}
                   control={
                     <Select
                       size="sm"
                       value={settings.defaultEngine ?? defaultEngine ?? ""}
-                      placeholder="未选择"
+                      placeholder={t("settings.notSelected")}
                       options={[
-                        { value: "", label: "未选择" },
+                        { value: "", label: t("settings.notSelected") },
                         ...engines.map((engine) => ({ value: engine.id, label: engine.name })),
                       ]}
                       onChange={async (engine) => {
@@ -530,7 +554,7 @@ export function SettingsPage() {
                         try {
                           await api.setDefaultEngine(engine);
                           await refresh();
-                          toast("success", "默认引擎已更新");
+                          toast("success", t("settings.defaultEngineUpdated"));
                         } catch (error) {
                           toast("error", errorMessage(error));
                         }
@@ -543,20 +567,20 @@ export function SettingsPage() {
 
               <div className="divide-y divide-line pt-2">
                 <SettingRow
-                  title="首次启动引导"
-                  detail="重新打开引擎安装页"
+                  title={t("settings.onboarding")}
+                  detail={t("settings.onboardingDetail")}
                   control={
                     <Button size="xs" variant="secondary" pill onClick={() => setSection("engines")}>
-                      打开
+                      {t("settings.open")}
                     </Button>
                   }
                 />
                 <SettingRow
-                  title="恢复默认"
-                  detail="外观、主题、启动与默认对话参数"
+                  title={t("settings.restoreDefaults")}
+                  detail={t("settings.resetDetail")}
                   control={
                     <Button size="xs" variant="secondary" pill onClick={() => setResetOpen(true)}>
-                      恢复
+                      {t("settings.restore")}
                     </Button>
                   }
                 />
@@ -567,13 +591,13 @@ export function SettingsPage() {
           {section === "source" ? (
             <div>
               <SectionTitle
-                title="模型来源"
-                detail="模型广场可搜索、查看并下载 Hugging Face / HF-Mirror / ModelScope 仓库"
+                title={t("settings.modelSource")}
+                detail={t("settings.modelSourceDetail")}
               />
               <div className="mt-4 space-y-4">
                 <Field
-                  label="默认来源"
-                  hint="ModelScope 走官方地址；HF-Mirror 固定走 hf-mirror.com"
+                  label={t("settings.defaultSource")}
+                  hint={t("settings.defaultSourceHint")}
                 >
                   <Segmented
                     value={
@@ -590,14 +614,14 @@ export function SettingsPage() {
                     ]}
                   />
                 </Field>
-                <Field label="Hugging Face 端点" hint="留空使用 https://huggingface.co">
+                <Field label={t("settings.hfEndpoint")} hint={t("settings.hfEndpointHint")}>
                   <Input
                     value={draft.hfEndpoint}
                     placeholder="https://huggingface.co"
                     onChange={(event) => setDraft({ ...draft, hfEndpoint: event.target.value })}
                   />
                 </Field>
-                <Field label="访问令牌" hint="只发给 Hugging Face；受限仓库才需要">
+                <Field label={t("settings.hfToken")} hint={t("settings.hfTokenHint")}>
                   <Input
                     type="password"
                     value={draft.hfToken}
@@ -621,11 +645,11 @@ export function SettingsPage() {
                             ? draft.hubSource
                             : "huggingFace",
                       },
-                      "模型来源已保存",
+                      t("settings.modelSourceSaved"),
                     )
                   }
                 >
-                  保存来源
+                  {t("settings.saveSource")}
                 </Button>
               </div>
             </div>
@@ -633,7 +657,7 @@ export function SettingsPage() {
 
           {section === "interface" ? (
             <div>
-              <SectionTitle title="接口" detail="网关随应用启动，始终监听回环；同时说 OpenAI 与 Anthropic 两种方言" />
+              <SectionTitle title={t("settings.interface")} detail={t("settings.interfaceDetail")} />
               <div className="mt-4 flex flex-wrap items-center gap-2 border-y border-line py-3">
                 <span
                   className={cx(
@@ -642,15 +666,15 @@ export function SettingsPage() {
                   )}
                 />
                 <span className="text-[12px] font-medium text-ink">
-                  {gateway.running ? "运行中" : "未运行"}
+                  {gateway.running ? t("settings.running") : t("settings.notRunning")}
                 </span>
                 <span className="selectable font-mono text-[11px] text-ink2">{gatewayBase}</span>
-                <CopyButton text={gatewayBase} label="复制网关地址" className="ml-auto" />
+                <CopyButton text={gatewayBase} label={t("settings.copyGatewayAddress")} className="ml-auto" />
               </div>
               <div className="divide-y divide-line">
                 <SettingRow
-                  title="网关端口"
-                  detail="冲突时自动顺延；客户端用上面的 Base URL"
+                  title={t("settings.gatewayPort")}
+                  detail={t("settings.gatewayPortDetail")}
                   control={
                     <Input
                       value={gatewayPort}
@@ -660,17 +684,17 @@ export function SettingsPage() {
                   }
                 />
                 <SettingRow
-                  title="鉴权"
-                  detail="本地网关不校验 API Key；填任意字符串即可"
-                  control={<Pill tone="neutral">关闭</Pill>}
+                  title={t("settings.auth")}
+                  detail={t("settings.authDetail")}
+                  control={<Pill tone="neutral">{t("settings.authOff")}</Pill>}
                 />
               </div>
               <div className="mt-3 flex justify-end gap-1.5 border-t border-line pt-4">
                 <Button size="sm" variant="ghost" icon="copy" onClick={() => void copyText(gatewayBase)}>
-                  复制 Base URL
+                  {t("settings.copyBaseUrl")}
                 </Button>
                 <Button size="sm" variant="primary" onClick={() => void restartGateway()}>
-                  重启网关
+                  {t("settings.restartGateway")}
                 </Button>
               </div>
             </div>
@@ -678,15 +702,15 @@ export function SettingsPage() {
 
           {section === "chat" ? (
             <div>
-              <SectionTitle title="对话" detail="新建请求使用这些参数；思考等级也可以在对话输入框底部点击切换" />
+              <SectionTitle title={t("settings.chat")} detail={t("settings.chatDetail")} />
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <Field label="温度" hint={`${draft.temperature.toFixed(2)} · 越高越发散`}>
+                <Field label={t("settings.temperature")} hint={t("settings.temperatureHint", { value: draft.temperature.toFixed(2) })}>
                   <Slider
                     min={0}
                     max={2}
                     step={0.05}
                     value={draft.temperature}
-                    label="温度"
+                    label={t("settings.temperature")}
                     onChange={(temperature) => setDraft({ ...draft, temperature })}
                   />
                 </Field>
@@ -704,7 +728,7 @@ export function SettingsPage() {
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <Field
                   label="Top K"
-                  hint={draft.topK === 0 ? "0 = 不限制" : `${draft.topK}`}
+                  hint={draft.topK === 0 ? t("settings.topKUnlimited") : `${draft.topK}`}
                 >
                   <Slider
                     min={0}
@@ -725,23 +749,23 @@ export function SettingsPage() {
                     onChange={(minP) => setDraft({ ...draft, minP })}
                   />
                 </Field>
-                <Field label="存在惩罚" hint={`${draft.presencePenalty.toFixed(2)} · 鼓励新话题`}>
+                <Field label={t("settings.presencePenalty")} hint={t("settings.presencePenaltyHint", { value: draft.presencePenalty.toFixed(2) })}>
                   <Slider
                     min={-2}
                     max={2}
                     step={0.05}
                     value={draft.presencePenalty}
-                    label="存在惩罚"
+                    label={t("settings.presencePenalty")}
                     onChange={(presencePenalty) => setDraft({ ...draft, presencePenalty })}
                   />
                 </Field>
-                <Field label="重复惩罚" hint={`${draft.repetitionPenalty.toFixed(2)} · 越大越不重复`}>
+                <Field label={t("settings.repetitionPenalty")} hint={t("settings.repetitionPenaltyHint", { value: draft.repetitionPenalty.toFixed(2) })}>
                   <Slider
                     min={0.5}
                     max={2}
                     step={0.01}
                     value={draft.repetitionPenalty}
-                    label="重复惩罚"
+                    label={t("settings.repetitionPenalty")}
                     onChange={(repetitionPenalty) =>
                       setDraft({ ...draft, repetitionPenalty })
                     }
@@ -749,29 +773,29 @@ export function SettingsPage() {
                 </Field>
               </div>
               <div className="mt-4 flex flex-wrap items-end gap-4">
-                <Field label="最大输出" hint="0 = 模型自身上限" className="w-[160px]">
+                <Field label={t("settings.maxOutput")} hint={t("settings.maxOutputHint")} className="w-[160px]">
                   <Input
                     type="number"
                     min={0}
                     value={draft.maxTokens || ""}
-                    placeholder="不限制"
+                    placeholder={t("settings.noLimit")}
                     onChange={(event) => setDraft({ ...draft, maxTokens: Number(event.target.value) || 0 })}
                   />
                 </Field>
                 <div>
-                  <span className="mb-1.5 block text-[11px] text-ink2">思考模式</span>
+                  <span className="mb-1.5 block text-[11px] text-ink2">{t("settings.thinkingMode")}</span>
                   <Segmented
                     value={draft.thinkingMode}
                     onChange={(value) => setDraft({ ...draft, thinkingMode: value })}
                     options={[
-                      { value: "off", label: "关闭" },
-                      { value: "on", label: "开启" },
+                      { value: "off", label: t("settings.off") },
+                      { value: "on", label: t("settings.on") },
                     ]}
                   />
                 </div>
                 {draft.thinkingMode === "on" ? (
                   <div>
-                    <span className="mb-1.5 block text-[11px] text-ink2">推理等级</span>
+                    <span className="mb-1.5 block text-[11px] text-ink2">{t("settings.reasoningLevel")}</span>
                     <Segmented
                       size="sm"
                       value={draft.reasoningEffort}
@@ -787,11 +811,11 @@ export function SettingsPage() {
                 ) : null}
               </div>
               <div className="mt-4">
-                <Field label="系统提示" hint="每条新请求作为 system 消息发送">
+                <Field label={t("settings.systemPrompt")} hint={t("settings.systemPromptHint")}>
                   <Textarea
                     rows={3}
                     value={draft.systemPrompt}
-                    placeholder="留空则不发送 system 消息"
+                    placeholder={t("settings.systemPromptPlaceholder")}
                     onChange={(event) => setDraft({ ...draft, systemPrompt: event.target.value })}
                   />
                 </Field>
@@ -799,11 +823,11 @@ export function SettingsPage() {
 
               <div className="mt-4 divide-y divide-line border-t border-line">
                 <SettingRow
-                  title="人格预设"
+                  title={t("settings.personaPresets")}
                   detail={
                     defaultPersona
-                      ? `新对话默认使用「${defaultPersona.name}」`
-                      : "新对话默认不使用预设（可在对话页左下角随时切换）"
+                      ? t("settings.defaultPersonaOn", { name: defaultPersona.name })
+                      : t("settings.defaultPersonaOff")
                   }
                   control={
                     <Button
@@ -812,7 +836,7 @@ export function SettingsPage() {
                       icon="persona"
                       onClick={() => setSection("personas")}
                     >
-                      管理人格
+                      {t("settings.managePersonas")}
                     </Button>
                   }
                 />
@@ -837,7 +861,7 @@ export function SettingsPage() {
                     })
                   }
                 >
-                  恢复默认
+                  {t("settings.restoreDefaults")}
                 </Button>
                 <Button
                   size="sm"
@@ -857,7 +881,7 @@ export function SettingsPage() {
                     })
                   }
                 >
-                  保存对话参数
+                  {t("settings.saveChatParams")}
                 </Button>
               </div>
             </div>
@@ -867,8 +891,8 @@ export function SettingsPage() {
             <div>
               <div className="flex items-start justify-between gap-4">
                 <SectionTitle
-                  title="语音"
-                  detail="语音回复、朗读按钮和 generate_speech 共用这里的默认音色；VoiceDesign 模型按描述生成声音"
+                  title={t("settings.voice")}
+                  detail={t("settings.voiceDetail")}
                 />
                 <div className="flex shrink-0 items-center gap-1.5">
                   <Button
@@ -877,14 +901,14 @@ export function SettingsPage() {
                     icon="restore"
                     onClick={() => void restoreBuiltinVoices()}
                   >
-                    恢复内置
+                    {t("settings.restoreBuiltin")}
                   </Button>
                   <Button
                     size="sm"
                     variant="secondary"
                     icon="spark"
                     onClick={() => {
-                      setComposerDraft("/voice-craft 帮我创建一个新的声音：");
+                      setComposerDraft(t("settings.voiceCraftDraft"));
                       setPage("chat");
                       window.setTimeout(
                         () => window.dispatchEvent(new Event("flashcat:focus-composer")),
@@ -892,7 +916,7 @@ export function SettingsPage() {
                       );
                     }}
                   >
-                    AI 帮你建
+                    {t("settings.aiCraft")}
                   </Button>
                   <Button
                     size="sm"
@@ -900,12 +924,12 @@ export function SettingsPage() {
                     icon="plus"
                     onClick={() => setVoiceEditor({ open: true, target: null })}
                   >
-                    新建音色
+                    {t("settings.newVoice")}
                   </Button>
                 </div>
               </div>
               <div className="mt-4">
-                <span className="mb-2 block text-[11px] text-ink2">音色预设</span>
+                <span className="mb-2 block text-[11px] text-ink2">{t("settings.voicePresets")}</span>
                 {speechGroups.map((group) => {
                   const groupItems = voices.filter(
                     (preset) => preset.gender === group.id,
@@ -914,7 +938,7 @@ export function SettingsPage() {
                   return (
                     <div key={group.id} className="mb-3 last:mb-0">
                       <span className="mb-1.5 block text-[10.5px] text-ink3">
-                        {group.label}
+                        {t(group.label)}
                       </span>
                       <div className="grid gap-2 sm:grid-cols-2">
                         {groupItems.map((preset) => {
@@ -957,7 +981,7 @@ export function SettingsPage() {
                                   <span className="text-[12.5px] font-medium text-ink">
                                     {preset.name}
                                   </span>
-                                  <Tag>{preset.builtin ? "内置" : "自定义"}</Tag>
+                                  <Tag>{preset.builtin ? t("settings.builtin") : t("settings.custom")}</Tag>
                                   {preset.seed ? (
                                     <span className="font-mono text-[10px] text-ink3">
                                       seed {preset.seed}
@@ -973,7 +997,7 @@ export function SettingsPage() {
                                     }}
                                     className="rounded-[6px] px-1.5 py-0.5 text-[11px] text-ink3 opacity-75 transition-colors hover:bg-well hover:text-ink group-hover:opacity-100"
                                   >
-                                    编辑
+                                    {t("settings.edit")}
                                   </button>
                                   <button
                                     type="button"
@@ -994,7 +1018,7 @@ export function SettingsPage() {
                                               activeVoiceId: null,
                                             });
                                           }
-                                          toast("success", `已删除「${preset.name}」`);
+                                          toast("success", t("settings.voiceDeleted", { name: preset.name }));
                                         })
                                         .catch((error) =>
                                           toast("error", errorMessage(error)),
@@ -1008,8 +1032,8 @@ export function SettingsPage() {
                                     )}
                                   >
                                     {confirmVoiceDeleteId === preset.id
-                                      ? "确认删除"
-                                      : "删除"}
+                                      ? t("settings.confirmDelete")
+                                      : t("settings.delete")}
                                   </button>
                                   {active ? (
                                     <Icon name="check" size={13} className="text-accent" />
@@ -1029,13 +1053,13 @@ export function SettingsPage() {
               </div>
               <div className="mt-4">
                 <Field
-                  label="音色描述"
-                  hint="写给 VoiceDesign 的声音指令；可以自由改写，越具体越稳定"
+                  label={t("settings.voiceStyle")}
+                  hint={t("settings.voiceStyleHint")}
                 >
                   <Textarea
                     rows={4}
                     value={draft.speechStyle}
-                    placeholder="例如：成熟御姐女声，中低音，语速从容，带一点慵懒"
+                    placeholder={t("settings.voiceStylePlaceholder")}
                     onChange={(event) => {
                       const nextStyle = event.target.value;
                       const matched = voices.find(
@@ -1072,7 +1096,7 @@ export function SettingsPage() {
                       });
                     }}
                   >
-                    恢复默认
+                    {t("settings.restoreDefaults")}
                   </Button>
                   <Button
                     size="sm"
@@ -1084,12 +1108,12 @@ export function SettingsPage() {
                       })
                     }
                   >
-                    保存音色
+                    {t("settings.saveVoice")}
                   </Button>
                 </div>
               </div>
               <p className="mt-3 text-[11px] leading-relaxed text-ink3">
-                这段描述主要作用于 VoiceDesign 型号；CustomVoice 型号使用内置音色名，Kokoro 使用 voice 参数。
+                {t("settings.voiceNote")}
               </p>
             </div>
           ) : null}
@@ -1098,8 +1122,8 @@ export function SettingsPage() {
             <div>
               <div className="flex items-start justify-between gap-4">
                 <SectionTitle
-                  title="人格预设"
-                  detail="为不同聊天场景绑定说话风格、思考开关与采样参数；选中的人格不会改动你的全局设置"
+                  title={t("settings.personaPresets")}
+                  detail={t("settings.personaPresetsDetail")}
                 />
                 <div className="flex shrink-0 items-center gap-1.5">
                   <Button
@@ -1108,14 +1132,14 @@ export function SettingsPage() {
                     icon="restore"
                     onClick={() => void restoreBuiltinPersonas()}
                   >
-                    恢复内置
+                    {t("settings.restoreBuiltin")}
                   </Button>
                   <Button
                     size="sm"
                     variant="secondary"
                     icon="spark"
                     onClick={() => {
-                      setComposerDraft("/persona-craft 帮我创建一个新的人格：");
+                      setComposerDraft(t("settings.personaCraftDraft"));
                       setPage("chat");
                       window.setTimeout(
                         () => window.dispatchEvent(new Event("flashcat:focus-composer")),
@@ -1123,7 +1147,7 @@ export function SettingsPage() {
                       );
                     }}
                   >
-                    AI 帮你建
+                    {t("settings.aiCraft")}
                   </Button>
                   <Button
                     size="sm"
@@ -1131,26 +1155,26 @@ export function SettingsPage() {
                     icon="plus"
                     onClick={() => setPersonaEditor({ open: true, target: null })}
                   >
-                    新建人格
+                    {t("settings.newPersona")}
                   </Button>
                 </div>
               </div>
 
               <div className="mt-4 border-t border-line py-4">
                 <SettingRow
-                  title="新对话默认人格"
-                  detail="点击新建对话或空白页首次发送时默认选用的人格"
+                  title={t("settings.defaultPersona")}
+                  detail={t("settings.defaultPersonaDetail")}
                   control={
                     <Select
                       value={settings.defaultPersonaId ?? ""}
                       onChange={(value) =>
                         void save(
                           { defaultPersonaId: value ? value : null },
-                          value ? "已更新默认人格" : "已设为默认不使用预设",
+                          value ? t("settings.defaultPersonaUpdated") : t("settings.defaultPersonaNone"),
                         )
                       }
                       options={[
-                        { value: "", label: "默认助手（不使用预设）" },
+                        { value: "", label: t("settings.defaultAssistantOption") },
                         ...personas.map((item) => ({
                           value: item.id,
                           label: item.name,
@@ -1180,7 +1204,7 @@ export function SettingsPage() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-[13.5px] font-semibold text-ink">
-                          默认助手形象档案
+                          {t("settings.assistantIdentityTitle")}
                         </span>
                         {draft.assistantIdentity?.name ? (
                           <Tag>{draft.assistantIdentity.name}</Tag>
@@ -1191,7 +1215,7 @@ export function SettingsPage() {
                           </span>
                         ) : null}
                         {draft.assistantIdentity?.referenceImages?.length ? (
-                          <Tag>{draft.assistantIdentity.referenceImages.length} 张形象照</Tag>
+                          <Tag>{t("settings.imageCount", { count: draft.assistantIdentity.referenceImages.length })}</Tag>
                         ) : null}
                       </div>
                       <div className="mt-0.5 text-[11.5px] text-ink3">
@@ -1200,7 +1224,7 @@ export function SettingsPage() {
                           draft.assistantIdentity?.body,
                         ]
                           .filter(Boolean)
-                          .join(" · ") || "不使用人格预设时，默认助手也会保持自己的名字、身材与固定外貌"}
+                          .join(" · ") || t("settings.assistantIdentityFallback")}
                       </div>
                     </div>
                   </div>
@@ -1212,11 +1236,11 @@ export function SettingsPage() {
                         onClick={() =>
                           void save(
                             { assistantIdentity: draft.assistantIdentity },
-                            "已保存默认助手形象档案",
+                            t("settings.assistantIdentitySaved"),
                           )
                         }
                       >
-                        保存档案
+                        {t("settings.saveIdentity")}
                       </Button>
                     ) : null}
                     <Button
@@ -1224,7 +1248,7 @@ export function SettingsPage() {
                       variant="secondary"
                       onClick={() => setAssistantIdentityOpen((open) => !open)}
                     >
-                      {assistantIdentityOpen ? "收起" : "编辑形象"}
+                      {assistantIdentityOpen ? t("settings.collapse") : t("settings.editIdentity")}
                     </Button>
                   </div>
                 </div>
@@ -1249,13 +1273,13 @@ export function SettingsPage() {
                   const avatarPath = item.identity?.referenceImages?.[0] ?? null;
                   const paramSummary = [
                     item.thinkingMode === "off"
-                      ? "思考关"
+                      ? t("settings.thinkingOff")
                       : item.thinkingMode === "on"
-                        ? `思考 ${item.reasoningEffort ?? "medium"}`
+                        ? t("settings.thinkingOn", { effort: item.reasoningEffort ?? "medium" })
                         : null,
-                    item.temperature !== null ? `温度 ${item.temperature.toFixed(2)}` : null,
+                    item.temperature !== null ? t("settings.temperatureValue", { value: item.temperature.toFixed(2) }) : null,
                     item.presencePenalty !== null
-                      ? `存在惩罚 ${item.presencePenalty.toFixed(2)}`
+                      ? t("settings.presencePenaltyValue", { value: item.presencePenalty.toFixed(2) })
                       : null,
                   ]
                     .filter(Boolean)
@@ -1297,13 +1321,13 @@ export function SettingsPage() {
                               <span className="text-[13.5px] font-semibold text-ink">
                                 {item.name}
                               </span>
-                              {isDefault ? <Tag>默认</Tag> : null}
-                              {item.builtin ? <Tag>内置</Tag> : null}
+                              {isDefault ? <Tag>{t("settings.default")}</Tag> : null}
+                              {item.builtin ? <Tag>{t("settings.builtin")}</Tag> : null}
                               {item.identity?.name && item.identity.name !== item.name ? (
                                 <Tag>{item.identity.name}</Tag>
                               ) : null}
                               {item.identity?.referenceImages?.length ? (
-                                <Tag>{item.identity.referenceImages.length} 张形象照</Tag>
+                                <Tag>{t("settings.imageCount", { count: item.identity.referenceImages.length })}</Tag>
                               ) : null}
                               {item.identity?.imageSeed ? (
                                 <span className="font-mono text-[10.5px] text-ink3">
@@ -1336,18 +1360,18 @@ export function SettingsPage() {
                             onClick={() =>
                               void save(
                                 { defaultPersonaId: isDefault ? null : item.id },
-                                isDefault ? "已取消默认人格" : `已将「${item.name}」设为默认`,
+                                isDefault ? t("settings.defaultRemoved") : t("settings.defaultSet", { name: item.name }),
                               )
                             }
                           >
-                            {isDefault ? "取消默认" : "设为默认"}
+                            {isDefault ? t("settings.unsetDefault") : t("settings.setDefault")}
                           </Button>
                           <Button
                             size="xs"
                             variant="secondary"
                             onClick={() => setPersonaEditor({ open: true, target: item })}
                           >
-                            编辑
+                            {t("settings.edit")}
                           </Button>
                           <Button
                             size="xs"
@@ -1357,12 +1381,12 @@ export function SettingsPage() {
                                 .duplicatePersona(item.id)
                                 .then((list) => {
                                   syncPersonas(list);
-                                  toast("success", `已复制「${item.name}」`);
+                                  toast("success", t("settings.personaDuplicated", { name: item.name }));
                                 })
                                 .catch((error) => toast("error", errorMessage(error)));
                             }}
                           >
-                            复制
+                            {t("settings.duplicate")}
                           </Button>
                           {item.builtin ? (
                             <Button
@@ -1373,12 +1397,12 @@ export function SettingsPage() {
                                   .resetPersona(item.id)
                                   .then((list) => {
                                     syncPersonas(list);
-                                    toast("success", `已恢复「${item.name}」默认设定`);
+                                    toast("success", t("settings.personaRestored", { name: item.name }));
                                   })
                                   .catch((error) => toast("error", errorMessage(error)));
                               }}
                             >
-                              恢复默认
+                              {t("settings.restoreDefaults")}
                             </Button>
                           ) : null}
                           <Button
@@ -1394,12 +1418,12 @@ export function SettingsPage() {
                                 .deletePersona(item.id)
                                 .then((list) => {
                                   syncPersonas(list);
-                                  toast("success", `已删除「${item.name}」`);
+                                  toast("success", t("settings.personaDeleted", { name: item.name }));
                                 })
                                 .catch((error) => toast("error", errorMessage(error)));
                             }}
                           >
-                            {confirming ? "确认删除" : "删除"}
+                            {confirming ? t("settings.confirmDelete") : t("settings.delete")}
                           </Button>
                         </div>
                       </div>
@@ -1416,30 +1440,30 @@ export function SettingsPage() {
                 <AppMark size={40} />
                 <div>
                   <div className="text-[14px] font-semibold text-ink">flashCat {version}</div>
-                  <div className="text-[11.5px] text-ink3">本地推理引擎、对话与双方言网关</div>
+                  <div className="text-[11.5px] text-ink3">{t("settings.aboutTagline")}</div>
                 </div>
                 <Pill tone="accent" className="ml-auto">
-                  桌面重构
+                  {t("settings.aboutDesktopRebuild")}
                 </Pill>
               </div>
               <div className="divide-y divide-line">
                 <SettingRow
-                  title="支持目录"
+                  title={t("settings.supportDir")}
                   detail={<span className="selectable break-all font-mono text-[9.5px]">{supportDir}</span>}
                   control={
                     <div className="flex gap-1">
-                      <CopyButton text={supportDir} label="复制支持目录" />
-                      <IconButton icon="folder" label="在 Finder 中显示" onClick={() => void api.revealPath(supportDir)} />
+                      <CopyButton text={supportDir} label={t("settings.copySupportDir")} />
+                      <IconButton icon="folder" label={t("settings.revealInFinder")} onClick={() => void api.revealPath(supportDir)} />
                     </div>
                   }
                 />
                 <SettingRow
-                  title="日志目录"
+                  title={t("settings.logDir")}
                   detail={<span className="font-mono text-[9.5px]">~/Library/Logs/flashCat</span>}
                   control={
                     <IconButton
                       icon="folder"
-                      label="显示日志目录"
+                      label={t("settings.revealLogDir")}
                       onClick={() =>
                         void api.revealPath(`${supportDir.replace("/Application Support/flashCat", "/Logs/flashCat")}`).catch(() => undefined)
                       }
@@ -1447,14 +1471,14 @@ export function SettingsPage() {
                   }
                 />
                 <SettingRow
-                  title="运行环境"
+                  title={t("settings.runtime")}
                   detail={`${hardware.platform} · ${hardware.chip}`}
-                  control={<span className="font-mono text-[10px] text-ink3">{hardware.cpuCores} 核</span>}
+                  control={<span className="font-mono text-[10px] text-ink3">{t("settings.cpuCores", { count: hardware.cpuCores })}</span>}
                 />
                 <SettingRow
-                  title="技术栈"
+                  title={t("settings.techStack")}
                   detail="Tauri 2 · Rust · React · Tailwind CSS · Vite"
-                  control={<Pill tone="neutral">重构分支</Pill>}
+                  control={<Pill tone="neutral">{t("settings.rebuildBranch")}</Pill>}
                 />
               </div>
             </div>
@@ -1466,12 +1490,12 @@ export function SettingsPage() {
       <Modal
         open={resetOpen}
         onClose={() => setResetOpen(false)}
-        title="恢复默认设置"
+        title={t("settings.resetTitle")}
         width={420}
         footer={
           <>
             <Button variant="ghost" onClick={() => setResetOpen(false)}>
-              取消
+              {t("settings.cancel")}
             </Button>
             <Button
               variant="primary"
@@ -1498,17 +1522,17 @@ export function SettingsPage() {
                     activeVoiceId: "yujie",
                     speechStyle: defaultSpeechStyle,
                   },
-                  "已恢复默认设置",
+                  t("settings.resetDone"),
                 );
               }}
             >
-              恢复
+              {t("settings.restore")}
             </Button>
           </>
         }
       >
         <p className="text-[12.5px] leading-5 text-ink2">
-          外观、主题色、启动、默认对话参数与语音音色会回到初始值；引擎、模型、会话历史与登录项不受影响。
+          {t("settings.resetBody")}
         </p>
       </Modal>
 
@@ -1571,6 +1595,7 @@ function VoiceAuditionButton({
   seed?: number | null;
   sampleText?: string | null;
 }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const [busy, setBusy] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -1599,7 +1624,7 @@ function VoiceAuditionButton({
     const audio = audioRef.current;
     if (audio) {
       if (audio.paused) {
-        void audio.play().catch(() => toast("error", "试听播放失败"));
+        void audio.play().catch(() => toast("error", t("settings.auditionFailed")));
       } else {
         audio.pause();
       }
@@ -1637,7 +1662,7 @@ function VoiceAuditionButton({
       disabled={busy}
       onClick={() => void toggle()}
     >
-      {busy ? "生成中…" : playing ? "暂停试听" : "试听"}
+      {busy ? t("settings.generating") : playing ? t("settings.pauseAudition") : t("settings.audition")}
     </Button>
   );
 }

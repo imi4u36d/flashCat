@@ -16,10 +16,11 @@ import {
 } from "react";
 
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
 
 import { FamilyMark } from "../components/FamilyMark";
 import { ChatHistoryPanel } from "../components/ChatHistoryPanel";
-import { Icon, type IconName } from "../components/Icon";
+import { Icon } from "../components/Icon";
 import { MarkdownView } from "../components/Markdown";
 import { ModelPicker } from "../components/ModelPicker";
 import {
@@ -48,8 +49,9 @@ import {
   useClickOutside,
   usePresence,
 } from "../components/ui";
+import i18n from "../i18n";
 import { api, errorMessage } from "../lib/api";
-import { copyText, duration, greeting, maskToolMarkup, shortModel, stateLabel } from "../lib/format";
+import { basicModel, copyText, duration, greeting, maskToolMarkup, shortModel, stateLabel } from "../lib/format";
 import type {
   ChatMessage,
   EngineView,
@@ -73,12 +75,13 @@ function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error ?? new Error("读取剪贴板图片失败"));
+    reader.onerror = () => reject(reader.error ?? new Error(i18n.t("chat.clipboardImageFailed")));
     reader.readAsDataURL(file);
   });
 }
 
 export function ChatPage() {
+  const { t } = useTranslation();
   // 分开订阅热字段：日志、下载进度和引擎状态不再带动整段对话重渲染。
   const chat = useApp((state) => state.snapshot?.chat);
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
@@ -272,7 +275,7 @@ export function ChatPage() {
 
   const toggleVoiceMode = async () => {
     if (!voiceCapable) {
-      toast("warning", "先安装一个语音模型");
+      toast("warning", t("chat.needVoiceModel"));
       return;
     }
     const next = !voiceMode;
@@ -314,7 +317,7 @@ export function ChatPage() {
       return;
     }
     if (!engine || !model) {
-      toast("warning", "先下载并选择一个模型");
+      toast("warning", t("chat.needModel"));
       return;
     }
     const activeRuntime = engines.find((row) => row.active)?.runtime;
@@ -333,8 +336,11 @@ export function ChatPage() {
         text,
         images,
         reason: crossEngine
-          ? `会先停止 ${engines.find((row) => row.id === activeEngineId)?.name ?? "当前引擎"}，再启动 ${engine.name}。`
-          : `会卸下当前常驻权重，短暂中断 ${engine.name} 的服务。`,
+          ? t("chat.switchReasonCrossEngine", {
+              from: engines.find((row) => row.id === activeEngineId)?.name ?? t("chat.currentEngine"),
+              to: engine.name,
+            })
+          : t("chat.switchReasonHotSwap", { engine: engine.name }),
       });
       return;
     }
@@ -392,7 +398,7 @@ export function ChatPage() {
     event.preventDefault();
     const slots = MAX_ATTACHMENTS - images.length;
     if (slots <= 0) {
-      toast("warning", `最多附 ${MAX_ATTACHMENTS} 张图片`);
+      toast("warning", t("chat.maxImages", { count: MAX_ATTACHMENTS }));
       return;
     }
     try {
@@ -413,7 +419,7 @@ export function ChatPage() {
   /// 按键后等一小会儿，如果没有任何 paste 事件，就直接读系统剪贴板。
   const pasteFromClipboard = async () => {
     if (images.length >= MAX_ATTACHMENTS) {
-      toast("warning", `最多附 ${MAX_ATTACHMENTS} 张图片`);
+      toast("warning", t("chat.maxImages", { count: MAX_ATTACHMENTS }));
       return;
     }
     try {
@@ -443,7 +449,7 @@ export function ChatPage() {
   const threadTitle =
     activeThread?.title?.trim() ||
     firstUser?.content.trim().slice(0, 32) ||
-    "新对话";
+    t("chat.newChat");
 
   return (
     // 历史面板贴着对话区左缘展开，和对话内容并排而不是盖在上面：
@@ -459,8 +465,8 @@ export function ChatPage() {
           isEmpty && "chat-stage-bg-empty",
         )}
       >
-        {/* 页内页头：标题居中；新建与历史收进左侧悬浮图标按钮。
-            两者都绝对定位，滚动消息时仍留在页头。 */}
+        {/* 页内页头：标题居中；新建与历史合成左侧一组悬浮按钮组：共用一层玻璃
+            外壳，中间发丝线分隔两格，整组绝对定位，滚动消息时仍留在页头。 */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 z-10 h-14 bg-gradient-to-b from-canvas via-canvas/85 to-transparent"
@@ -471,30 +477,31 @@ export function ChatPage() {
         >
           {threadTitle}
         </h2>
-        <div className="absolute left-3 top-2 z-30 flex flex-col gap-2">
+        <div className="glass-panel absolute left-3 top-2 z-30 flex flex-col rounded-[13px]">
           <button
             type="button"
             onClick={() => {
               setHistoryOpen(false);
               void startNewChat();
             }}
-            title="新建对话  ⌘N"
-            aria-label="新建对话"
-            className="glass-panel flex h-8 w-8 items-center justify-center rounded-full text-ink2 transition-colors duration-150 hover:text-ink tactile"
+            title={t("chat.newChatTooltip")}
+            aria-label={t("chat.newChatAction")}
+            className="flex h-9 w-9 items-center justify-center rounded-t-[12px] text-ink2 transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink tactile"
           >
             <Icon name="compose" size={14} />
           </button>
+          <div className="h-px bg-line" aria-hidden="true" />
           <button
             type="button"
             onClick={() => setHistoryOpen((value) => !value)}
-            title={historyOpen ? "收起对话历史" : "对话历史"}
-            aria-label={historyOpen ? "收起对话历史" : "对话历史"}
+            title={historyOpen ? t("chat.collapseHistory") : t("chat.history")}
+            aria-label={historyOpen ? t("chat.collapseHistory") : t("chat.history")}
             aria-pressed={historyOpen}
             className={cx(
-              "glass-panel flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-150 tactile",
+              "flex h-9 w-9 items-center justify-center rounded-b-[12px] transition-colors duration-150 tactile",
               historyOpen
-                ? "border-accent-line/60 text-accent"
-                : "text-ink2 hover:text-ink",
+                ? "bg-accent-soft text-accent"
+                : "text-ink2 hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink",
             )}
           >
             <Icon name="clock" size={14} />
@@ -516,21 +523,7 @@ export function ChatPage() {
         {isEmpty ? (
           // 与空态输入框同宽，左右边缘对齐。
           <div className="composer-column composer-column-compact my-auto">
-            <Welcome
-              model={model}
-              engine={engine}
-              onPickModel={() => setPickerOpen(true)}
-              onPickPrompt={(text) => {
-                setDraft(text);
-                window.requestAnimationFrame(() => {
-                  const area = textareaRef.current;
-                  if (!area) return;
-                  area.focus();
-                  const end = area.value.length;
-                  area.setSelectionRange(end, end);
-                });
-              }}
-            />
+            <Welcome />
           </div>
         ) : (
           <div className="chat-column pb-6 pt-3">
@@ -572,7 +565,7 @@ export function ChatPage() {
                   activeIdentityName={
                     activePersona
                       ? activePersona.identity?.name || activePersona.name
-                      : settings.assistantIdentity?.name || "默认助手"
+                      : settings.assistantIdentity?.name || t("chat.defaultAssistant")
                   }
                   scrollRef={scrollRef}
                   stickRef={stickRef}
@@ -686,7 +679,7 @@ export function ChatPage() {
           </div>
           {isEmpty ? (
             <p className="mt-3 text-center text-[11px] tracking-[0.01em] text-ink3">
-              Enter 发送 · Shift+Enter 换行 · ⌘V 粘贴截图
+              {t("chat.composerHints")}
             </p>
           ) : null}
         </div>
@@ -703,19 +696,19 @@ export function ChatPage() {
         engines={engines}
         value={model}
         onPick={(pickedEngine, row) => void switchModel(pickedEngine.id, row.id)}
-        footerHint="选择模型后会自动启动并加载权重；若当前有其它引擎或模型在运行，会先停止再切换。"
+        footerHint={t("chat.modelPickerHint")}
         onGoModels={() => openSettingsSection("models")}
       />
 
       <Modal
         open={Boolean(switchPrompt)}
         onClose={() => setSwitchPrompt(null)}
-        title="确认切换"
+        title={t("chat.confirmSwitch")}
         width={430}
         footer={
           <>
             <Button variant="ghost" onClick={() => setSwitchPrompt(null)}>
-              取消
+              {t("chat.cancel")}
             </Button>
             <Button
               variant="primary"
@@ -726,13 +719,13 @@ export function ChatPage() {
                 void doSend(prompt.text, prompt.images);
               }}
             >
-              继续发送
+              {t("chat.continueSend")}
             </Button>
           </>
         }
       >
         <p className="text-[12.5px] leading-5 text-ink2">
-          {switchPrompt?.reason} 这一步会短暂中断服务，但不会删除权重。
+          {switchPrompt?.reason} {t("chat.switchConfirmSuffix")}
         </p>
         <div className="mt-2 flex items-center gap-2 rounded-lg bg-well px-2.5 py-2 text-[11px] text-ink2">
           <EngineMark engine={engine?.id ?? ""} accent={engine?.accent} size={20} />
@@ -772,8 +765,8 @@ export function ChatPage() {
 
 function inferPhase(runtime: EngineView["runtime"] | undefined): string | null {
   if (!runtime) return null;
-  if (runtime.state === "starting") return "启动引擎";
-  if (runtime.state === "loading") return runtime.phase ?? "加载模型";
+  if (runtime.state === "starting") return i18n.t("chat.startingEngine");
+  if (runtime.state === "loading") return runtime.phase ?? i18n.t("chat.loadingModel");
   return null;
 }
 
@@ -798,6 +791,7 @@ function JumpToBottom({
   visible: boolean;
   onClick: () => void;
 }) {
+  const { t } = useTranslation();
   const { mounted, state } = usePresence(visible, 150);
   if (!mounted) return null;
   const closing = state === "closing";
@@ -809,7 +803,7 @@ function JumpToBottom({
         "glass-panel group absolute -top-11 left-1/2 z-20 flex h-[32px] w-[32px] -translate-x-1/2 items-center justify-center rounded-full text-ink2 transition-colors hover:text-ink tactile",
         closing ? "animate-popover-out pointer-events-none" : "animate-pop-in",
       )}
-      aria-label="回到最新"
+      aria-label={t("chat.jumpToLatest")}
     >
       <Icon
         name="arrowDown"
@@ -820,50 +814,8 @@ function JumpToBottom({
   );
 }
 
-const welcomeStarters: Array<{
-  icon: IconName;
-  title: string;
-  hint: string;
-  prompt: string;
-}> = [
-  {
-    icon: "spark",
-    title: "梳理一个复杂概念",
-    hint: "用生活类比讲透原理",
-    prompt: "帮我用通俗的语言和类比解释一下：",
-  },
-  {
-    icon: "terminal",
-    title: "写段高质量代码",
-    hint: "附带边界条件与注释",
-    prompt: "帮我实现下面这个需求，并考虑好边界情况：\n",
-  },
-  {
-    icon: "book",
-    title: "润色或改写这段话",
-    hint: "更自然、有重点、不生硬",
-    prompt: "请帮我把下面这段文字润色得更自然清晰：\n",
-  },
-  {
-    icon: "overview",
-    title: "拆解今天的工作计划",
-    hint: "排出优先级和可执行步骤",
-    prompt: "我今天要完成这些事，帮我理清优先级和推进步骤：\n",
-  },
-];
-
-function Welcome({
-  model,
-  engine,
-  onPickModel,
-  onPickPrompt,
-}: {
-  model: string | null;
-  engine: EngineView | null;
-  onPickModel: () => void;
-  onPickPrompt: (text: string) => void;
-}) {
-  const ready = engine?.runtime.state === "ready";
+function Welcome() {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col items-center py-4">
       <div className="stagger-rise mb-4 flex items-center justify-center" style={{ "--stagger": 0 } as CSSProperties}>
@@ -873,73 +825,14 @@ function Welcome({
         className="stagger-rise text-center text-[25px] font-semibold tracking-[-0.028em] text-ink"
         style={{ "--stagger": 1 } as CSSProperties}
       >
-        {greeting()}，今天想做点什么？
+        {greeting()}{t("chat.welcomeQuestion")}
       </h2>
-      <div
-        className="stagger-rise mt-2.5 flex items-center justify-center"
-        style={{ "--stagger": 2 } as CSSProperties}
-      >
-        <button
-          type="button"
-          onClick={onPickModel}
-          className="inline-flex h-[30px] items-center gap-2 rounded-full border border-line px-3 text-[12px] text-ink2 transition-colors duration-150 hover:border-line-strong hover:bg-well hover:text-ink tactile"
-          title="切换模型"
-        >
-          {model ? (
-            <>
-              <FamilyMark id={model} size={15} className="!rounded-[4px]" />
-              <span className="max-w-[220px] truncate font-medium text-ink">
-                {shortModel(model)}
-              </span>
-              <span
-                className={cx(
-                  "h-1.5 w-1.5 shrink-0 rounded-full",
-                  ready ? "breathing-dot bg-good" : "bg-ink3/55",
-                )}
-              />
-            </>
-          ) : (
-            <>
-              {engine ? (
-                <EngineMark engine={engine.id} accent={engine.accent} size={15} />
-              ) : (
-                <Icon name="models" size={12.5} className="text-accent" />
-              )}
-              <span className="font-medium text-ink">选择一个模型开始 · ⌘K</span>
-            </>
-          )}
-          <Icon name="chevronDown" size={10.5} className="text-ink3" />
-        </button>
-      </div>
-
-      <div
-        className="stagger-rise mt-6 grid w-full grid-cols-2 gap-2 sm:grid-cols-4"
-        style={{ "--stagger": 3 } as CSSProperties}
-      >
-        {welcomeStarters.map((item) => (
-          <button
-            key={item.title}
-            type="button"
-            onClick={() => onPickPrompt(item.prompt)}
-            className="group flex flex-col items-start rounded-[10px] border border-line/80 bg-transparent px-3 py-2.5 text-left transition-colors duration-150 hover:border-line-strong/70 hover:bg-well/70 tactile"
-          >
-            <span className="mb-1.5 inline-flex items-center gap-1.5 text-ink3 transition-colors group-hover:text-accent">
-              <Icon name={item.icon} size={13} />
-            </span>
-            <span className="text-[12.5px] font-medium leading-snug text-ink">
-              {item.title}
-            </span>
-            <span className="mt-0.5 text-[11px] leading-snug text-ink3">
-              {item.hint}
-            </span>
-          </button>
-        ))}
-      </div>
     </div>
   );
 }
 
 const UserMessage = memo(function UserMessage({ message }: { message: ChatMessage }) {
+  const { t } = useTranslation();
   return (
     <div className="group flex flex-col items-end py-3 animate-message-in">
       {message.userImagePaths.length ? (
@@ -969,7 +862,7 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
               })
             : ""}
         </span>
-        <CopyButtonIcon text={message.content} label="复制这条消息" />
+        <CopyButtonIcon text={message.content} label={t("chat.copyMessage")} />
       </div>
     </div>
   );
@@ -998,6 +891,7 @@ const AssistantMessage = memo(function AssistantMessage({
   scrollRef: RefObject<HTMLDivElement | null>;
   stickRef: RefObject<boolean>;
 }) {
+  const { t } = useTranslation();
   const stream = useApp((state) => state.streaming[turnId]);
   // Also mask persisted messages: a round whose wire text slipped past the
   // backend parser (an unclosed `<tool_call>`, an echoed `tool_response`) must
@@ -1058,10 +952,9 @@ const AssistantMessage = memo(function AssistantMessage({
   const details = stream
     ? ""
     : [
-        shortModel(message.model ?? engine?.runtime.model ?? null),
         message.tokensPerSecond ? `${message.tokensPerSecond.toFixed(1)} tok/s` : null,
         tokens ? `${tokens.toLocaleString()} tokens` : null,
-        message.firstTokenSeconds ? `首字 ${message.firstTokenSeconds.toFixed(1)} 秒` : null,
+        message.firstTokenSeconds ? t("chat.firstTokenSeconds", { seconds: message.firstTokenSeconds.toFixed(1) }) : null,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -1078,7 +971,7 @@ const AssistantMessage = memo(function AssistantMessage({
   const anchorModel = message.model ?? engine?.runtime.model ?? null;
   return (
     <div className="group py-4 animate-message-in">
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex items-center gap-2" title={anchorModel ?? undefined}>
         {anchorModel ? (
           <FamilyMark id={anchorModel} size={20} className="!rounded-[6px]" />
         ) : (
@@ -1087,7 +980,7 @@ const AssistantMessage = memo(function AssistantMessage({
           </span>
         )}
         <span className="truncate text-[12px] font-medium text-ink2">
-          {anchorModel ? shortModel(anchorModel) : "FlashCat"}
+          {anchorModel ? basicModel(anchorModel) : "FlashCat"}
         </span>
         {streaming ? (
           <PulseDot color="var(--accent)" size={5} active className="ml-0.5" />
@@ -1156,17 +1049,17 @@ const AssistantMessage = memo(function AssistantMessage({
         </div>
       ) : (
         <div className="mt-2 flex h-[24px] items-center gap-1.5 text-[11px] text-ink3">
-          {content || message.error ? <CopyButtonIcon text={content} label="复制回答" /> : null}
+          {content || message.error ? <CopyButtonIcon text={content} label={t("chat.copyReply")} /> : null}
           {content && !message.speechPath && !(message.speechPaths?.length) ? (
             <SpeakButton text={content} />
           ) : null}
           {message.finishReason === "length" ? (
             <Pill tone="warn" className="h-[17px] px-1.5 text-[8.5px]">
-              达到输出上限
+              {t("chat.outputLimitReached")}
             </Pill>
           ) : null}
           {message.interrupted ? (
-            <span className="text-[9.5px] text-warn">已停止</span>
+            <span className="text-[9.5px] text-warn">{t("chat.stopped")}</span>
           ) : null}
           <span className="truncate">{details}</span>
         </div>
@@ -1178,6 +1071,7 @@ const AssistantMessage = memo(function AssistantMessage({
 /// 运行中的唯一状态行：Orbit 图标 + 扫光「工作中」+ 连续计时。
 /// 快速回答不闪一下，所以 350ms 后才出现（与原生一致）。
 function WorkingRow({ startedAt }: { startedAt: number }) {
+  const { t } = useTranslation();
   const [visible, setVisible] = useState(false);
   const [now, setNow] = useState(Date.now());
 
@@ -1196,7 +1090,7 @@ function WorkingRow({ startedAt }: { startedAt: number }) {
   return (
     <div className="flex h-[22px] items-center gap-2 text-ink3">
       <Spinner size={14} />
-      <span className="shimmer-label text-[12.5px] font-medium">工作中</span>
+      <span className="shimmer-label text-[12.5px] font-medium">{t("chat.working")}</span>
       <span className="font-mono text-[10.5px]">
         {duration(Math.max(0, (now - startedAt) / 1000))}
       </span>
@@ -1229,6 +1123,7 @@ function ReasoningRow({
   open: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useTranslation();
   const tail = useMemo(() => {
     if (open || !live) return "";
     return lastNonEmptyLine(text);
@@ -1240,11 +1135,19 @@ function ReasoningRow({
         onClick={onToggle}
         className="flex h-[24px] w-full items-center gap-1.5 text-left transition-colors hover:text-ink"
       >
+        <Icon
+          name="chevronRight"
+          size={10}
+          className={cx(
+            "shrink-0 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
+            open && "rotate-90",
+          )}
+        />
         <Icon name="spark" size={11.5} className="shrink-0 text-accent" />
         {live && !open ? (
-          <span className="shimmer-label shrink-0 text-[12.5px] font-medium">正在思考</span>
+          <span className="shimmer-label shrink-0 text-[12.5px] font-medium">{t("chat.thinkingNow")}</span>
         ) : (
-          <span className="shrink-0 text-[12.5px] font-medium text-ink2">思考过程</span>
+          <span className="shrink-0 text-[12.5px] font-medium text-ink2">{t("chat.reasoningProcess")}</span>
         )}
         {!live && seconds ? (
           <span className="shrink-0 font-mono text-[11px] text-ink3">{seconds.toFixed(1)}s</span>
@@ -1254,14 +1157,6 @@ function ReasoningRow({
         ) : (
           <span className="flex-1" />
         )}
-        <Icon
-          name="chevronRight"
-          size={10}
-          className={cx(
-            "shrink-0 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
-            open && "rotate-90",
-          )}
-        />
       </button>
       <Collapsible open={open}>
         <div className="mt-1.5 max-h-[240px] overflow-y-auto border-l-2 border-line-strong pl-3 pb-1">
@@ -1283,6 +1178,7 @@ function MessageMedia({
   activePersonaId: string | null;
   activeIdentityName: string;
 }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const [lockingPath, setLockingPath] = useState<string | null>(null);
   const paths = message.imagePaths.length
@@ -1327,8 +1223,10 @@ function MessageMedia({
           });
         }
       }
-      const seedHint = res.identity.imageSeed ? `（seed ${res.identity.imageSeed}）` : "";
-      toast("success", `已设为「${activeIdentityName}」的形象照${seedHint}`);
+      const seedHint = res.identity.imageSeed
+        ? t("chat.seedSuffix", { seed: res.identity.imageSeed })
+        : "";
+      toast("success", t("chat.portraitSet", { name: activeIdentityName, seedHint }));
     } catch (error) {
       toast("error", errorMessage(error));
     } finally {
@@ -1386,11 +1284,11 @@ function MessageMedia({
                     event.stopPropagation();
                     void lockPortrait(path);
                   }}
-                  title={`将这张照片与 seed 设为「${activeIdentityName}」的形象照证据`}
+                  title={t("chat.setPortraitEvidenceTitle", { name: activeIdentityName })}
                   className="absolute bottom-2 right-2 inline-flex h-[24px] items-center gap-1 rounded-full bg-black/60 px-2.5 text-[10.5px] font-medium text-white opacity-0 backdrop-blur-sm transition-opacity duration-150 hover:bg-black/80 group-hover:opacity-100 disabled:opacity-60"
                 >
                   <Icon name="persona" size={11} />
-                  <span>{lockingPath === path ? "保存中…" : "设为形象照"}</span>
+                  <span>{lockingPath === path ? t("chat.saving") : t("chat.setPortrait")}</span>
                 </button>
               ) : null}
             </div>
@@ -1415,7 +1313,7 @@ function MessageMedia({
               onClick={() => open(message.videoPath!)}
               className="ml-auto shrink-0 text-[9.5px] text-accent hover:underline"
             >
-              用默认应用打开
+              {t("chat.openWithDefaultApp")}
             </button>
           </div>
         </div>
@@ -1435,6 +1333,7 @@ function MessageMedia({
 /// only mirrors `speech://state` and never has to fight the webview autoplay
 /// policy.
 function AudioBubble({ path, note }: { path: string; note?: string | null }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const playback = useApp((state) => state.speechPlayback);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -1471,9 +1370,9 @@ function AudioBubble({ path, note }: { path: string; note?: string | null }) {
         type="button"
         onClick={() => void toggle()}
         disabled={busy || failed}
-        title={note ?? "语音消息"}
+        title={note ?? t("chat.voiceMessage")}
         aria-label={
-          failed ? "语音无法播放" : playing ? "停止播放语音" : "播放语音"
+          failed ? t("chat.audioUnplayable") : playing ? t("chat.audioStop") : t("chat.audioPlay")
         }
         aria-pressed={playing}
         className={cx(
@@ -1503,7 +1402,7 @@ function AudioBubble({ path, note }: { path: string; note?: string | null }) {
           ))}
         </span>
         <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums">
-          {failed ? "无法播放" : seconds ? `${seconds}″` : "…"}
+          {failed ? t("chat.cannotPlay") : seconds ? `${seconds}″` : "…"}
         </span>
       </button>
       <audio
@@ -1530,6 +1429,7 @@ function StreamingToolList({
   open: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useTranslation();
   const active = tools.find((tool) => tool.status === "running");
   const latest = active ?? tools[tools.length - 1];
   const tail = latest ? toolDisplayName(latest.name) : "";
@@ -1540,18 +1440,6 @@ function StreamingToolList({
         onClick={onToggle}
         className="flex h-[24px] w-full items-center gap-1.5 text-left transition-colors hover:text-ink"
       >
-        <Icon name="tool" size={11.5} className="shrink-0 text-ink3" />
-        {active ? (
-          <span className="shimmer-label shrink-0 text-[12.5px] font-medium">正在调用</span>
-        ) : (
-          <span className="shrink-0 text-[12.5px] font-medium text-ink2">工具调用</span>
-        )}
-        <span className="shrink-0 font-mono text-[11px] text-ink3">{tools.length} 项</span>
-        {tail ? (
-          <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3">{tail}</span>
-        ) : (
-          <span className="flex-1" />
-        )}
         <Icon
           name="chevronRight"
           size={10}
@@ -1560,6 +1448,18 @@ function StreamingToolList({
             open && "rotate-90",
           )}
         />
+        <Icon name="tool" size={11.5} className="shrink-0 text-ink3" />
+        {active ? (
+          <span className="shimmer-label shrink-0 text-[12.5px] font-medium">{t("chat.callingTool")}</span>
+        ) : (
+          <span className="shrink-0 text-[12.5px] font-medium text-ink2">{t("chat.toolCalls")}</span>
+        )}
+        <span className="shrink-0 font-mono text-[11px] text-ink3">{t("chat.itemCount", { count: tools.length })}</span>
+        {tail ? (
+          <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3">{tail}</span>
+        ) : (
+          <span className="flex-1" />
+        )}
       </button>
       <Collapsible open={open}>
         <div className="mt-1.5 space-y-2 border-l-2 border-line pl-3">
@@ -1604,6 +1504,7 @@ function ToolCalls({
   open: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useTranslation();
   if (!calls.length) return null;
   const summary = [...new Set(calls.map((call) => toolDisplayName(call.name || "tool")))].join(
     " · ",
@@ -1615,10 +1516,6 @@ function ToolCalls({
         onClick={onToggle}
         className="flex h-[24px] w-full items-center gap-1.5 text-left transition-colors hover:text-ink"
       >
-        <Icon name="tool" size={11.5} className="shrink-0 text-ink3" />
-        <span className="shrink-0 text-[12.5px] font-medium text-ink2">工具调用</span>
-        <span className="shrink-0 font-mono text-[11px] text-ink3">{calls.length} 项</span>
-        <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3">{summary}</span>
         <Icon
           name="chevronRight"
           size={10}
@@ -1627,6 +1524,10 @@ function ToolCalls({
             open && "rotate-90",
           )}
         />
+        <Icon name="tool" size={11.5} className="shrink-0 text-ink3" />
+        <span className="shrink-0 text-[12.5px] font-medium text-ink2">{t("chat.toolCalls")}</span>
+        <span className="shrink-0 font-mono text-[11px] text-ink3">{t("chat.itemCount", { count: calls.length })}</span>
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3">{summary}</span>
       </button>
       <Collapsible open={open}>
         <div className="mt-1.5 space-y-2.5 border-l-2 border-line pl-3">
@@ -1688,6 +1589,7 @@ function CopyButtonIcon({ text, label }: { text: string; label: string }) {
 /// synthesizes through the same helper; later clicks start or stop native
 /// playback.
 function SpeakButton({ text }: { text: string }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const playback = useApp((state) => state.speechPlayback);
   const [busy, setBusy] = useState(false);
@@ -1717,8 +1619,8 @@ function SpeakButton({ text }: { text: string }) {
   return (
     <button
       type="button"
-      title={playing ? "停止朗读" : "用语音朗读这条回复"}
-      aria-label={playing ? "停止朗读这条回复" : "用语音朗读这条回复"}
+      title={playing ? t("chat.stopReading") : t("chat.readAloud")}
+      aria-label={playing ? t("chat.stopReadingReply") : t("chat.readAloud")}
       aria-pressed={playing}
       onClick={() => void toggle()}
       disabled={busy}
@@ -1806,6 +1708,7 @@ function Composer({
   onEditPersona: (persona: Persona) => void;
   onOpenPersonaSettings: () => void;
 }) {
+  const { t } = useTranslation();
   const [personaOpen, setPersonaOpen] = useState(false);
   const assistantIdentity = useApp((state) => state.snapshot?.settings.assistantIdentity);
   const closePersona = useCallback(() => setPersonaOpen(false), []);
@@ -1827,12 +1730,12 @@ function Composer({
       className="composer-shell overflow-visible rounded-[20px]"
     >
       <Collapsible open={Boolean(showBanner)}>
-        <div className="flex items-center gap-2 rounded-t-[20px] border-b border-line/60 bg-[color-mix(in_oklab,var(--ink)_2.8%,transparent)] px-4 py-1.5 text-[11.5px] text-ink2 dark:bg-white/[0.03]">
+        <div className="flex items-center gap-2 rounded-t-[20px] border-b border-line/60 bg-[color-mix(in_oklab,var(--ink)_2.8%,transparent)] px-4 py-1.5 text-[11.5px] text-ink2">
           {videoMode ? (
             <>
               <Icon name="film" size={12.5} className="shrink-0 text-accent" />
               <span className="min-w-0 flex-1 truncate">
-                视频生成 · 768×512 · 49 帧 · 20 步
+                {t("chat.videoBanner")}
               </span>
               {supportsChat ? (
                 <button
@@ -1840,7 +1743,7 @@ function Composer({
                   onClick={onExitMediaMode}
                   className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
                 >
-                  退出
+                  {t("chat.exitVideoMode")}
                 </button>
               ) : null}
             </>
@@ -1848,14 +1751,14 @@ function Composer({
             <>
               <Icon name="speaker" size={12.5} className="shrink-0 text-accent" />
               <span className="min-w-0 flex-1 truncate">
-                语音回复 · 每条回答都会发语音，动作/旁白自动跳过
+                {t("chat.voiceBanner")}
               </span>
               <button
                 type="button"
                 onClick={onToggleVoiceMode}
                 className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
               >
-                关闭
+                {t("chat.disableVoice")}
               </button>
             </>
           ) : startingEngine ? (
@@ -1865,7 +1768,7 @@ function Composer({
                 {engine?.name}{" "}
                 {runtime?.phase ??
                   (switchingModel
-                    ? "正在切换模型…"
+                    ? t("chat.switchingModel")
                     : stateLabel(runtime?.state ?? "starting"))}
               </span>
             </>
@@ -1886,7 +1789,7 @@ function Composer({
                   type="button"
                   onClick={() => onRemoveImage(index)}
                   className="absolute -right-1.5 -top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full border border-line bg-surface text-ink3 shadow-sm transition-colors hover:border-line-strong hover:text-bad tactile"
-                  aria-label="移除图片"
+                  aria-label={t("chat.removeImage")}
                 >
                   <Icon name="close" size={9.5} />
                 </button>
@@ -1905,9 +1808,9 @@ function Composer({
           onPaste={onPaste}
           placeholder={
             videoMode
-              ? "描述想生成的视频…"
+              ? t("chat.videoPlaceholder")
               : voiceMode
-                ? "想让她用语音回答什么？"
+                ? t("chat.voicePlaceholder")
                 : ""
           }
           textareaRef={textareaRef}
@@ -1920,7 +1823,7 @@ function Composer({
             type="button"
             onClick={onAddImages}
             disabled={images.length >= MAX_ATTACHMENTS}
-            title={images.length >= MAX_ATTACHMENTS ? `最多附 ${MAX_ATTACHMENTS} 张图片` : "添加图片"}
+            title={images.length >= MAX_ATTACHMENTS ? t("chat.maxImages", { count: MAX_ATTACHMENTS }) : t("chat.addImages")}
             className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-ink2 transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)] hover:text-ink disabled:pointer-events-none disabled:opacity-35 tactile"
           >
             <Icon name="plus" size={15} strokeWidth={1.8} />
@@ -1929,7 +1832,7 @@ function Composer({
             <button
               type="button"
               onClick={onToggleVideoMode}
-              title={videoMode ? "切换到对话模式" : "切换到视频模式（只生成下一段）"}
+              title={videoMode ? t("chat.toChatMode") : t("chat.toVideoMode")}
               className={cx(
                 "inline-flex h-[28px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 tactile",
                 videoMode
@@ -1938,7 +1841,7 @@ function Composer({
               )}
             >
               <Icon name="film" size={12.5} />
-              视频
+              {t("chat.video")}
             </button>
           ) : null}
           {voiceCapable && !videoMode ? (
@@ -1947,8 +1850,8 @@ function Composer({
               onClick={onToggleVoiceMode}
               title={
                 voiceMode
-                  ? "本对话语音回复已开启，点击关闭"
-                  : "语音回复：本对话每条回答都用语音发给你，动作/旁白会自动跳过"
+                  ? t("chat.voiceOnTitle")
+                  : t("chat.voiceOffTitle")
               }
               className={cx(
                 "inline-flex h-[28px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 tactile",
@@ -1958,19 +1861,22 @@ function Composer({
               )}
             >
               <Icon name="speaker" size={12.5} />
-              语音
+              {t("chat.voice")}
             </button>
           ) : null}
           <div className="relative" ref={personaRef}>
             <button
               type="button"
               onClick={() => setPersonaOpen((open) => !open)}
-              aria-label="切换人格预设"
+              aria-label={t("chat.switchPersona")}
               aria-expanded={personaOpen}
               title={
                 activePersona
-                  ? `当前人格：${activePersona.name}${activePersona.tagline ? ` · ${activePersona.tagline}` : ""}`
-                  : "选择人格预设（当前为默认助手）"
+                  ? t("chat.personaCurrentTitle", {
+                      name: activePersona.name,
+                      tagline: activePersona.tagline ? ` · ${activePersona.tagline}` : "",
+                    })
+                  : t("chat.personaSelectTitle")
               }
               className={cx(
                 "inline-flex h-[28px] max-w-[136px] items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 tactile",
@@ -1991,7 +1897,7 @@ function Composer({
                   className="shrink-0"
                 />
               )}
-              <span className="truncate">{activePersona ? activePersona.name : "人格"}</span>
+              <span className="truncate">{activePersona ? activePersona.name : t("chat.persona")}</span>
               <Icon
                 name="chevronDown"
                 size={10}
@@ -2038,13 +1944,13 @@ function Composer({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
-                      <span>默认助手</span>
+                      <span>{t("chat.defaultAssistant")}</span>
                       {defaultPersonaId === null ? (
-                        <Tag className="text-[10px]">默认</Tag>
+                        <Tag className="text-[10px]">{t("chat.defaultTag")}</Tag>
                       ) : null}
                     </span>
                     <span className="block truncate text-[11px] text-ink3">
-                      不使用人格预设，沿用全局对话参数
+                      {t("chat.noPersonaHint")}
                     </span>
                   </span>
                   {!activePersona ? (
@@ -2091,13 +1997,13 @@ function Composer({
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
                             <span className="truncate">{item.name}</span>
-                            {isDefault ? <Tag className="text-[10px]">默认</Tag> : null}
+                            {isDefault ? <Tag className="text-[10px]">{t("chat.defaultTag")}</Tag> : null}
                             {item.thinkingMode === "off" ? (
-                              <Tag className="text-[10px]">思考关</Tag>
+                              <Tag className="text-[10px]">{t("chat.thinkingOffTag")}</Tag>
                             ) : null}
                           </span>
                           <span className="block truncate text-[11px] text-ink3">
-                            {item.tagline || "自定义人格预设"}
+                            {item.tagline || t("chat.customPersona")}
                           </span>
                         </span>
                         {selected ? (
@@ -2111,8 +2017,8 @@ function Composer({
                           setPersonaOpen(false);
                           onEditPersona(item);
                         }}
-                        title={`编辑「${item.name}」`}
-                        aria-label={`编辑 ${item.name}`}
+                        title={t("chat.editPersonaTitle", { name: item.name })}
+                        aria-label={t("chat.editPersonaAria", { name: item.name })}
                         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink3 opacity-0 transition-[opacity,background-color,color] hover:bg-surface hover:text-ink group-hover/item:opacity-100"
                       >
                         <Icon name="sliders" size={12} />
@@ -2132,7 +2038,7 @@ function Composer({
                   className="flex h-[28px] flex-1 items-center gap-1.5 rounded-[7px] px-2 text-[11.5px] font-medium text-accent transition-colors hover:bg-accent-soft"
                 >
                   <Icon name="plus" size={12} />
-                  <span>新建人格</span>
+                  <span>{t("chat.newPersona")}</span>
                 </button>
                 <button
                   type="button"
@@ -2142,7 +2048,7 @@ function Composer({
                   }}
                   className="flex h-[28px] items-center rounded-[7px] px-2 text-[11.5px] text-ink3 transition-colors hover:bg-well hover:text-ink"
                 >
-                  管理预设
+                  {t("chat.managePresets")}
                 </button>
               </div>
             </Popover>
@@ -2156,7 +2062,7 @@ function Composer({
               type="button"
               onClick={onPickModel}
               className="composer-tray-btn flex h-[26px] min-w-0 max-w-[210px] items-center gap-1.5 rounded-full px-2 text-[12px] text-ink2 transition-[background-color,color,box-shadow] duration-150 hover:text-ink tactile"
-              title={model ?? "选择模型"}
+              title={model ?? t("chat.pickModel")}
             >
               {engine ? (
                 <EngineMark engine={engine.id} accent={engine.accent} size={15} />
@@ -2182,7 +2088,7 @@ function Composer({
               type="button"
               onClick={onStop}
               className="relative flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--bad)_14%,transparent)] text-bad transition-colors hover:bg-[color-mix(in_oklab,var(--bad)_22%,transparent)] tactile"
-              aria-label="停止生成"
+              aria-label={t("chat.stopGenerating")}
             >
               <PulseDot color="var(--bad)" size={30} className="pointer-events-none absolute inset-0 opacity-20" />
               <Icon name="stop" size={11} className="relative" />
@@ -2196,9 +2102,9 @@ function Composer({
                 "flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform,box-shadow,filter] duration-180 ease-[var(--ease-spring)]",
                 canSend
                   ? "btn-primary-tactile text-on-accent hover:scale-[1.05] hover:brightness-105 active:scale-95"
-                  : "bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] text-ink3/55 dark:bg-white/[0.07] dark:text-ink3/50",
+                  : "bg-[color-mix(in_oklab,var(--ink)_7%,transparent)] text-ink3/55",
               )}
-              aria-label="发送"
+              aria-label={t("chat.send")}
             >
               <Icon name="arrowUp" size={14.5} strokeWidth={2.2} />
             </button>
@@ -2224,6 +2130,7 @@ function ParamsModal({
   onEditPersona: (persona: Persona) => void;
   onSave: (patch: Partial<Settings>) => void;
 }) {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState(settings);
   useEffect(() => {
     if (open) setDraft(settings);
@@ -2247,15 +2154,15 @@ function ParamsModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="生成参数"
+      title={t("chat.generationParams")}
       width={520}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            取消
+            {t("chat.cancel")}
           </Button>
           <Button variant="primary" onClick={save}>
-            保存
+            {t("chat.save")}
           </Button>
         </>
       }
@@ -2266,10 +2173,10 @@ function ParamsModal({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[12px] font-medium text-accent">
                 <Icon name={resolvePersonaIcon(activePersona.icon)} size={13} />
-                <span className="truncate">当前使用人格：{activePersona.name}</span>
+                <span className="truncate">{t("chat.currentPersona", { name: activePersona.name })}</span>
               </div>
               <div className="mt-0.5 text-[11px] text-ink2">
-                当前会话将优先应用该人格的系统提示与已配置的覆盖参数
+                {t("chat.personaOverrideHint")}
               </div>
             </div>
             <Button
@@ -2277,21 +2184,21 @@ function ParamsModal({
               variant="secondary"
               onClick={() => onEditPersona(activePersona)}
             >
-              编辑人格
+              {t("chat.editPersona")}
             </Button>
           </div>
         ) : null}
         <div className="grid grid-cols-2 gap-4">
           <label className="block">
             <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-ink2">
-              温度 <span className="font-mono text-[11px] text-ink3">{draft.temperature.toFixed(2)}</span>
+              {t("chat.temperature")} <span className="font-mono text-[11px] text-ink3">{draft.temperature.toFixed(2)}</span>
             </span>
             <Slider
               min={0}
               max={2}
               step={0.05}
               value={draft.temperature}
-              label="温度"
+              label={t("chat.temperature")}
               onChange={(temperature) => setDraft({ ...draft, temperature })}
             />
           </label>
@@ -2315,7 +2222,7 @@ function ParamsModal({
             <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-ink2">
               Top K
               <span className="font-mono text-[11px] text-ink3">
-                {draft.topK === 0 ? "不限制" : draft.topK}
+                {draft.topK === 0 ? t("chat.unlimited") : draft.topK}
               </span>
             </span>
             <Slider
@@ -2342,7 +2249,7 @@ function ParamsModal({
           </label>
           <label className="block">
             <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-ink2">
-              存在惩罚{" "}
+              {t("chat.presencePenalty")}{" "}
               <span className="font-mono text-[11px] text-ink3">{draft.presencePenalty.toFixed(2)}</span>
             </span>
             <Slider
@@ -2350,13 +2257,13 @@ function ParamsModal({
               max={2}
               step={0.05}
               value={draft.presencePenalty}
-              label="存在惩罚"
+              label={t("chat.presencePenalty")}
               onChange={(presencePenalty) => setDraft({ ...draft, presencePenalty })}
             />
           </label>
           <label className="block">
             <span className="mb-1 flex items-baseline justify-between text-[12px] font-medium text-ink2">
-              重复惩罚{" "}
+              {t("chat.repetitionPenalty")}{" "}
               <span className="font-mono text-[11px] text-ink3">{draft.repetitionPenalty.toFixed(2)}</span>
             </span>
             <Slider
@@ -2364,7 +2271,7 @@ function ParamsModal({
               max={2}
               step={0.01}
               value={draft.repetitionPenalty}
-              label="重复惩罚"
+              label={t("chat.repetitionPenalty")}
               onChange={(repetitionPenalty) => setDraft({ ...draft, repetitionPenalty })}
             />
           </label>
@@ -2372,26 +2279,26 @@ function ParamsModal({
 
         <label className="block">
           <span className="mb-1.5 flex items-baseline justify-between text-[12px] font-medium text-ink2">
-            最大输出
-            <span className="text-[11px] font-normal text-ink3">留空 = 模型自身上限</span>
+            {t("chat.maxOutput")}
+            <span className="text-[11px] font-normal text-ink3">{t("chat.maxOutputHint")}</span>
           </span>
           <Input
             type="number"
             min={0}
             value={draft.maxTokens || ""}
-            placeholder="不限制"
+            placeholder={t("chat.unlimited")}
             onChange={(event) => setDraft({ ...draft, maxTokens: Number(event.target.value) || 0 })}
           />
         </label>
 
         <div>
-          <span className="mb-1.5 block text-[12px] font-medium text-ink2">思考模式</span>
+          <span className="mb-1.5 block text-[12px] font-medium text-ink2">{t("chat.thinkingMode")}</span>
           <Segmented
             value={draft.thinkingMode}
             onChange={(value) => setDraft({ ...draft, thinkingMode: value })}
             options={[
-              { value: "off", label: "关闭" },
-              { value: "on", label: "开启" },
+              { value: "off", label: t("chat.thinkingModeOff") },
+              { value: "on", label: t("chat.thinkingModeOn") },
             ]}
           />
           {draft.thinkingMode === "on" ? (
@@ -2412,11 +2319,11 @@ function ParamsModal({
         </div>
 
         <label className="block">
-          <span className="mb-1.5 block text-[12px] font-medium text-ink2">系统提示</span>
+          <span className="mb-1.5 block text-[12px] font-medium text-ink2">{t("chat.systemPrompt")}</span>
           <Textarea
             rows={3}
             value={draft.systemPrompt}
-            placeholder="留空则不发送 system 消息"
+            placeholder={t("chat.systemPromptPlaceholder")}
             onChange={(event) => setDraft({ ...draft, systemPrompt: event.target.value })}
           />
         </label>
@@ -2428,25 +2335,25 @@ function ParamsModal({
 function toolDisplayName(name: string): string {
   switch (name) {
     case "persona.list":
-      return "查看人格预设";
+      return i18n.t("chat.toolPersonaList");
     case "persona.create":
-      return "创建人格预设";
+      return i18n.t("chat.toolPersonaCreate");
     case "persona.update":
-      return "修改人格预设";
+      return i18n.t("chat.toolPersonaUpdate");
     case "persona.switch":
-      return "切换人格预设";
+      return i18n.t("chat.toolPersonaSwitch");
     case "voice.list":
-      return "查看音色预设";
+      return i18n.t("chat.toolVoiceList");
     case "voice.create":
-      return "创建音色预设";
+      return i18n.t("chat.toolVoiceCreate");
     case "voice.update":
-      return "修改音色预设";
+      return i18n.t("chat.toolVoiceUpdate");
     case "voice.switch":
-      return "切换音色预设";
+      return i18n.t("chat.toolVoiceSwitch");
     case "voice.preview":
-      return "试听音色";
+      return i18n.t("chat.toolVoicePreview");
     case "generate_speech":
-      return "发送语音";
+      return i18n.t("chat.toolSendSpeech");
     default:
       return name;
   }

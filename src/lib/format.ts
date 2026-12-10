@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
+import i18n from "../i18n";
+
 export function bytes(value: number | null | undefined, digits = 1): string {
   if (!value || value <= 0) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -76,7 +78,7 @@ export function percent(value: number | null | undefined, digits = 0): string {
 export function relativeTime(seconds: number | null | undefined): string {
   if (!seconds) return "";
   const delta = Date.now() / 1000 - seconds;
-  if (delta < 60) return "刚刚";
+  if (delta < 60) return i18n.t("app.justNow");
   if (delta < 3600) return `${Math.floor(delta / 60)}m`;
   const date = new Date(seconds * 1000);
   const now = new Date();
@@ -127,7 +129,7 @@ export function uptime(startedAt: number | null | undefined): string {
 }
 
 export function shortModel(model: string | null | undefined): string {
-  if (!model) return "未选择模型";
+  if (!model) return i18n.t("app.noModel");
   const base = model.split(":")[0];
   if (!base.includes("/") && base.includes("--")) {
     return base.split("--").slice(1).join("--");
@@ -137,7 +139,7 @@ export function shortModel(model: string | null | undefined): string {
 }
 
 export function displayModel(model: string | null | undefined): string {
-  if (!model) return "未选择模型";
+  if (!model) return i18n.t("app.noModel");
   const base = model.split(":")[0];
   const variant = model.includes(":") ? model.split(":").slice(1).join(":") : "";
   const name = base.includes("/")
@@ -146,6 +148,15 @@ export function displayModel(model: string | null | undefined): string {
       ? base.split("--").slice(1).join("--")
       : base;
   return variant ? `${name}:${variant}` : name;
+}
+
+/// 只需要身份的地方（如消息头）用的模型基本名：去掉仓库前缀与量化/变体尾缀，
+/// 只留家族与规模。如 `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RQO-IQ3_S` → `Qwen4-35B-A3B`。
+/// 匹配不到规模模式就原样返回 displayModel 的名字，不误伤没有尾缀的模型（如 `phi-4`）。
+export function basicModel(model: string | null | undefined): string {
+  const name = displayModel(model);
+  const match = name.match(/^(.*?-\d+(?:\.\d+)?[Bb](?:-A\d+[Bb])?)(?:[-_.].*)?$/);
+  return match ? match[1] : name;
 }
 
 export function modelQuant(model: string | null | undefined): string | null {
@@ -191,13 +202,13 @@ export function variantFromModel(model: string | null | undefined): string | nul
 
 export function greeting(): string {
   const hour = new Date().getHours();
-  if (hour < 5) return "夜深了";
-  if (hour < 9) return "早上好";
-  if (hour < 12) return "上午好";
-  if (hour < 14) return "中午好";
-  if (hour < 18) return "下午好";
-  if (hour < 22) return "晚上好";
-  return "夜深了";
+  if (hour < 5) return i18n.t("app.lateNight");
+  if (hour < 9) return i18n.t("app.goodMorning");
+  if (hour < 12) return i18n.t("app.forenoon");
+  if (hour < 14) return i18n.t("app.noon");
+  if (hour < 18) return i18n.t("app.afternoon");
+  if (hour < 22) return i18n.t("app.evening");
+  return i18n.t("app.lateNight");
 }
 
 export function dateKey(seconds: number): string {
@@ -238,17 +249,17 @@ export function cx(...values: Array<string | false | null | undefined>): string 
 export function stateLabel(state: string): string {
   switch (state) {
     case "stopped":
-      return "已停止";
+      return i18n.t("app.stateStopped");
     case "starting":
-      return "启动中";
+      return i18n.t("app.stateStarting");
     case "loading":
-      return "加载模型";
+      return i18n.t("app.stateLoading");
     case "ready":
-      return "运行中";
+      return i18n.t("app.stateRunning");
     case "unreachable":
-      return "无响应";
+      return i18n.t("app.stateUnreachable");
     case "failed":
-      return "失败";
+      return i18n.t("app.stateFailed");
     default:
       return state;
   }

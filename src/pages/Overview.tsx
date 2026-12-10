@@ -1032,34 +1032,34 @@ export function OverviewPage() {
 
           {/* KV 缓存 */}
           <section
-            className="overview-card flex min-h-0 flex-col rounded-[14px] px-4 py-3"
+            className="overview-card flex min-h-0 flex-col justify-between rounded-[14px] px-4 py-3"
           >
-            <div className="flex items-start justify-between gap-2">
-              <div className="pt-0.5 text-[11.5px] font-medium text-ink3">
-                <span>KV 缓存</span>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[12px] font-medium text-ink3">KV 缓存</div>
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span
+                    className={cx(
+                      "num text-[24px] leading-none font-semibold tracking-[-0.03em]",
+                      cacheHitInfo.rate !== null ? "text-ink" : "text-ink3",
+                    )}
+                  >
+                    {cacheHitInfo.rate !== null
+                      ? `${Math.round(cacheHitInfo.rate * 100)}%`
+                      : "—"}
+                  </span>
+                </div>
               </div>
               <ShareRing
                 share={cacheHitInfo.rate ?? 0}
                 color={accent}
-                size={38}
+                size={46}
                 label={
                   cacheHitInfo.rate !== null
                     ? `${Math.round(cacheHitInfo.rate * 100)}`
                     : "—"
                 }
               />
-            </div>
-            <div className="mt-1.5 flex items-baseline gap-1">
-              <span
-                className={cx(
-                  "num text-[24px] leading-none font-semibold tracking-[-0.03em]",
-                  cacheHitInfo.rate !== null ? "text-ink" : "text-ink3",
-                )}
-              >
-                {cacheHitInfo.rate !== null
-                  ? `${Math.round(cacheHitInfo.rate * 100)}%`
-                  : "—"}
-              </span>
             </div>
           </section>
         </div>
@@ -1277,17 +1277,19 @@ function ShareRing({
           stroke="var(--well)"
           strokeWidth={strokeWidth}
         />
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          fill="none"
-          stroke={color}
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          strokeDasharray={`${clamped * circumference} ${circumference}`}
-          className="transition-[stroke-dasharray] duration-500 ease-[var(--ease-spring)]"
-        />
+        {clamped > 0 ? (
+          <circle
+            cx={center}
+            cy={center}
+            r={radius}
+            fill="none"
+            stroke={color}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeDasharray={`${clamped * circumference} ${circumference}`}
+            className="transition-[stroke-dasharray] duration-500 ease-[var(--ease-spring)]"
+          />
+        ) : null}
         {markerAngle !== null ? (
           <circle
             cx={center + radius * Math.cos(markerAngle)}

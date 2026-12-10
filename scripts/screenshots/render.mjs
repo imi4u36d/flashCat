@@ -25,6 +25,8 @@ const SHOTS = [
   { name: "overview-dark", page: "overview", theme: "dark" },
   { name: "chat", page: "chat", theme: "light" },
   { name: "settings", page: "settings", theme: "light" },
+  { name: "chat-dark", page: "chat", theme: "dark" },
+  { name: "settings-dark", page: "settings", theme: "dark" },
 ];
 
 const MIME = {

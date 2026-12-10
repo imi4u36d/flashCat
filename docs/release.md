@@ -69,7 +69,9 @@ release 正文是 CHANGELOG 版本段的机器切分，所以写的时候遵守�
 1. **回退值跟版本**：`src/data.ts` 的 `VERSION_FALLBACK`、`DATE_FALLBACK`、
    `ASSET_VERSION` 改成新版本。页面版本运行时读 GitHub Releases API，这三个值
    只在 API 不可达（国内常限流）时生效，但不跟着改，拿不到接口的访客会一直看到旧版本。
-2. **截图**：界面有改动就重渲染（见下节），拷进 `site/shots/app/`，
+2. **截图**：界面有改动就重渲染（见下节），夜间模式的渲染图
+   （`overview-dark` / `chat-dark` / `settings-dark`）改名为 overview / chat / settings
+   拷进 `site/shots/app/`，
    在 `site/` 里 `npm run assets` 裁边转 webp；`ASSET_VERSION` 变过之后 nginx 的 7 天资源缓存
    才会让新图生效。
 3. **发布**：在 `site/` 里 `npm run build` + `npm run qa` 走查后，经 workbench 传到阿里云 ECS
@@ -119,7 +121,8 @@ node scripts/screenshots/render.mjs --out /tmp/shots --scale 1
   convertFileSrc / metadata）。未登记的命令会被渲染脚本报出来，按需补路由。
 - 左上角红绿灯是窗口装饰替身（真窗口里由系统绘制），不是应用 UI。
 - 写类命令（`update_settings` 等）在 mock 里一律落空：截图不写盘、不改设置。
-- 出图后拷到 `site/shots/app/`，在 `site/` 里 `npm run assets` 转 webp。
+- 出图后把夜间模式图（`*-dark.png`）改名 overview / chat / settings 拷到
+  `site/shots/app/`，在 `site/` 里 `npm run assets` 转 webp。
 
 ## 回滚
 

@@ -10,7 +10,7 @@
 [![macOS 12+](https://img.shields.io/badge/macOS-12.0%2B-black?style=flat-square)](https://github.com/imi4u36d/flashCat/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
-![flashCat overview](https://flashxlab.com/assets/overview.webp)
+![flashCat overview](https://flashxlab.com/assets/overview.webp?v=2.2.0)
 
 ## Features
 

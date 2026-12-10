@@ -1,0 +1,23 @@
+import {chromium} from 'playwright';
+const browser = await chromium.launch();
+const ctx = await browser.newContext({viewport: {width: 1440, height: 900}});
+const page = await ctx.newPage();
+await page.goto('http://127.0.0.1:4317/', {waitUntil: 'networkidle'});
+const out = await page.evaluate(() => {
+  const res = {};
+  res.lang = document.documentElement.lang;
+  res.title = document.title;
+  res.headings = [...document.querySelectorAll('h1,h2,h3,h4')].map(h => h.tagName + ' ' + h.textContent.trim().slice(0, 40));
+  res.noAlt = [...document.querySelectorAll('img:not([alt])')].length;
+  res.emptyAlt = [...document.querySelectorAll('img[alt=""]')].length;
+  const name = el => (el.getAttribute('aria-label') || el.textContent || '').trim();
+  res.unnamedButtons = [...document.querySelectorAll('button')].filter(b => !name(b)).length;
+  res.unnamedLinks = [...document.querySelectorAll('a')].filter(a => !name(a)).length;
+  res.horizontalScroll = document.documentElement.scrollWidth > window.innerWidth + 1;
+  res.lazyImgs = [...document.querySelectorAll('img')].map(i => i.loading);
+  res.images = [...document.querySelectorAll('img')].map(i => i.currentSrc.split('/').pop());
+  res.height = document.body.scrollHeight;
+  return res;
+});
+console.log(JSON.stringify(out, null, 1));
+await browser.close();

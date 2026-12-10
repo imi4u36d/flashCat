@@ -1,0 +1,14 @@
+import {chromium} from 'playwright';
+const browser = await chromium.launch();
+const ctx = await browser.newContext({viewport: {width: 1440, height: 900}});
+const page = await ctx.newPage();
+await page.goto('http://127.0.0.1:4317/', {waitUntil: 'networkidle'});
+await page.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 400) { window.scrollTo(0, y); await new Promise(r => setTimeout(r, 60)); } });
+await page.waitForTimeout(800);
+await (await page.$('footer')).screenshot({path: 'shots/footer.png'});
+const ctx2 = await browser.newContext({viewport: {width: 360, height: 760}});
+const p2 = await ctx2.newPage();
+await p2.goto('http://127.0.0.1:4317/', {waitUntil: 'networkidle'});
+await p2.waitForTimeout(500);
+await p2.screenshot({path: 'shots/nav-360.png'});
+await browser.close();

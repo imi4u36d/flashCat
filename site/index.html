@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>flashCat — Mac 上的本地 AI 控制台 · flashXLab</title>
+    <meta
+      name="description"
+      content="四个引擎、一个窗口、一个地址。装引擎、下模型、聊天，模型和数据都留在这台 Mac 上。"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#fbf9f6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0c0a09" media="(prefers-color-scheme: dark)" />
+    <meta property="og:title" content="flashCat — Mac 上的本地 AI 控制台" />
+    <meta
+      property="og:description"
+      content="四个引擎、一个窗口、一个地址，全部本地运行。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://flashxlab.com/" />
+    <meta property="og:site_name" content="flashXLab" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:locale:alternate" content="ja_JP" />
+    <meta property="og:image" content="https://flashxlab.com/assets/og.jpg?v=2.0.0" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="flashCat 控制台界面" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="flashCat — Mac 上的本地 AI 控制台" />
+    <meta
+      name="twitter:description"
+      content="四个引擎、一个窗口、一个地址，全部本地运行。"
+    />
+    <meta name="twitter:image" content="https://flashxlab.com/assets/og.jpg?v=2.0.0" />
+    <link rel="canonical" href="https://flashxlab.com/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://flashxlab.com/" />
+    <link rel="alternate" hreflang="en" href="https://flashxlab.com/en/" />
+    <link rel="alternate" hreflang="ja" href="https://flashxlab.com/ja/" />
+    <link rel="alternate" hreflang="x-default" href="https://flashxlab.com/" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=2.0.0" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64.png?v=2.0.0" />
+    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=2.0.0" />
+    <link rel="preload" as="image" href="/assets/overview.webp?v=2.0.0" fetchpriority="high" />
+    <link rel="preconnect" href="https://api.github.com" />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('flashxlab-mode');
+          if (mode !== 'light' && mode !== 'dark') {
+            mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          document.documentElement.dataset.theme = mode;
+          document.documentElement.style.colorScheme = mode;
+          var seg = location.pathname.split('/').filter(Boolean)[0];
+          if (seg === 'en') document.documentElement.lang = 'en';
+          else if (seg === 'ja') document.documentElement.lang = 'ja';
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -2,11 +2,9 @@
 
 # flashCat
 
-**A local LLM console for the Mac.** Install inference engines, download and manage models, chat, generate images and video, and turn the whole machine into a local endpoint any AI client can use — all in one window.
+**A local LLM console for Mac.** Install inference engines, download models, chat, and turn the machine into an endpoint any AI client can connect to. Models and data stay on the machine.
 
-**Elegant · Fluid · Powerful**
-
-English | [简体中文](README.md)
+[简体中文](README.md) | English
 
 [![Release](https://img.shields.io/github/v/release/imi4u36d/flashCat?display_name=tag&style=flat-square)](https://github.com/imi4u36d/flashCat/releases/latest)
 [![macOS 12+](https://img.shields.io/badge/macOS-12.0%2B-black?style=flat-square)](https://github.com/imi4u36d/flashCat/releases/latest)
@@ -14,78 +12,69 @@ English | [简体中文](README.md)
 
 ![flashCat overview](https://flashxlab.com/assets/overview.webp)
 
-## Capabilities
+## Features
 
 ### Engines
 
-- **Four engines, one console.** Splash, oMLX, MTPLX, and MLX-Serve coexist as peers, each with its own runtime, model directory, and logs. Ports are assigned automatically and shift on conflict; models switch hot or with a restart depending on the engine.
-- **Install and update in-app.** Engine packs come from the online index (the GitHub `packs` release, with an optional flashxlab.com mirror merged per version); archives are checked against their sha256 before unpacking. Install, switch versions, inspect logs, or remove an engine from the Engines page. Runtime updates only touch the `packs` release, never an app release.
-- **Upstream comparison.** Release checks compare directly against GitHub upstreams, recognize prereleases, and show the pack archive version separately from newer upstream versions.
+- Splash, oMLX, MTPLX and MLX-Serve run side by side, installed and updated in-app, with ports assigned automatically.
+- Packs come from an online index (the GitHub `packs` release), verified with sha256 before unpacking; runtime updates never trigger an app release.
+- Upstream GitHub versions are compared directly; prereleases are flagged.
 
 ### Models
 
-- **Model hub.** Search Hugging Face, HF-Mirror, or ModelScope repositories, read file lists, and pick a GGUF quantization.
-- **Download center.** Pause, resume, cancel, and continue from partial files; task state is shown in one place.
-- **Shared weights.** Put one copy of the weights in `shared-models`, authorize several engines, and let Splash read them directly with `--target` while other engines use symlinks.
-- **Recommended tiers and draft heads.** Installed engines bring their own catalogs. DFlash2 draft heads can be set per model to automatic, off, or a specific head, and are passed at launch.
-- **Model management.** Browse local weights per engine, hide models you do not need, and delete weights or shared copies with an explicit irreversible warning.
+- Model hub: search Hugging Face, HF-Mirror or ModelScope; GGUF quantization selectable.
+- Download center: pause, resume, cancel and resumable transfers.
+- Weight sharing: one copy of weights authorized to several engines; DFlash2 draft heads chosen per model.
 
 ### Chat
 
-- **Streaming chat.** Thinking blocks with an adjustable thinking level, Markdown, code blocks, collapsible tool activity, and stop at any time.
-- **Image input.** Attach images or paste a screenshot with ⌘V and send it with the message.
-- **Video mode.** Switch the composer to video generation, watch progress in the conversation, and play the result inline.
-- **Conversation management.** History lives in the chat page: search, pin, rename, and delete; streaming never steals your scroll position.
+- Streaming, thinking blocks, Markdown and code blocks; image input and a video generation mode.
+- Conversation history lives in the chat page: search, pin, rename, delete.
 
 ### Generation and gallery
 
-- **Images and video.** With MLX-Serve image models installed, every chat model can call the drawing capability. The image engine starts on demand and stays resident without interrupting the text model; results land in the gallery with image/video tabs, prev/next navigation, and a Finder reveal.
-- **Local media.** Generated files stay in the support directory and are read through the asset protocol, so large media does not travel over IPC.
+- Generated images and videos collect in a gallery by type; files stay in local folders.
 
-### Runtime data and logs
+### Overview and logs
 
-- **Overview.** Active sessions with per-request progress, prefill and decode readings with 60-second curves, context usage, request queue, runtime state, an activity calendar, and a local API snippet. Time to first token, KV cache hit rate, and draft acceptance are shown per engine.
-- **Live readout.** Once an engine is running, the title bar always shows live decode speed and keeps the last reading instead of resetting to zero; anything that cannot be measured is shown as `—`.
-- **Logs.** Filter by source and level, search, pause following, and clear; engine stdout streams into the log page.
+- Overview: active sessions and per-request progress, prefill and decode readouts with a 60-second curve, context and memory usage, an activity calendar and the local endpoint.
+- Logs: filter by source and level, search, pause follow; engine stdout streams in live.
 
-### Working with the app
+### Interaction
 
-- **Command palette ⌘K.** Jump to pages and settings sections, start a new chat, open the model hub, enter notch fullscreen, copy the gateway URL, start or stop an engine, and switch appearance or local models.
-- **Shortcuts.** `⌘1` for chat, `⌘2` for overview, `⌘N` for a new chat, `⌘,` for settings, `⌃⌥⌘F` for notch fullscreen.
-- **Overlay title bar.** The title bar shares the page color; its right side holds the overview/chat switch and, at the far right, the settings button. Gallery, models, engines, and logs are sections inside Settings.
-- **Menu bar.** Show the main window, start or stop the default engine, copy the gateway URL, or quit. The red close button only hides the main window into the tray — engines and the gateway keep running; ⌘Q or the menu's Quit truly exits and stops them.
-- **Appearance.** System, light, and dark; six accent presets plus a system color picker.
-- **Settings.** Launch at login, gateway port, model sources and access tokens, chat defaults and system prompt, and a settings reset.
+- Command palette ⌘K; `⌘1` chat, `⌘2` overview, `⌘N` new chat, `⌘,` settings.
+- Gallery, models, engines and logs are sections inside Settings.
+- Appearance follows system / light / dark; six accent colors plus the system picker.
 
 ## Requirements
 
 | | |
 | --- | --- |
 | Chip | Apple Silicon (M series) |
-| System | macOS 12.0 or later |
-| Disk | About 28 MB for the app; 50–600 MB per engine runtime; 2–250 GB per model |
+| OS | macOS 12.0 or newer |
+| Disk | App about 28 MB; engine runtimes about 50–600 MB; models 2–250 GB by tier |
 
 ## Install
 
-Download the latest `.dmg` from [Releases](https://github.com/imi4u36d/flashCat/releases/latest) and drag flashCat into Applications.
+Download the newest `.dmg` from [Releases](https://github.com/imi4u36d/flashCat/releases/latest) and drag flashCat into Applications.
 
-The app is ad-hoc signed and not notarized by Apple. On first launch, if Gatekeeper blocks it, right-click flashCat in Finder and choose Open, or allow it under System Settings → Privacy & Security.
+The app is ad-hoc signed and not notarized. If Gatekeeper blocks it, right-click flashCat in Finder → Open, or use System Settings → Privacy & Security → Open Anyway.
 
 ## Quick start
 
-1. Pick an engine on the Engines page, download and install its runtime.
-2. Search any Hugging Face / ModelScope repository in the Model Hub and download the weights.
-3. Start the engine from Overview, then verify in Chat. Point other clients at `http://127.0.0.1:9000/v1`.
+1. Pick an engine on the Engines page and install its runtime.
+2. Search a repository in the model hub and download weights.
+3. Start the engine, verify in Chat; other clients connect to `http://127.0.0.1:9000/v1`.
 
-Engine runtimes are downloaded on demand and are not bundled with the app. Installed engines can be updated, inspected, or removed at any time; removing the app does not delete engines, models, or conversations.
+Engine runtimes download on demand and are not bundled with the app. Installed engines can be updated, inspected or removed at any time; deleting the app does not delete engines, models or conversations.
 
 ## Local API
 
-The API is available as soon as the app starts. OpenAI and Claude formats share one port; the API key is not checked, so any string works.
+The endpoint is available once the app runs. OpenAI and Claude formats share one port; API keys are not checked, any string works.
 
 | | |
 | --- | --- |
-| Base URL | `http://127.0.0.1:9000/v1` (port configurable in Settings) |
+| Address | `http://127.0.0.1:9000/v1` (port configurable) |
 | OpenAI | `POST /v1/chat/completions` (streaming) |
 | Claude | `POST /v1/messages`, `POST /v1/messages/count_tokens` (streaming) |
 | Models | `GET /v1/models` |
@@ -94,57 +83,55 @@ The API is available as soon as the app starts. OpenAI and Claude formats share 
 curl http://127.0.0.1:9000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "your-model-name",
-    "messages": [{"role": "user", "content": "Hello"}],
+    "model": "<model-id>",
+    "messages": [{"role": "user", "content": "Hi"}],
     "stream": true
   }'
 ```
 
-For the Claude SDK, use `http://127.0.0.1:9000` as the Base URL. Model names come from `/v1/models`; the gateway makes sure the matching weights are loaded and starts the engine when needed. The server listens on the loopback interface only and is never exposed publicly.
+Point the Claude SDK at Base URL `http://127.0.0.1:9000`. Model names come from `/v1/models`; the gateway makes sure the weights are loaded and starts the engine if needed. The endpoint only listens on loopback.
 
 ## Data and logs
 
 | Content | Location |
 | --- | --- |
-| Settings, chats, workspaces, sharing grants | `~/Library/Application Support/flashCat` |
+| Settings, conversations, workspaces, grants | `~/Library/Application Support/flashCat` |
 | Engine runtimes | `.../flashCat/engines/<engine>/<version>` |
 | Model weights | `.../flashCat/models/<engine>` |
-| Shared model folder | `.../flashCat/shared-models` |
+| Shared models | `.../flashCat/shared-models` |
 | Engine pack archives | `.../flashCat/packs` |
-| Control API credentials | `.../flashCat/control.json` (mode 0600) |
+| Control credentials | `.../flashCat/control.json` (0600) |
 | Logs | `~/Library/Logs/flashCat` |
-
-Recommended tiers come from each installed engine's own catalog: Splash and MTPLX provide them; oMLX and MLX-Serve do not. Weights downloaded from the hub are marked as personal downloads.
 
 ## FAQ
 
-**An engine will not start, or keeps spinning.** Check the last lines on the Logs page; usually the model does not fit in memory or a file is incomplete. Try a smaller quantization or reinstall the runtime from Engines.
+**Engine won't start or spins forever?** Check the last lines in Logs; usually the model exceeds memory or files are incomplete. Try a smaller quantization or reinstall the runtime.
 
-**A model is missing from the library.** Switch engines at the top of the page. Recommended tiers depend on the engine pack, which only exists after that engine is installed.
+**Missing models for an engine?** Switch engines at the top; an engine without a runtime has no weights directory to read.
 
-**A port is taken.** Engine ports shift automatically; the gateway port is configurable in Settings, and the gateway restarts after a change.
+**Port in use?** Engine ports shift automatically; the gateway port is configurable and restarts the gateway on change.
 
-**Can other machines connect?** The app listens on `127.0.0.1` only. Put your own reverse proxy in front if you need remote access, and never expose the port directly to the internet.
+**Expose it to other machines?** The app only listens on `127.0.0.1`. Add a reverse proxy yourself; do not expose the port publicly.
 
 ## Development
 
 ```bash
 npm install
-make dev      # Tauri window: frontend hot reload + incremental Rust builds
+make dev      # Tauri dev window: hot frontend + incremental Rust
 make app      # build the release .app
 make install  # build and install into /Applications
 make test     # frontend typecheck + Rust unit tests
 ```
 
-The app layer is Tauri 2: `src/` is the React + TypeScript + Tailwind interface, and `src-tauri/` is the Rust core (engines, models, chat, gateway, and the control API). See [docs/architecture.md](docs/architecture.md) for the layout, data flow, and security boundaries, and [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for the workflow.
+The app layer is Tauri 2: `src/` is the React + TypeScript + Tailwind UI, `src-tauri/` is the Rust core (engines, models, chat, gateway, control API). The website lives in `site/`; see [docs/architecture.md](docs/architecture.md) for layout and security boundaries, [docs/release.md](docs/release.md) for the release flow and [CONTRIBUTING.md](CONTRIBUTING.md) for conventions.
 
 ## License
 
 [MIT](LICENSE) © 2026 wangzhuo
 
-The inference engines are the work of their upstream projects; this project handles downloading, installing, and scheduling their runtimes:
+Inference engines belong to their upstream projects; this project handles downloading, installing and scheduling their runtimes:
 [Splash](https://github.com/incoai/splash),
 [oMLX](https://github.com/jundot/omlx),
 [MTPLX](https://github.com/youssofal/mtplx),
 [MLX-Serve](https://github.com/ddalcu/mlx-serve).
-Model copyrights remain with their publishers.
+Model weights belong to their publishers.

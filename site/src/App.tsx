@@ -7,7 +7,6 @@ import {Hero} from './components/Hero';
 import {Highlights} from './components/Highlights';
 import {Nav} from './components/Nav';
 import {Screens} from './components/Screens';
-import {useReveal} from './components/ui';
 import {I18nProvider} from './i18n';
 import {useLatestRelease} from './release';
 
@@ -37,8 +36,6 @@ function Site() {
   const [mode, setMode] = useState<Mode>(initialMode);
   const release = useLatestRelease();
 
-  useReveal();
-
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = mode;
@@ -57,7 +54,7 @@ function Site() {
         onToggleMode={() => setMode((current) => (current === 'dark' ? 'light' : 'dark'))}
         downloadUrl={release.downloadUrl}
       />
-      <main id="top">
+      <main>
         <Hero release={release} />
         <Highlights />
         <Engines />
@@ -65,7 +62,7 @@ function Site() {
         <Api />
         <Download release={release} />
       </main>
-      <Footer release={release} />
+      <Footer />
     </>
   );
 }

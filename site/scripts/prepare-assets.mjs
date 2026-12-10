@@ -18,7 +18,6 @@ mkdirSync(OUT, {recursive: true});
 const shots = [
   ['overview', 2200, 86],
   ['chat', 1800, 84],
-  ['models', 1800, 84],
   ['settings', 1800, 84],
 ];
 
@@ -67,9 +66,9 @@ if (existsSync(overview)) {
   <rect x="392.5" y="78.5" width="739" height="473" rx="18" fill="none" stroke="#e2d9cf"/>
   <g clip-path="url(#icon)"><image href="data:image/png;base64,${b64(icon)}" x="72" y="176" width="72" height="72"/></g>
   <text x="72" y="300" font-family="SF Pro Display, Helvetica Neue, ${sans}" font-size="46" font-weight="700" fill="#17130f">flashCat</text>
-  <text x="72" y="350" font-family="${sans}" font-size="26" fill="#6b6259">Mac 上的本地 AI 控制台</text>
+  <text x="72" y="350" font-family="${sans}" font-size="26" fill="#6b6259">Mac 上的本地模型控制台</text>
   <rect x="72" y="386" width="44" height="3" rx="1.5" fill="#ef5f22"/>
-  <text x="72" y="436" font-family="${sans}" font-size="20" fill="#8a7f74">五个引擎 · 一个地址 · 零云端依赖</text>
+  <text x="72" y="436" font-family="${sans}" font-size="20" fill="#8a7f74">四个引擎 · 一个地址</text>
   <text x="72" y="566" font-family="SF Mono, Menlo, ${sans}" font-size="17" fill="#b3a89d">flashxlab.com</text>
 </svg>`;
   const card = await sharp(Buffer.from(svg)).jpeg({quality: 88, mozjpeg: true}).toFile(resolve(OUT, 'og.jpg'));

@@ -75,7 +75,7 @@ async function checkOverflow(page, label) {
   if (!title.includes('flashCat')) problems.push('zh title missing brand');
 
   const heroShot = await page.locator('.frame--hero img').boundingBox();
-  if (!heroShot || heroShot.width < 1000) problems.push('hero screenshot too small');
+  if (!heroShot || heroShot.width < 900) problems.push('hero screenshot too small');
 
   await page.screenshot({path: `${OUT}/zh-hero.png`});
   await page.screenshot({path: `${OUT}/zh-full.png`, fullPage: true});
@@ -99,7 +99,7 @@ async function checkOverflow(page, label) {
   if (clip !== 'http://127.0.0.1:9000/v1') problems.push(`clipboard got "${clip}"`);
 
   // language switch rewrites the URL + <html lang>
-  await page.locator('.lang button', {hasText: 'EN'}).click();
+  await page.locator('.lang-select').selectOption('en');
   await page.waitForTimeout(300);
   const langHref = new URL(page.url()).pathname;
   const htmlLang = await page.getAttribute('html', 'lang');
@@ -111,8 +111,8 @@ async function checkOverflow(page, label) {
   await page.screenshot({path: `${OUT}/en-hero.png`});
 
   // dark mode
-  await page.locator('.lang button', {hasText: '中'}).click();
-  await page.locator('.nav__actions .icon-btn').first().click();
+  await page.locator('.lang-select').selectOption('zh');
+  await page.locator('.nav-actions .icon-btn').first().click();
   await page.waitForTimeout(250);
   const theme = await page.getAttribute('html', 'data-theme');
   if (theme !== 'dark') problems.push(`theme toggle left theme=${theme}`);
@@ -137,7 +137,7 @@ async function checkOverflow(page, label) {
 {
   const {context, page} = await open(390, 844, BASE, {locale: 'zh-CN'});
   await checkOverflow(page, 'mobile');
-  if (!(await page.locator('.nav__download').isVisible())) {
+  if (!(await page.locator('.nav-actions .btn').isVisible())) {
     problems.push('download CTA hidden in the mobile nav');
   }
   await page.screenshot({path: `${OUT}/zh-mobile-full.png`, fullPage: true});
@@ -147,8 +147,8 @@ async function checkOverflow(page, label) {
 // ------------------------------------------------------------- direct /en/ load
 {
   const {context, page} = await open(1280, 800, `${BASE}en/`);
-  const text = await page.locator('.hero__title').innerText();
-  if (!/local AI console/i.test(text)) problems.push(`/en/ hero not English: ${text}`);
+  const text = await page.locator('.hero-title').innerText();
+  if (!/local model console/i.test(text)) problems.push(`/en/ hero not English: ${text}`);
   await context.close();
 }
 

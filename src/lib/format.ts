@@ -46,18 +46,31 @@ export function rate(value: number | null | undefined): string {
   return compact(value);
 }
 
-/** 12.3K 这种逐 token 读数（原生 Format.tokens）。 */
+const TOKEN_UNITS = ["", "K", "M", "B"] as const;
+
+/** 12.3K / 692.8M / 1.4B：逐 token 读数按量级进位（原生 Format.tokens）。 */
 export function tokens(value: number | null | undefined): string {
   if (value === null || value === undefined || value <= 0) return "0";
-  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
-  return String(value);
+  let size = value;
+  let index = 0;
+  while (size >= 999.95 && index < TOKEN_UNITS.length - 1) {
+    size /= 1000;
+    index += 1;
+  }
+  if (index === 0) return String(Math.round(size));
+  return `${size.toFixed(1)}${TOKEN_UNITS[index]}`;
 }
 
 /** 131072 → 131K，只用于上下文窗口这种整千读数（原生 Format.tokensShort）。 */
 export function tokensShort(value: number | null | undefined): string {
   if (value === null || value === undefined || value <= 0) return "—";
-  if (value >= 1000) return `${Math.round(value / 1000)}K`;
-  return String(value);
+  let size = value;
+  let index = 0;
+  while (size >= 999.5 && index < TOKEN_UNITS.length - 1) {
+    size /= 1000;
+    index += 1;
+  }
+  return `${Math.round(size)}${TOKEN_UNITS[index]}`;
 }
 
 /** 内存按二进制 GiB 报，和活动监视器一致（原生 Format.memory）。 */

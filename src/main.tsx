@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import App from "./App";
 import "./index.css";
+import "./i18n";
 
 // Surface renderer errors in the app's own log instead of only DevTools.
 const report = (message: string) => {

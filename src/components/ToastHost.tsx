@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { copyText, cx } from "../lib/format";
 import { useApp, type Toast } from "../store";
@@ -88,6 +89,7 @@ function ToastItem({
   hovered: boolean;
   onDismiss: (id: string) => void;
 }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -158,8 +160,8 @@ function ToastItem({
               <button
                 type="button"
                 onClick={handleCopy}
-                aria-label="复制错误详情"
-                title={copied ? "已复制" : "复制详情"}
+                aria-label={t("common.copyErrorDetails")}
+                title={copied ? t("common.copied") : t("common.copyDetails")}
                 className={cx(
                   "flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-well tactile",
                   copied ? "text-good" : "text-ink3/75 hover:text-ink",
@@ -171,8 +173,8 @@ function ToastItem({
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}
-              aria-label="关闭通知"
-              title="关闭"
+              aria-label={t("common.dismissNotification")}
+              title={t("common.close")}
               className="flex h-6 w-6 items-center justify-center rounded-full text-ink3/75 transition-colors hover:bg-well hover:text-ink tactile"
             >
               <Icon name="close" size={12} />
@@ -183,7 +185,7 @@ function ToastItem({
         <div
           role="status"
           aria-live="polite"
-          title="点击关闭"
+          title={t("common.clickToDismiss")}
           onClick={() => onDismiss(toast.id)}
           className={cx(
             "toast-surface pointer-events-auto inline-flex min-h-[34px] max-w-[min(460px,calc(100vw-32px))] cursor-pointer select-none items-center gap-2 rounded-full pl-2.5 pr-3.5 py-1.5 text-[12.5px] font-medium leading-[1.35] tracking-[-0.01em] text-ink",
@@ -207,6 +209,7 @@ function ToastItem({
 }
 
 export function ToastHost() {
+  const { t } = useTranslation();
   const toasts = useApp((state) => state.toasts);
   const dismiss = useApp((state) => state.dismissToast);
   const pauseToasts = useApp((state) => state.pauseToasts);
@@ -263,7 +266,7 @@ export function ToastHost() {
     >
       <div
         role="region"
-        aria-label="通知"
+        aria-label={t("common.notifications")}
         onMouseEnter={handlePointerEnter}
         onMouseLeave={handlePointerLeave}
         className="flex max-w-full flex-col items-center"

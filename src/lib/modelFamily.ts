@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
+import i18n from "../i18n";
 /// 模型家族：从仓库 id、引擎给出的提示和标签里认出来的权重来源。
 ///
 /// 关键词和识别顺序与 native 的 ModelFamily 保持一致，
@@ -46,7 +47,7 @@ const families: Record<ModelFamilyId, ModelFamily> = {
   flux: { id: "flux", name: "FLUX", colorVar: "--family-flux" },
   liquid: { id: "liquid", name: "Liquid", colorVar: "--family-liquid" },
   minimax: { id: "minimax", name: "MiniMax", colorVar: "--family-minimax" },
-  other: { id: "other", name: "本地权重", colorVar: "--family-other" },
+  other: { id: "other", get name() { return i18n.t("app.familyOther"); }, colorVar: "--family-other" },
 };
 
 /// 精确品牌词先于泛化词：`MiMo-V2.6-Qwen-9B` 属于小米，不应落到 Qwen。

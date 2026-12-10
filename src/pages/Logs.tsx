@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Icon } from "../components/Icon";
 import { Button, Empty, IconButton, Modal, PulseDot, SearchInput, Segmented, Select, cx, usePresence } from "../components/ui";
@@ -10,28 +11,31 @@ import { clock, copyText } from "../lib/format";
 import type { LogLine } from "../lib/types";
 import { useApp } from "../store";
 
-const sources = [
-  { value: "all", label: "全部日志" },
+type LogSource = { value: string; label?: string; labelKey?: string };
+
+const sources: LogSource[] = [
+  { value: "all", labelKey: "logs.sourceAll" },
   { value: "splash", label: "Splash" },
   { value: "omlx", label: "oMLX" },
   { value: "mtplx", label: "MTPLX" },
   { value: "mlx-serve", label: "MLX-Serve" },
-  { value: "gateway", label: "网关" },
-  { value: "control", label: "控制接口" },
-  { value: "app", label: "应用" },
+  { value: "gateway", labelKey: "logs.sourceGateway" },
+  { value: "control", labelKey: "logs.sourceControl" },
+  { value: "app", labelKey: "logs.sourceApp" },
 ];
 
 const sourceColors: Record<string, string> = {
-  splash: "#D26A20",
-  omlx: "#177F86",
-  mtplx: "#5B57C9",
-  "mlx-serve": "#0A84FF",
-  gateway: "#8B5CF6",
-  control: "#64748B",
-  app: "#C2410C",
+  splash: "var(--engine-splash)",
+  omlx: "var(--engine-omlx)",
+  mtplx: "var(--engine-mtplx)",
+  "mlx-serve": "var(--engine-mlx-serve)",
+  gateway: "var(--source-gateway)",
+  control: "var(--source-control)",
+  app: "var(--accent)",
 };
 
 export function LogsPage() {
+  const { t } = useTranslation();
   const logs = useApp((state) => state.logs);
   const toast = useApp((state) => state.toast);
   const paused = useApp((state) => state.logsPaused);
@@ -97,13 +101,19 @@ export function LogsPage() {
     try {
       await api.clearLogs(source === "all" ? null : source);
       setClearOpen(false);
-      toast("success", "日志已清空");
+      toast("success", t("logs.cleared"));
     } catch (error) {
       toast("error", errorMessage(error));
     }
   };
 
-  const sourceLabel = sources.find((item) => item.value === source)?.label ?? "全部日志";
+  const sourceOptions = sources.map((item) => ({
+    value: item.value,
+    label: item.labelKey ? t(item.labelKey) : (item.label ?? item.value),
+  }));
+
+  const sourceLabel =
+    sourceOptions.find((item) => item.value === source)?.label ?? t("logs.sourceAll");
   const jumpBottom = usePresence(!autoScroll && !paused && filtered.length > 0, 150);
 
   return (
@@ -114,17 +124,17 @@ export function LogsPage() {
           value={level}
           onChange={setLevel}
           options={[
-            { value: "all", label: `全部 (${counts.all})` },
-            { value: "info", label: `提示 (${counts.info})` },
-            { value: "warning", label: `警告 (${counts.warning})` },
-            { value: "error", label: `错误 (${counts.error})` },
+            { value: "all", label: t("logs.levelAll", { count: counts.all }) },
+            { value: "info", label: t("logs.levelInfo", { count: counts.info }) },
+            { value: "warning", label: t("logs.levelWarning", { count: counts.warning }) },
+            { value: "error", label: t("logs.levelError", { count: counts.error }) },
           ]}
         />
         <Select
           size="sm"
           icon="logs"
           value={source}
-          options={sources}
+          options={sourceOptions}
           onChange={setSource}
           menuWidth={172}
         />
@@ -132,7 +142,7 @@ export function LogsPage() {
           size="sm"
           value={query}
           onChange={setQuery}
-          placeholder="搜索日志…"
+          placeholder={t("logs.searchPlaceholder")}
           containerClassName="w-[240px]"
         />
         <div className="ml-auto flex items-center gap-1.5">
@@ -140,10 +150,10 @@ export function LogsPage() {
             size="iconSm"
             variant="ghost"
             icon="copy"
-            label="复制日志目录路径"
+            label={t("logs.copyDirPath")}
             onClick={() => {
               void copyText("~/Library/Logs/flashCat").then((ok) => {
-                if (ok) toast("success", "日志目录已复制");
+                if (ok) toast("success", t("logs.dirCopied"));
               });
             }}
           />
@@ -153,10 +163,10 @@ export function LogsPage() {
             icon={paused ? "play" : "pause"}
             onClick={() => setPaused(!paused)}
           >
-            {paused ? "继续" : "暂停"}
+            {paused ? t("logs.resume") : t("logs.pause")}
           </Button>
           <Button size="xs" variant="ghost" icon="trash" onClick={() => setClearOpen(true)}>
-            清空日志
+            {t("logs.clearLogs")}
           </Button>
         </div>
       </div>
@@ -176,7 +186,7 @@ export function LogsPage() {
               <span className="text-[11px] text-ink3">· {sourceLabel}</span>
             ) : null}
           </div>
-          <span className="font-mono text-[11px] text-ink3">{filtered.length} 行</span>
+          <span className="font-mono text-[11px] text-ink3">{t("logs.lineCount", { count: filtered.length })}</span>
         </div>
         <div
           ref={scrollRef}
@@ -191,8 +201,8 @@ export function LogsPage() {
           {filtered.length === 0 ? (
             <Empty
               icon="terminal"
-              title={logs.length ? "没有匹配的日志行" : "等待引擎日志"}
-              detail={logs.length ? "调整筛选条件或清空搜索关键词。" : "启动引擎后，日志会实时出现在这里。"}
+              title={logs.length ? t("logs.noMatchLines") : t("logs.waitingForEngine")}
+              detail={logs.length ? t("logs.adjustFilters") : t("logs.engineLogsHint")}
               className="h-full"
             />
           ) : (
@@ -223,7 +233,7 @@ export function LogsPage() {
             )}
           >
             <Icon name="arrowDown" size={12} />
-            回到底部 · LIVE
+            {t("logs.backToBottom")}
           </button>
         ) : null}
       </div>
@@ -231,21 +241,23 @@ export function LogsPage() {
       <Modal
         open={clearOpen}
         onClose={() => setClearOpen(false)}
-        title="清空日志"
+        title={t("logs.clearLogs")}
         width={400}
         footer={
           <>
             <Button variant="ghost" onClick={() => setClearOpen(false)}>
-              取消
+              {t("logs.cancel")}
             </Button>
             <Button variant="danger" onClick={() => void clear()}>
-              清空
+              {t("logs.clear")}
             </Button>
           </>
         }
       >
         <p className="text-[12.5px] leading-5 text-ink2">
-          会清空{source === "all" ? "全部来源" : ` ${sourceLabel} `}的内存缓冲和对应的日志文件，无法恢复。
+          {source === "all"
+            ? t("logs.clearConfirmAll")
+            : t("logs.clearConfirmSource", { source: sourceLabel })}
         </p>
       </Modal>
     </div>

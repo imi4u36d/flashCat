@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Icon } from "./Icon";
 import { FamilyMark } from "./FamilyMark";
@@ -30,9 +31,9 @@ import type {
 import { useApp } from "../store";
 
 const sorts = [
-  { value: "downloads", label: "下载最多" },
-  { value: "modified", label: "最近更新" },
-  { value: "likes", label: "最多喜欢" },
+  { value: "downloads", labelKey: "models.sortMostDownloads" },
+  { value: "modified", labelKey: "models.sortRecentlyUpdated" },
+  { value: "likes", labelKey: "models.sortMostLikes" },
 ];
 
 export function HubSheet({
@@ -44,6 +45,7 @@ export function HubSheet({
   onClose: () => void;
   onManual: () => void;
 }) {
+  const { t } = useTranslation();
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
   const hubSource = useApp((state) => state.snapshot?.settings.hubSource);
   const selectedEngineId = useApp((state) => state.selectedEngine);
@@ -259,8 +261,8 @@ export function HubSheet({
         toast(
           "info",
           installedRepo
-            ? `开始检查草稿头更新 ${selectedRepo.id}`
-            : `开始安装草稿头 ${selectedRepo.id}`,
+            ? t("models.draftUpdateCheck", { repo: selectedRepo.id })
+            : t("models.draftInstall", { repo: selectedRepo.id }),
         );
         setSelectedRepo(null);
         onClose();
@@ -272,11 +274,11 @@ export function HubSheet({
       return;
     }
     if (!sharedMode && !targetEngine) {
-      toast("warning", "先安装一个引擎运行时");
+      toast("warning", t("models.needEngineRuntime"));
       return;
     }
     if (sharedMode && sharedTargets.length === 0) {
-      toast("warning", "共享下载至少选择一个引擎");
+      toast("warning", t("models.sharedNeedEngine"));
       return;
     }
     setStarting(true);
@@ -293,8 +295,8 @@ export function HubSheet({
         toast(
           "info",
           installedRepo
-            ? `开始检查更新 ${selectedRepo.id}，只下载有变化的文件`
-            : `开始共享下载 ${selectedRepo.id}，授权 ${sharedTargets.length} 个引擎`,
+            ? t("models.updateCheckStart", { repo: selectedRepo.id })
+            : t("models.sharedDownloadStart", { repo: selectedRepo.id, count: sharedTargets.length }),
         );
       } else {
         await api.downloadModel(
@@ -308,8 +310,8 @@ export function HubSheet({
         toast(
           "info",
           installedRepo
-            ? `开始检查更新 ${selectedRepo.id}，只下载有变化的文件`
-            : `开始下载 ${selectedRepo.id}`,
+            ? t("models.updateCheckStart", { repo: selectedRepo.id })
+            : t("models.downloadStart", { repo: selectedRepo.id }),
         );
       }
       setSelectedRepo(null);
@@ -344,7 +346,7 @@ export function HubSheet({
     <Modal
       open={open}
       onClose={onClose}
-      title="模型广场"
+      title={t("models.modelHub")}
       width={920}
       footer={
         <div className="flex w-full items-center justify-between gap-2">
@@ -356,10 +358,10 @@ export function HubSheet({
             }}
             className="text-[11.5px] font-medium text-ink3 transition-colors hover:text-ink"
           >
-            手动输入仓库 id →
+            {t("models.manualRepoId")}
           </button>
           <span className="text-[11px] text-ink3">
-            {result?.source ? `来源 ${result.source}` : ""}
+            {result?.source ? t("models.sourceLabel", { source: result.source }) : ""}
           </span>
         </div>
       }
@@ -372,7 +374,7 @@ export function HubSheet({
             className="inline-flex items-center gap-1 text-[12px] font-medium text-ink3 transition-colors hover:text-ink"
           >
             <Icon name="chevronLeft" size={13} />
-            返回搜索结果
+            {t("models.backToResults")}
           </button>
 
           <div className="rounded-[13px] border border-line bg-well/50 p-4">
@@ -384,15 +386,15 @@ export function HubSheet({
                     {selectedRepo.id}
                   </span>
                   <Tag>
-                    {isDraft ? "DFlash2 草稿头" : selectedRepo.format.toUpperCase()}
+                    {isDraft ? t("models.dflashDraftHead") : selectedRepo.format.toUpperCase()}
                   </Tag>
-                  {selectedRepo.gated ? <Pill tone="warn">受限仓库</Pill> : null}
-                  {installedRepo ? <Pill tone="good">已安装</Pill> : null}
+                  {selectedRepo.gated ? <Pill tone="warn">{t("models.gatedRepo")}</Pill> : null}
+                  {installedRepo ? <Pill tone="good">{t("models.installed")}</Pill> : null}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-ink3">
                   <span className="font-mono">{bytes(selectedRepo.size)}</span>
                   <span>·</span>
-                  <span>{selectedRepo.files.length} 个文件</span>
+                  <span>{t("models.fileCount", { count: selectedRepo.files.length })}</span>
                   {selectedRepo.library ? (
                     <>
                       <span>·</span>
@@ -403,7 +405,7 @@ export function HubSheet({
                     <>
                       <span>·</span>
                       <span className="text-accent">
-                        更新时只替换有变化的文件
+                        {t("models.updateOnlyChanged")}
                       </span>
                     </>
                   ) : null}
@@ -418,9 +420,9 @@ export function HubSheet({
           {selectedRepo.requiresVariant ? (
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-ink">选择 GGUF 量化</span>
+                <span className="text-[11px] font-semibold text-ink">{t("models.selectQuant")}</span>
                 <span className="text-[9.5px] text-ink3">
-                  {selectedRepo.variants.length} 个量化
+                  {t("models.quantCount", { count: selectedRepo.variants.length })}
                 </span>
               </div>
               <div className="max-h-[220px] space-y-1 overflow-y-auto pr-1">
@@ -449,7 +451,7 @@ export function HubSheet({
                     </span>
                     {row.parts > 1 || row.missingParts > 0 ? (
                       <span className="shrink-0 rounded-full bg-well px-1.5 py-0.5 text-[9px] text-ink3">
-                        {row.parts}/{row.parts + row.missingParts} 分片
+                        {t("models.shardCount", { parts: row.parts, total: row.parts + row.missingParts })}
                       </span>
                     ) : null}
                     <span className="shrink-0 font-mono text-[10px] text-ink3">
@@ -466,13 +468,12 @@ export function HubSheet({
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-ink">{group.label}</span>
                 <span className="text-[9.5px] text-ink3">
-                  {group.required ? "必需 · 补齐缺失分片" : "可选"}
+                  {group.required ? t("models.requiredFillMissing") : t("models.optional")}
                 </span>
               </div>
               {group.required ? (
                 <p className="mb-1.5 text-[10px] leading-4 text-ink3">
-                  这个仓库的量化只发布第 1 分片，第 2 分片是共用的 n-gram 表；下载时会按所选量化改名成
-                  -00002-of-00002.gguf 放进同一目录。
+                  {t("models.ngramNote")}
                 </p>
               ) : null}
               <div className="max-h-[160px] space-y-1 overflow-y-auto pr-1">
@@ -499,7 +500,7 @@ export function HubSheet({
                         <Icon name="check" size={8} strokeWidth={3} />
                       ) : null}
                     </span>
-                    <span className="flex-1 text-[11px] text-ink">不附带</span>
+                    <span className="flex-1 text-[11px] text-ink">{t("models.noCompanion")}</span>
                   </button>
                 )}
                 {group.options.map((option) => (
@@ -531,7 +532,7 @@ export function HubSheet({
                     </span>
                     {option.recommended ? (
                       <span className="shrink-0 rounded-full border border-accent-line bg-accent-soft px-1.5 py-0.5 text-[9px] text-accent">
-                        推荐
+                        {t("models.recommended")}
                       </span>
                     ) : null}
                     <span className="shrink-0 font-mono text-[10px] text-ink3">
@@ -548,9 +549,9 @@ export function HubSheet({
               <div className="rounded-[10px] border border-line bg-well/30 px-3 py-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-[11.5px] font-medium text-ink">多个引擎共享这份权重</div>
+                    <div className="text-[11.5px] font-medium text-ink">{t("models.shareWeightsTitle")}</div>
                     <div className="mt-0.5 text-[10px] leading-4 text-ink3">
-                      只下载一份到 shared-models，授权引擎用软链读取；Splash 直接按绝对路径加载。
+                      {t("models.shareWeightsDetailSplash")}
                     </div>
                   </div>
                   <Switch
@@ -561,7 +562,7 @@ export function HubSheet({
                         setSharedTargets([targetEngine]);
                       }
                     }}
-                    label="共享下载"
+                    label={t("models.sharedDownload")}
                   />
                 </div>
               </div>
@@ -569,17 +570,17 @@ export function HubSheet({
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-ink">
-                    {sharedMode ? "授权给" : "下载到"}
+                    {sharedMode ? t("models.grantTo") : t("models.downloadTo")}
                   </span>
                   {sharedMode ? (
                     <span className="text-[9.5px] text-ink3">
-                      已选 {sharedTargets.length} 个引擎
+                      {t("models.selectedEngineCount", { count: sharedTargets.length })}
                     </span>
                   ) : null}
                 </div>
                 {candidateEngines.length === 0 ? (
                   <div className="rounded-[9px] border border-line px-3 py-3 text-[10.5px] text-ink3">
-                    没有匹配这个格式的已安装引擎。
+                    {t("models.noMatchingEngines")}
                     <button
                       type="button"
                       onClick={() => {
@@ -588,7 +589,7 @@ export function HubSheet({
                       }}
                       className="ml-1 text-accent hover:underline"
                     >
-                      去引擎设置安装
+                      {t("models.installInEngines")}
                     </button>
                   </div>
                 ) : (
@@ -633,26 +634,25 @@ export function HubSheet({
             </>
           ) : (
             <div className="rounded-[10px] border border-accent-line bg-accent-soft/40 px-3 py-2.5">
-              <div className="text-[11.5px] font-medium text-ink">安装到 Splash</div>
+              <div className="text-[11.5px] font-medium text-ink">{t("models.installToSplash")}</div>
               <div className="mt-0.5 text-[10px] leading-4 text-ink3">
-                DFlash2 草稿头只作为主模型的 --draft 权重，不会出现在模型列表。安装后到模型页的主模型「草稿头」菜单选择它。
+                {t("models.draftInstallNote")}
               </div>
             </div>
           )}
 
           {selectedRepo.format === "gguf" && !isDraft ? (
             <p className="text-[10px] leading-4 text-ink3">
-              视觉投影与 DFlash2 draft 会跟着所选文件一起准备；单引擎下载到该引擎自己的目录，
-              共享下载只保留一份并授权给所选引擎。
+              {t("models.visionDraftNote")}
               {source === "modelScope"
-                ? "ModelScope 走官方仓库；Splash 的单引擎安装器只支持 Hugging Face，请改用共享下载或其它引擎。"
-                : "受限仓库需要在设置里填写 Hugging Face 访问令牌。"}
+                ? t("models.modelScopeNote")
+                : t("models.gatedTokenNote")}
             </p>
           ) : null}
 
           <div className="flex justify-end gap-1.5 border-t border-line pt-3">
             <Button variant="ghost" onClick={() => setSelectedRepo(null)}>
-              取消
+              {t("models.cancel")}
             </Button>
             <Button
               variant="primary"
@@ -668,10 +668,10 @@ export function HubSheet({
               onClick={() => void download()}
             >
               {installedRepo
-                ? "检查更新"
+                ? t("models.checkUpdates")
                 : isDraft
-                  ? `安装草稿头 ${bytes(downloadBytes)}`
-                  : `下载 ${bytes(downloadBytes)}`}
+                  ? t("models.installDraftSize", { size: bytes(downloadBytes) })
+                  : t("models.downloadSize", { size: bytes(downloadBytes) })}
             </Button>
           </div>
         </div>
@@ -687,8 +687,8 @@ export function HubSheet({
               }}
               placeholder={
                 source === "modelScope"
-                  ? "搜索 ModelScope 模型或草稿头，例如 Qwen4-35B-A3B"
-                  : "搜索 Hugging Face 模型或草稿头，例如 Qwen4-35B-A3B-DFlash2"
+                  ? t("models.searchPlaceholderModelScope")
+                  : t("models.searchPlaceholderHf")
               }
               containerClassName="min-w-[240px] flex-1"
             />
@@ -715,7 +715,7 @@ export function HubSheet({
               ]}
             />
             <Button size="sm" variant="primary" onClick={() => void runSearch(0)}>
-              搜索
+              {t("models.search")}
             </Button>
           </div>
 
@@ -725,20 +725,20 @@ export function HubSheet({
               value={format}
               onChange={(value) => setFormat(value as typeof format)}
               options={[
-                { value: "all", label: "全部" },
+                { value: "all", label: t("models.all") },
                 { value: "gguf", label: "GGUF" },
                 { value: "mlx", label: "MLX" },
-                { value: "draft", label: "草稿头" },
+                { value: "draft", label: t("models.draftHead") },
               ]}
             />
             <Segmented
               size="sm"
               value={sort}
               onChange={setSort}
-              options={sorts}
+              options={sorts.map((item) => ({ value: item.value, label: t(item.labelKey) }))}
             />
             <span className="ml-auto font-mono text-[11px] text-ink3">
-              {result?.items.length ?? 0} 条
+              {t("models.resultCount", { count: result?.items.length ?? 0 })}
             </span>
           </div>
 
@@ -746,7 +746,7 @@ export function HubSheet({
             {loading ? (
               <div className="flex h-[360px] items-center justify-center text-[12px] text-ink3">
                 <Spinner size={13} />
-                <span className="ml-2">正在搜索…</span>
+                <span className="ml-2">{t("models.searching")}</span>
               </div>
             ) : result?.error ? (
               <div className="flex h-[360px] flex-col items-center justify-center gap-2.5 px-6 text-center">
@@ -754,14 +754,14 @@ export function HubSheet({
                 <div className="text-[12.5px] leading-5 text-ink3">{result.error}</div>
                 {source === "huggingFace" ? (
                   <Button size="sm" variant="secondary" onClick={() => setSource("hfMirror")}>
-                    用 HF-Mirror 重试
+                    {t("models.retryWithMirror")}
                   </Button>
                 ) : null}
               </div>
             ) : !result || result.items.length === 0 ? (
               <div className="flex h-[360px] flex-col items-center justify-center text-center">
                 <Icon name="search" size={22} className="text-ink3" />
-                <div className="mt-2 text-[12.5px] text-ink3">没有匹配的 GGUF / MLX / DFlash2 草稿头</div>
+                <div className="mt-2 text-[12.5px] text-ink3">{t("models.noHubResults")}</div>
               </div>
             ) : (
               result.items.map((item) => (
@@ -793,13 +793,13 @@ export function HubSheet({
                       </Pill>
                       {item.gated ? (
                         <Pill tone="warn" className="h-[18px] px-1.5 text-[10px]">
-                          受限
+                          {t("models.gated")}
                         </Pill>
                       ) : null}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink3">
-                      <span>{compactNumber(item.downloads)} 下载</span>
-                      <span>· {compactNumber(item.likes)} 喜欢</span>
+                      <span>{t("models.downloadStat", { count: compactNumber(item.downloads) })}</span>
+                      <span>· {t("models.likesStat", { count: compactNumber(item.likes) })}</span>
                       {item.bytes ? <span>· {bytes(item.bytes)}</span> : null}
                       {item.lastModified ? (
                         <span>
@@ -831,7 +831,7 @@ export function HubSheet({
                     icon="download"
                     onClick={() => void openRepo(item)}
                   >
-                    选择
+                    {t("models.select")}
                   </Button>
                 </div>
               ))
@@ -846,16 +846,16 @@ export function HubSheet({
               disabled={pageIndex === 0 || loading}
               onClick={() => void runSearch(Math.max(0, pageIndex - 1))}
             >
-              上一页
+              {t("models.prevPage")}
             </Button>
-            <span className="font-mono text-[11px] text-ink3">第 {pageIndex + 1} 页</span>
+            <span className="font-mono text-[11px] text-ink3">{t("models.pageIndicator", { page: pageIndex + 1 })}</span>
             <Button
               size="sm"
               variant="ghost"
               disabled={!result?.hasMore || loading}
               onClick={() => void runSearch(pageIndex + 1)}
             >
-              下一页
+              {t("models.nextPage")}
               <Icon name="chevronRight" size={11} />
             </Button>
           </div>
@@ -863,7 +863,7 @@ export function HubSheet({
           {repoLoading ? (
             <div className="flex items-center justify-center gap-2 py-1 text-[10px] text-ink3">
               <Spinner size={10} />
-              读取仓库文件…
+              {t("models.loadingRepoFiles")}
             </div>
           ) : null}
         </div>

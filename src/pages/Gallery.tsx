@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
 
 import { Icon } from "../components/Icon";
 import { Button, Empty, IconButton, LocalImage, Modal, Segmented, cx } from "../components/ui";
@@ -23,6 +24,7 @@ interface GalleryItem {
 }
 
 export function GalleryPage() {
+  const { t } = useTranslation();
   // 只订阅 threads：日志 / 引擎状态推送不会让整面画廊重渲染。
   const threads = useApp((state) => state.snapshot?.chat.threads);
   const personas = useApp((state) => state.snapshot?.personas ?? []);
@@ -110,26 +112,26 @@ export function GalleryPage() {
             value={tab}
             onChange={setTab}
             options={[
-              { value: "image", label: "图片" },
-              { value: "video", label: "视频" },
+              { value: "image", label: t("gallery.tabImages") },
+              { value: "video", label: t("gallery.tabVideos") },
             ]}
           />
           <div className="flex items-center gap-2">
             <span className="num font-mono text-[11.5px] font-medium text-ink3">
-              {visible.length} {tab === "image" ? "张图片" : "段视频"}
+              {t(tab === "image" ? "gallery.imageCount" : "gallery.videoCount", { count: visible.length })}
             </span>
             <IconButton
               size="iconSm"
               variant="ghost"
               icon="refresh"
-              label="刷新"
+              label={t("gallery.refresh")}
               onClick={() => void refresh()}
             />
             <IconButton
               size="iconSm"
               variant="ghost"
               icon="folder"
-              label="打开支持目录"
+              label={t("gallery.openSupportDir")}
               onClick={() => {
                 if (supportDir) void api.revealPath(supportDir);
               }}
@@ -141,17 +143,17 @@ export function GalleryPage() {
           <div className="flex min-h-[calc(100vh-230px)] items-center justify-center animate-fade-up">
             <Empty
               icon={tab === "image" ? "image" : "film"}
-              title={tab === "image" ? "还没有生成的图片" : "还没有生成的视频"}
+              title={tab === "image" ? t("gallery.emptyImages") : t("gallery.emptyVideos")}
               detail={
                 <>
-                  在对话里让模型生成{tab === "image" ? "图片" : "视频"}后，作品会自动出现在这里。
+                  {tab === "image" ? t("gallery.emptyImagesHint") : t("gallery.emptyVideosHint")}
                   <br />
-                  你发给模型的底图不会被收录。
+                  {t("gallery.baseImagesNote")}
                 </>
               }
               action={
                 <Button size="sm" variant="primary" pill onClick={() => setPage("chat")}>
-                  前往对话
+                  {t("gallery.goToChat")}
                 </Button>
               }
             />
@@ -214,11 +216,12 @@ export function GalleryPage() {
         open={Boolean(active)}
         onClose={() => setActive(null)}
         title={
-          active
-            ? visible.length > 1
-              ? `生成结果 (${activeIndex + 1}/${visible.length})`
-              : "生成结果"
-            : "生成结果"
+          active && visible.length > 1
+            ? t("gallery.resultTitleIndexed", {
+                current: activeIndex + 1,
+                total: visible.length,
+              })
+            : t("gallery.resultTitle")
         }
         width={760}
       >
@@ -245,7 +248,7 @@ export function GalleryPage() {
                 <>
                   <button
                     type="button"
-                    aria-label="上一张"
+                    aria-label={t("gallery.prevItem")}
                     onClick={() => {
                       const prev = (activeIndex - 1 + visible.length) % visible.length;
                       setActive(visible[prev]);
@@ -256,7 +259,7 @@ export function GalleryPage() {
                   </button>
                   <button
                     type="button"
-                    aria-label="下一张"
+                    aria-label={t("gallery.nextItem")}
                     onClick={() => {
                       const next = (activeIndex + 1) % visible.length;
                       setActive(visible[next]);
@@ -287,8 +290,8 @@ export function GalleryPage() {
                           setPrimary: true,
                         });
                         const targetLabel = active.personaId
-                          ? personas.find((p) => p.id === active.personaId)?.name ?? "当前人格"
-                          : "默认助手";
+                          ? personas.find((p) => p.id === active.personaId)?.name ?? t("gallery.currentPersona")
+                          : t("gallery.defaultAssistant");
                         const current = useApp.getState().snapshot;
                         if (current) {
                           if (res.personaId) {
@@ -309,7 +312,7 @@ export function GalleryPage() {
                             });
                           }
                         }
-                        toast("success", `已设为「${targetLabel}」的形象照`);
+                        toast("success", t("gallery.identitySet", { target: targetLabel }));
                       } catch (error) {
                         toast("error", errorMessage(error));
                       } finally {
@@ -319,7 +322,7 @@ export function GalleryPage() {
                     className={cx("inline-flex items-center gap-1 text-accent hover:underline tactile disabled:opacity-50")}
                   >
                     <Icon name="persona" size={11} />
-                    {locking ? "保存中…" : "设为形象照"}
+                    {locking ? t("gallery.saving") : t("gallery.setPortrait")}
                   </button>
                 ) : null}
                 <button
@@ -328,7 +331,7 @@ export function GalleryPage() {
                   className={cx("inline-flex items-center gap-1 text-accent hover:underline tactile")}
                 >
                   <Icon name="folder" size={11} />
-                  显示文件
+                  {t("gallery.showFile")}
                 </button>
               </div>
             </div>

@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
+import { useTranslation } from "react-i18next";
 
 import { cx } from "../lib/format";
 import {
@@ -59,6 +60,7 @@ export function ThinkingSlider({
   ) => void;
   onOpenParams: () => void;
 }) {
+  const { t } = useTranslation();
   const isDark = useIsDark();
   const [open, setOpen] = useState(false);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -160,7 +162,7 @@ export function ThinkingSlider({
   };
 
   const triggerLabel =
-    committedMeta.id === "off" ? "关" : committedMeta.label;
+    committedMeta.id === "off" ? t("chat.thinkingOff") : committedMeta.label;
 
   return (
     <div ref={containerRef} className="relative inline-flex shrink-0 items-center">
@@ -169,11 +171,11 @@ export function ThinkingSlider({
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={`思考等级：${committedMeta.label}（${committedMeta.detail}）`}
+        title={t("chat.thinkingLevelTitle", { label: committedMeta.label, detail: committedMeta.detail })}
         className={cx(
           "inline-flex h-[26px] items-center gap-1 rounded-full px-2 text-[12px] font-medium transition-[background-color,color,box-shadow] duration-150 tactile",
           open
-            ? "bg-raised shadow-[var(--shadow-control)] dark:bg-white/[0.11] dark:shadow-none"
+            ? "bg-raised shadow-[var(--shadow-control)] dark:bg-[color-mix(in_oklab,var(--ink)_11%,transparent)] dark:shadow-none"
             : "composer-tray-btn",
           committedMeta.id === "off"
             ? "text-ink3 hover:text-ink2"
@@ -206,7 +208,7 @@ export function ThinkingSlider({
                 boxShadow: visual.isActive ? `0 0 8px ${visual.dotColor}` : undefined,
               }}
             />
-            思考等级
+            {t("chat.thinkingLevel")}
           </span>
           <span className="flex items-baseline gap-1.5 truncate">
             <span
@@ -224,7 +226,7 @@ export function ThinkingSlider({
           ref={trackRef}
           role="slider"
           tabIndex={0}
-          aria-label="思考等级"
+          aria-label={t("chat.thinkingLevel")}
           aria-valuemin={0}
           aria-valuemax={THINKING_MAX_INDEX}
           aria-valuenow={displayIndex}
@@ -338,7 +340,7 @@ export function ThinkingSlider({
           >
             <span className="flex items-center gap-1.5">
               <Icon name="sliders" size={12} className="text-ink3" />
-              生成参数…
+              {t("chat.generationParamsEllipsis")}
             </span>
             <Icon name="chevronRight" size={11} className="text-ink3" />
           </button>

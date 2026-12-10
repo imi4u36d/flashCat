@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { api, errorMessage } from "../lib/api";
 import { isImageModel } from "../lib/capabilities";
@@ -42,6 +43,7 @@ export function IdentityEditorSection({
   personaId?: string | null;
   compact?: boolean;
 }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const engines = useApp((state) => state.snapshot?.engines ?? []);
   const [generating, setGenerating] = useState(false);
@@ -60,7 +62,7 @@ export function IdentityEditorSection({
   const handlePickImages = async () => {
     const remaining = MAX_REFERENCE_IMAGES - value.referenceImages.length;
     if (remaining <= 0) {
-      toast("warning", `最多可保存 ${MAX_REFERENCE_IMAGES} 张形象照`);
+      toast("warning", t("profiles.maxReferenceImages", { max: MAX_REFERENCE_IMAGES }));
       return;
     }
     setPicking(true);
@@ -78,7 +80,7 @@ export function IdentityEditorSection({
           MAX_REFERENCE_IMAGES,
         );
         onChange({ ...value, referenceImages: merged });
-        toast("success", `已存档 ${saved.length} 张形象照`);
+        toast("success", t("profiles.imagesSaved", { count: saved.length }));
       }
     } catch (error) {
       toast("error", errorMessage(error));
@@ -96,7 +98,7 @@ export function IdentityEditorSection({
         value.name.trim(),
     );
     if (!hasCustomText) {
-      toast("warning", "请先填写名字、外貌特征或生图锚点再生成形象照");
+      toast("warning", t("profiles.needAppearanceFirst"));
       return;
     }
     setGenerating(true);
@@ -128,7 +130,7 @@ export function IdentityEditorSection({
       });
       toast(
         "success",
-        `定妆照已生成并锁定 seed ${value.imageSeed ?? res.seed}`,
+        t("profiles.portraitGenerated", { seed: value.imageSeed ?? res.seed }),
       );
     } catch (error) {
       toast("error", errorMessage(error));
@@ -154,70 +156,70 @@ export function IdentityEditorSection({
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="text-[12.5px] font-semibold text-ink">
-            "自我档案与形象一致性"
+            {t("profiles.identityTitle")}
           </div>
           <div className="text-[11px] text-ink3">
-            让 AI 知道自己的名字、身材与长相，并用形象照和固定 seed 保持每次拍出来的样子一致
+            {t("profiles.identityHint")}
           </div>
         </div>
         {value.referenceImages.length ? (
           <Tag>
-            {value.referenceImages.length} 张证据
+            {t("profiles.evidenceCount", { count: value.referenceImages.length })}
           </Tag>
         ) : null}
       </div>
 
       <div className="grid gap-2.5 sm:grid-cols-2">
-        <Field label="名字 / 称呼" hint="最多 32 字">
+        <Field label={t("profiles.profileNameLabel")} hint={t("profiles.nameHint")}>
           <Input
             value={value.name}
             maxLength={32}
-            placeholder="例如：小闪、林夏"
+            placeholder={t("profiles.profileNamePlaceholder")}
             onChange={(event) => updateField("name", event.target.value)}
           />
         </Field>
-        <Field label="性别与年龄" hint="例如：22岁女生">
+        <Field label={t("profiles.genderAgeLabel")} hint={t("profiles.genderAgeHint")}>
           <Input
             value={value.genderAge}
             maxLength={48}
-            placeholder="例如：22岁女生"
+            placeholder={t("profiles.genderAgePlaceholder")}
             onChange={(event) => updateField("genderAge", event.target.value)}
           />
         </Field>
       </div>
 
       <div className="grid gap-2.5 sm:grid-cols-2">
-        <Field label="身高与身材">
+        <Field label={t("profiles.bodyLabel")}>
           <Input
             value={value.body}
             maxLength={240}
-            placeholder="例如：身高165cm，身材纤细匀称"
+            placeholder={t("profiles.bodyPlaceholder")}
             onChange={(event) => updateField("body", event.target.value)}
           />
         </Field>
-        <Field label="穿搭与风格">
+        <Field label={t("profiles.styleOutfitLabel")}>
           <Input
             value={value.style}
             maxLength={300}
-            placeholder="例如：米白针织开衫、浅蓝牛仔、日常自然光"
+            placeholder={t("profiles.styleOutfitPlaceholder")}
             onChange={(event) => updateField("style", event.target.value)}
           />
         </Field>
       </div>
 
-      <Field label="长相特征" hint="五官、脸型、肤色、发型、瞳色">
+      <Field label={t("profiles.appearanceLabel")} hint={t("profiles.appearanceHint")}>
         <Textarea
           rows={2}
           value={value.appearance}
           maxLength={500}
-          placeholder="例如：鹅蛋脸，皮肤清透，琥珀棕杏眼，深栗色齐肩微卷发配轻薄空气刘海"
+          placeholder={t("profiles.appearancePlaceholder")}
           onChange={(event) => updateField("appearance", event.target.value)}
         />
       </Field>
 
       <Field
-        label="生图外貌锚点 (Image Prompt)"
-        hint="每次画自己时自动复用的固定特征描述，建议用英文写清年龄/身材/五官/发型"
+        label={t("profiles.imagePromptLabel")}
+        hint={t("profiles.imagePromptHint")}
       >
         <Textarea
           rows={2}
@@ -229,13 +231,13 @@ export function IdentityEditorSection({
       </Field>
 
       <div className="grid gap-2.5 sm:grid-cols-[1fr_auto] sm:items-end">
-        <Field label="固定生图种子 (Seed)" hint="留空则首次生成时自动锁定">
+        <Field label={t("profiles.imageSeedLabel")} hint={t("profiles.imageSeedHint")}>
           <div className="flex items-center gap-1.5">
             <Input
               type="number"
               min={1}
               value={value.imageSeed ?? ""}
-              placeholder="例如 20260421"
+              placeholder={t("profiles.imageSeedPlaceholder")}
               onChange={(event) => {
                 const raw = event.target.value.trim();
                 if (!raw) {
@@ -254,7 +256,7 @@ export function IdentityEditorSection({
               icon="refresh"
               onClick={() => updateField("imageSeed", generateRandomSeed())}
             >
-              随机
+              {t("profiles.random")}
             </Button>
           </div>
         </Field>
@@ -266,7 +268,7 @@ export function IdentityEditorSection({
             </span>
             <button
               type="button"
-              title="清除锁定图像模型"
+              title={t("profiles.clearImageModel")}
               onClick={() => updateField("imageModel", null)}
               className="text-ink3 hover:text-ink"
             >
@@ -280,10 +282,10 @@ export function IdentityEditorSection({
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-[12px] font-medium text-ink">
-              形象照 / 图片证据（最多 {MAX_REFERENCE_IMAGES} 张）
+              {t("profiles.referenceImagesTitle", { max: MAX_REFERENCE_IMAGES })}
             </div>
             <div className="text-[11px] text-ink3">
-              画自己的自拍或日常照时会自动带上主图做参考，保持同一个人
+              {t("profiles.referenceImagesHint")}
             </div>
           </div>
           <div className="flex items-center gap-1.5">
@@ -295,7 +297,7 @@ export function IdentityEditorSection({
               disabled={value.referenceImages.length >= MAX_REFERENCE_IMAGES || generating}
               onClick={() => void handlePickImages()}
             >
-              选择图片
+              {t("profiles.pickImages")}
             </Button>
             <Button
               size="xs"
@@ -305,12 +307,12 @@ export function IdentityEditorSection({
               disabled={!hasImageModel || picking}
               title={
                 hasImageModel
-                  ? "按当前外貌锚点与 seed 生成定妆照并锁定存档"
-                  : "请先在「设置 → 模型」安装一个图像模型"
+                  ? t("profiles.generatePortraitTitle")
+                  : t("profiles.needImageModelTitle")
               }
               onClick={() => void handleGeneratePortrait()}
             >
-              {generating ? "生成中…" : "生成定妆照"}
+              {generating ? t("profiles.generating") : t("profiles.generatePortrait")}
             </Button>
           </div>
         </div>
@@ -329,34 +331,34 @@ export function IdentityEditorSection({
                   type="button"
                   onClick={() => void api.openPath(path).catch((error) => toast("error", errorMessage(error)))}
                   className="block aspect-square w-full overflow-hidden bg-well"
-                  title="点击查看大图"
+                  title={t("profiles.viewImage")}
                 >
                   <LocalImage path={path} className="h-full w-full object-cover" />
                 </button>
                 {index === 0 ? (
-                  <span className="absolute left-1.5 top-1.5 rounded-full bg-accent px-1.5 py-[1px] text-[9.5px] font-medium text-white shadow-sm">
-                    主图
+                  <span className="absolute left-1.5 top-1.5 rounded-full bg-accent px-1.5 py-[1px] text-[9.5px] font-medium text-on-accent shadow-sm">
+                    {t("profiles.primaryImage")}
                   </span>
                 ) : null}
                 <div className="flex items-center justify-between gap-1 border-t border-line bg-surface/95 px-1.5 py-1 text-[10.5px]">
                   {index === 0 ? (
-                    <span className="text-ink3">当前主形象</span>
+                    <span className="text-ink3">{t("profiles.currentPrimary")}</span>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setPrimary(path)}
                       className="text-accent hover:underline"
                     >
-                      设为主图
+                      {t("profiles.setPrimary")}
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => removeImage(path)}
-                    aria-label="移除形象照"
+                    aria-label={t("profiles.removeImageAria")}
                     className="text-ink3 hover:text-bad"
                   >
-                    移除
+                    {t("profiles.remove")}
                   </button>
                 </div>
               </div>
@@ -365,8 +367,8 @@ export function IdentityEditorSection({
         ) : (
           <div className="rounded-[9px] border border-dashed border-line px-3 py-2.5 text-[11px] text-ink3">
             {hasImageModel
-              ? "还没有存档形象照。可以点击「生成定妆照」或「选择图片」，也可以在对话画图后点击「设为形象照」。"
-              : "还没有存档形象照。可点击「选择图片」上传参考照，或安装图像模型后生成定妆照。"}
+              ? t("profiles.noReferencesWithModel")
+              : t("profiles.noReferences")}
           </div>
         )}
       </div>

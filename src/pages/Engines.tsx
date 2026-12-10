@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useTranslation } from "react-i18next";
 
 import { FamilyMark } from "../components/FamilyMark";
 import { Icon } from "../components/Icon";
@@ -38,14 +39,15 @@ import type {
   UpstreamStatus,
 } from "../lib/types";
 import { useApp } from "../store";
+import i18n from "../i18n";
 
-const CAPABILITY_LABELS: Record<string, string> = {
-  chat: "对话",
-  vision: "视觉",
-  image: "画图",
-  video: "视频",
-  speech: "语音",
-  audio: "语音",
+const CAPABILITY_LABEL_KEYS: Record<string, string> = {
+  chat: "engines.capabilityChat",
+  vision: "engines.capabilityVision",
+  image: "engines.capabilityImage",
+  video: "engines.capabilityVideo",
+  speech: "engines.capabilitySpeech",
+  audio: "engines.capabilityAudio",
 };
 
 function runtimeRunning(runtime: EngineView["runtime"]): boolean {
@@ -58,7 +60,7 @@ function runtimeTone(state: EngineView["runtime"]["state"]): {
 } {
   switch (state) {
     case "ready":
-      return { color: "var(--good)", label: "运行中" };
+      return { color: "var(--good)", label: i18n.t("engines.statusRunning") };
     case "starting":
     case "loading":
       return { color: "var(--warn)", label: stateLabel(state) };
@@ -66,11 +68,12 @@ function runtimeTone(state: EngineView["runtime"]["state"]): {
     case "failed":
       return { color: "var(--bad)", label: stateLabel(state) };
     default:
-      return { color: "var(--ink3)", label: "已停止" };
+      return { color: "var(--ink3)", label: i18n.t("engines.statusStopped") };
   }
 }
 
 export function EnginesPage() {
+  const { t } = useTranslation();
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
   const issues = useApp((state) => state.snapshot?.issues) ?? [];
   const defaultEngine = useApp((state) => state.snapshot?.settings.defaultEngine) ?? null;
@@ -165,11 +168,11 @@ export function EnginesPage() {
         return exists ? current.map((row) => (row.id === task.id ? task : row)) : [...current, task];
       });
       if (task.state === "done") {
-        toast("success", `${task.engine} ${task.version} 已安装`);
+        toast("success", t("engines.packInstalled", { engine: task.engine, version: task.version }));
         void refresh();
         void loadPackIndex();
       } else if (task.state === "failed") {
-        toast("error", task.error ?? "运行时安装失败");
+        toast("error", task.error ?? t("engines.installFailed"));
       }
     }).then((fn) => {
       if (disposed) fn();
@@ -208,10 +211,10 @@ export function EnginesPage() {
       ) ?? null;
     if (!model) {
       if (engine.models.length === 0) {
-        toast("warning", "先下载一个模型");
+        toast("warning", t("engines.downloadModelFirst"));
         openSettingsSection("models");
       } else {
-        toast("warning", "这个引擎只装了图像模型，画图时会在后台自动启动");
+        toast("warning", t("engines.imageOnlyNotice"));
       }
       return;
     }
@@ -219,7 +222,7 @@ export function EnginesPage() {
     try {
       selectEngine(engine.id, model);
       await api.startEngine(engine.id, model);
-      toast("info", `${engine.name} 正在启动`);
+      toast("info", t("engines.startingToast", { name: engine.name }));
     } catch (error) {
       toast("error", errorMessage(error));
     } finally {
@@ -231,7 +234,7 @@ export function EnginesPage() {
     setBusy(`stop:${engine.id}`);
     try {
       await api.stopEngine(engine.id);
-      toast("success", `${engine.name} 已停止`);
+      toast("success", t("engines.stoppedToast", { name: engine.name }));
       setConfirm(null);
     } catch (error) {
       toast("error", errorMessage(error));
@@ -249,7 +252,7 @@ export function EnginesPage() {
           ? engine.lastModel
           : (engine.runtime.model ?? engine.lastModel),
       );
-      toast("success", `${engine.name} 正在重启`);
+      toast("success", t("engines.restartingToast", { name: engine.name }));
       setConfirm(null);
     } catch (error) {
       toast("error", errorMessage(error));
@@ -262,7 +265,7 @@ export function EnginesPage() {
     try {
       await api.setDefaultEngine(engine.id);
       await refresh();
-      toast("success", `${engine.name} 设为下次启动的默认引擎`);
+      toast("success", t("engines.defaultSetToast", { name: engine.name }));
       setMenuFor(null);
     } catch (error) {
       toast("error", errorMessage(error));
@@ -286,20 +289,20 @@ export function EnginesPage() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] sm:text-[24px]">
-                  引擎
+                  {t("engines.title")}
                 </h1>
-                <span className="text-[12px] text-ink3">运行时、进程与本地模型</span>
+                <span className="text-[12px] text-ink3">{t("engines.subtitle")}</span>
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink3">
                 <span>
-                  <span className="num">{installed.length}</span> / {engines.length} 已安装
+                  <span className="num">{installed.length}</span> / {engines.length} {t("engines.installedCount")}
                 </span>
                 <span className="text-ink3/50">·</span>
                 <span>
-                  <span className="num">{running.length}</span> 个运行中
+                  <span className="num">{running.length}</span> {t("engines.runningCount")}
                 </span>
                 <span className="text-ink3/50">·</span>
-                <span className="num">{modelCount} 个本地模型</span>
+                <span className="num">{modelCount} {t("engines.localModelCount")}</span>
                 <span className="text-ink3/50">·</span>
                 <span className="font-mono">{bytes(totalBytes)}</span>
               </div>
@@ -313,7 +316,7 @@ export function EnginesPage() {
               loading={checking}
               onClick={() => void checkAll()}
             >
-              检查更新
+              {t("engines.checkUpdates")}
             </Button>
             <Button
               size="sm"
@@ -321,7 +324,7 @@ export function EnginesPage() {
               icon="models"
               onClick={() => openSettingsSection("models")}
             >
-              模型库
+              {t("engines.modelLibrary")}
             </Button>
           </div>
         </header>
@@ -329,48 +332,48 @@ export function EnginesPage() {
         {/* Runtime summary */}
         <div className="grid grid-cols-2 gap-y-4 border-b border-line py-3.5 lg:grid-cols-4 lg:gap-y-0 lg:divide-x lg:divide-line">
           <StatCell
-            label="运行时"
+            label={t("engines.runtime")}
             value={`${installed.length}`}
             unit={`/ ${engines.length}`}
             sub={
               installed.length
                 ? installed.map((engine) => engine.name).join(" · ")
-                : "还没有安装 pack"
+                : t("engines.noPackInstalled")
             }
           />
           <StatCell
-            label="运行中"
+            label={t("engines.running")}
             value={`${running.length}`}
-            unit="个"
+            unit={t("engines.unitCount")}
             live={running.length > 0}
             sub={
               running.length
                 ? running
-                    .map((engine) => (engine.runtime.auxiliary ? `${engine.name}（图像）` : engine.name))
+                    .map((engine) => (engine.runtime.auxiliary ? `${engine.name}${t("engines.imageSuffix")}` : engine.name))
                     .join(" · ")
-                : "没有引擎在运行"
+                : t("engines.noRunningEngines")
             }
           />
           <StatCell
-            label="本地模型"
+            label={t("engines.localModels")}
             value={`${modelCount}`}
-            unit="个"
-            sub={`${bytes(totalBytes)} 权重`}
+            unit={t("engines.unitCount")}
+            sub={`${bytes(totalBytes)} ${t("engines.weights")}`}
           />
           <StatCell
-            label="可用更新"
+            label={t("engines.availableUpdates")}
             value={`${updateCount}`}
-            unit="个引擎"
+            unit={t("engines.unitEngines")}
             live={updateCount > 0}
-            sub={updateCount > 0 ? "运行时或上游有新版" : "已是最新"}
+            sub={updateCount > 0 ? t("engines.updatesAvailable") : t("engines.allUpToDate")}
           />
         </div>
 
         <section className="mt-5">
           <div className="mb-1 flex items-baseline gap-2">
-            <h2 className="text-[13px] font-semibold text-ink">运行时</h2>
+            <h2 className="text-[13px] font-semibold text-ink">{t("engines.runtime")}</h2>
             <span className="text-[11px] text-ink3">
-              展开引擎行，调整进程与启动参数
+              {t("engines.runtimeHint")}
             </span>
           </div>
           <div className="border-t border-line">
@@ -452,12 +455,12 @@ export function EnginesPage() {
       <Modal
         open={Boolean(removeTarget)}
         onClose={() => setRemoveTarget(null)}
-        title="卸载运行时"
+        title={t("engines.uninstallRuntimeTitle")}
         width={430}
         footer={
           <>
             <Button variant="ghost" onClick={() => setRemoveTarget(null)}>
-              取消
+              {t("engines.cancel")}
             </Button>
             <Button
               variant="danger"
@@ -465,7 +468,7 @@ export function EnginesPage() {
                 if (!removeTarget) return;
                 try {
                   await api.removePack(removeTarget.engine.id, removeTarget.version);
-                  toast("success", "运行时已卸载；模型与设置保留");
+                  toast("success", t("engines.uninstallToast"));
                   setRemoveTarget(null);
                   await refresh();
                   await loadPackIndex();
@@ -474,26 +477,25 @@ export function EnginesPage() {
                 }
               }}
             >
-              卸载
+              {t("engines.uninstall")}
             </Button>
           </>
         }
       >
         <p className="text-[12.5px] leading-5 text-ink2">
-          只删除 <span className="font-mono">{removeTarget?.engine.id}</span> 的运行时目录，不删除模型、
-          会话或设置。卸载后这个引擎不能启动，直到重新安装。
+          {t("engines.removeConfirm", { id: removeTarget?.engine.id })}
         </p>
       </Modal>
 
       <Modal
         open={Boolean(confirm)}
         onClose={() => setConfirm(null)}
-        title={confirm?.kind === "restart" ? "重启引擎" : "停止引擎"}
+        title={confirm?.kind === "restart" ? t("engines.restartEngineTitle") : t("engines.stopEngineTitle")}
         width={410}
         footer={
           <>
             <Button variant="ghost" onClick={() => setConfirm(null)}>
-              取消
+              {t("engines.cancel")}
             </Button>
             <Button
               variant="danger"
@@ -504,15 +506,15 @@ export function EnginesPage() {
                 else void restart(confirm.engine);
               }}
             >
-              {confirm?.kind === "restart" ? "重启" : "停止"}
+              {confirm?.kind === "restart" ? t("engines.restart") : t("engines.stop")}
             </Button>
           </>
         }
       >
         <p className="text-[12.5px] leading-5 text-ink2">
           {confirm?.kind === "restart"
-            ? "重启会先停掉进程再重新加载权重，期间网关请求会失败。"
-            : "停止后网关请求会失败，直到再次启动。权重与 pack 不会被删除。"}
+            ? t("engines.restartWarning")
+            : t("engines.stopWarning")}
         </p>
       </Modal>
     </div>
@@ -598,6 +600,7 @@ function EngineRow({
   onOpenModels: (model?: string | null) => void;
   onSaved: () => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const runtime = engine.runtime;
   const running = runtimeRunning(runtime);
   const tone = runtimeTone(runtime.state);
@@ -627,10 +630,10 @@ function EngineRow({
               {engine.name}
             </h3>
             <span className="font-mono text-[11px] text-ink3">
-              {engine.installed ? `v${engine.installed.version}` : "未安装"}
+              {engine.installed ? `v${engine.installed.version}` : t("engines.notInstalled")}
             </span>
             {defaultIsHere ? (
-              <Pill className="h-[18px] px-1.5 text-[9.5px]">默认</Pill>
+              <Pill className="h-[18px] px-1.5 text-[9.5px]">{t("engines.defaultPill")}</Pill>
             ) : null}
             {engine.installed ? (
               <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink2">
@@ -646,7 +649,7 @@ function EngineRow({
                     style={{ backgroundColor: tone.color }}
                   />
                 )}
-                {runtime.auxiliary ? `图像服务 · ${tone.label}` : tone.label}
+                {runtime.auxiliary ? `${t("engines.imageService")} · ${tone.label}` : tone.label}
               </span>
             ) : null}
             {packIsHeadline && packUpdate ? (
@@ -655,21 +658,21 @@ function EngineRow({
                 onClick={onInstall}
                 title={
                   upstreamUpdate
-                    ? `上游 ${upstreamUpdate.version}；pack 归档 v${packUpdate}`
+                    ? t("engines.updateTitleBoth", { version: upstreamUpdate.version, pack: packUpdate })
                     : undefined
                 }
                 className="rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent transition-colors hover:brightness-95"
               >
-                pack v{packUpdate} 可更新
+                {t("engines.packUpdateBadge", { version: packUpdate })}
               </button>
             ) : upstreamUpdate ? (
               <button
                 type="button"
                 onClick={onInstall}
-                title={`上游 ${upstreamUpdate.version}；打开运行时面板查看安装选项`}
+                title={t("engines.upstreamTitle", { version: upstreamUpdate.version })}
                 className="rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent transition-colors hover:brightness-95"
               >
-                上游 v{upstreamUpdate.version}
+                {t("engines.upstreamBadge", { version: upstreamUpdate.version })}
               </button>
             ) : null}
           </div>
@@ -679,24 +682,24 @@ function EngineRow({
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink3">
             <span>{engine.license ?? "—"}</span>
             <span className="text-ink3/50">·</span>
-            <span>{engine.switchMode === "hot" ? "热切换模型" : "重启换模型"}</span>
+            <span>{engine.switchMode === "hot" ? t("engines.hotSwitch") : t("engines.restartSwitch")}</span>
             <span className="text-ink3/50">·</span>
             <span>
               {engine.installed
-                ? `${engine.models.length} 个模型 · ${bytes(localBytes)}`
-                : "未下载运行时"}
+                ? t("engines.modelsBytes", { count: engine.models.length, bytes: bytes(localBytes) })
+                : t("engines.runtimeNotDownloaded")}
             </span>
             <span className="text-ink3/50">·</span>
             <span className="font-mono">
               {running && runtime.port
                 ? `127.0.0.1:${runtime.port}`
-                : `端口 ${engine.configuredPort ?? engine.defaultPort}`}
+                : t("engines.portLabel", { port: engine.configuredPort ?? engine.defaultPort })}
             </span>
             {upstreamRow?.error ? (
               <>
                 <span className="text-ink3/50">·</span>
-                <span className="text-warn" title={`上游检查失败：${upstreamRow.error}`}>
-                  上游检查失败
+                <span className="text-warn" title={t("engines.upstreamCheckFailedTitle", { error: upstreamRow.error })}>
+                  {t("engines.upstreamCheckFailed")}
                 </span>
               </>
             ) : null}
@@ -707,27 +710,27 @@ function EngineRow({
                 <Icon name="chip" size={11} className="shrink-0" />
                 <span className="truncate">
                   {runtime.auxiliary
-                    ? "图像辅助进程"
+                    ? t("engines.imageHelper")
                     : runtime.model
                       ? displayModel(runtime.model)
-                      : "未加载模型"}
+                      : t("engines.noModelLoaded")}
                 </span>
               </span>
               {runtime.startedAt ? (
-                <span className="num">已运行 {uptime(runtime.startedAt)}</span>
+                <span className="num">{t("engines.uptimeLabel", { uptime: uptime(runtime.startedAt) })}</span>
               ) : null}
               {runtime.memoryBytes ? (
-                <span className="num">内存 {memory(runtime.memoryBytes)}</span>
+                <span className="num">{t("engines.memoryLabel", { memory: memory(runtime.memoryBytes) })}</span>
               ) : null}
               {runtime.activeRequests != null ? (
                 <span className="num">
-                  {runtime.activeRequests} 个请求
-                  {runtime.waitingRequests ? ` · ${runtime.waitingRequests} 排队` : ""}
+                  {runtime.activeRequests} {t("engines.requestCount")}
+                  {runtime.waitingRequests ? ` · ${t("engines.queuedCount", { count: runtime.waitingRequests })}` : ""}
                 </span>
               ) : null}
               {runtime.contextWindow && runtime.contextTokens != null ? (
                 <span className="num">
-                  上下文 {Math.round((runtime.contextTokens / runtime.contextWindow) * 100)}%
+                  {t("engines.contextUsage", { percent: Math.round((runtime.contextTokens / runtime.contextWindow) * 100) })}
                 </span>
               ) : null}
               <LiveRate runtime={runtime} />
@@ -753,7 +756,7 @@ function EngineRow({
                 }
                 onClick={running ? onStop : onStart}
               >
-                {running ? "停止" : "启动"}
+                {running ? t("engines.stop") : t("engines.start")}
               </Button>
               <Button
                 size="xs"
@@ -761,52 +764,52 @@ function EngineRow({
                 icon="sliders"
                 onClick={onToggle}
               >
-                {expanded ? "收起" : "配置"}
+                {expanded ? t("engines.collapse") : t("engines.configure")}
               </Button>
               <div className="relative" ref={menuOpen ? menuRef : undefined}>
                 <IconButton
                   size="iconXs"
                   variant="secondary"
                   icon="more"
-                  label="更多"
+                  label={t("engines.more")}
                   onClick={onToggleMenu}
                 />
                 <Popover
                   open={menuOpen}
                   className="absolute right-0 top-[30px] z-30 w-[186px]"
                 >
-                  <MenuItem icon="play" label="启动" onClick={menuAction(onStart)} />
-                  <MenuItem icon="stop" label="停止" onClick={menuAction(onStop)} />
-                  <MenuItem icon="refresh" label="重启" onClick={menuAction(onRestart)} />
+                  <MenuItem icon="play" label={t("engines.start")} onClick={menuAction(onStart)} />
+                  <MenuItem icon="stop" label={t("engines.stop")} onClick={menuAction(onStop)} />
+                  <MenuItem icon="refresh" label={t("engines.restart")} onClick={menuAction(onRestart)} />
                   <MenuDivider />
-                  <MenuItem icon="pin" label="设为默认" onClick={menuAction(onSetDefault)} />
+                  <MenuItem icon="pin" label={t("engines.setDefault")} onClick={menuAction(onSetDefault)} />
                   <MenuItem
                     icon="download"
-                    label="安装 / 更新运行时…"
+                    label={t("engines.installOrUpdate")}
                     onClick={menuAction(onInstall)}
                   />
                   <MenuItem
                     icon="models"
-                    label="打开模型库"
+                    label={t("engines.openModelLibrary")}
                     onClick={menuAction(() => onOpenModels(null))}
                   />
                   {engine.installed?.removable ? (
                     <MenuItem
                       icon="trash"
-                      label="卸载运行时…"
+                      label={t("engines.uninstallRuntimeMenu")}
                       danger
                       onClick={menuAction(onUninstall)}
                     />
                   ) : null}
-                  <MenuItem icon="folder" label="显示 pack" onClick={menuAction(onReveal)} />
-                  <MenuItem icon="external" label="上游仓库" onClick={menuAction(onExternal)} />
-                  <MenuItem icon="logs" label="查看日志" onClick={menuAction(onLogs)} />
+                  <MenuItem icon="folder" label={t("engines.revealPack")} onClick={menuAction(onReveal)} />
+                  <MenuItem icon="external" label={t("engines.upstreamRepo")} onClick={menuAction(onExternal)} />
+                  <MenuItem icon="logs" label={t("engines.viewLogs")} onClick={menuAction(onLogs)} />
                 </Popover>
               </div>
             </>
           ) : (
             <Button size="xs" variant="primary" icon="download" onClick={onInstall}>
-              下载运行时
+              {t("engines.downloadRuntime")}
             </Button>
           )}
         </div>
@@ -830,7 +833,11 @@ function EngineRow({
 }
 
 function LiveRate({ runtime }: { runtime: EngineView["runtime"] }) {
-  const live = runtime.throughput?.liveDecodeTps ?? null;
+  // 与共享解码管线同一道门控：只认按时间实测过的窗口速率
+  // （liveDecodeMeasured）；MTPLX 的 latest 是上一请求终值，不当实时速度。
+  const throughput = runtime.throughput;
+  const live =
+    throughput?.liveDecodeMeasured === true ? throughput.liveDecodeTps : null;
   if (!live || live <= 0) return null;
   return (
     <span className="inline-flex items-center gap-1 font-mono text-accent">
@@ -861,6 +868,7 @@ function EngineDetail({
   onOpenModels: (model?: string | null) => void;
   onSaved: () => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const [tuning, setTuning] = useState<Tuning>(engine.tuning ?? {});
   const [port, setPort] = useState(String(engine.configuredPort ?? engine.defaultPort));
@@ -888,7 +896,7 @@ function EngineDetail({
     const counts = new Map<string, number>();
     for (const model of engine.models) {
       for (const capability of model.capabilities) {
-        const label = CAPABILITY_LABELS[capability];
+        const label = CAPABILITY_LABEL_KEYS[capability];
         if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
       }
     }
@@ -923,7 +931,7 @@ function EngineDetail({
         tuning,
       });
       applyResult(result);
-      toast("success", "引擎配置已保存，下次启动生效");
+      toast("success", t("engines.configSaved"));
       await onSaved();
     } catch (error) {
       toast("error", errorMessage(error));
@@ -943,7 +951,7 @@ function EngineDetail({
         tuning: {},
       });
       applyResult(result);
-      toast("success", "启动参数已恢复推荐默认值");
+      toast("success", t("engines.argsReset"));
       await onSaved();
     } catch (error) {
       toast("error", errorMessage(error));
@@ -956,25 +964,25 @@ function EngineDetail({
     <div className="border-t border-line pb-5 pt-4 sm:ml-[54px]">
       <div className="grid grid-cols-1 gap-x-10 gap-y-6 lg:grid-cols-2">
         <section>
-          <DetailHeading title="进程" meta="保存后下次启动生效" />
+          <DetailHeading title={t("engines.process")} meta={t("engines.effectiveNextStart")} />
           <div className="divide-y divide-line/60">
             <ConfigRow
-              title="启用"
-              detail="关闭后不会出现在选择与自动启动里"
+              title={t("engines.enable")}
+              detail={t("engines.enableDetail")}
               control={
-                <Switch checked={enabled} onChange={setEnabled} label="启用" />
+                <Switch checked={enabled} onChange={setEnabled} label={t("engines.enable")} />
               }
             />
             <ConfigRow
-              title="自动启动"
-              detail="应用启动时拉起这个引擎"
+              title={t("engines.autoStart")}
+              detail={t("engines.autoStartDetail")}
               control={
-                <Switch checked={autoStart} onChange={setAutoStart} label="自动启动" />
+                <Switch checked={autoStart} onChange={setAutoStart} label={t("engines.autoStart")} />
               }
             />
             <ConfigRow
-              title="首选端口"
-              detail={`默认 ${engine.defaultPort}，端口冲突时自动顺延`}
+              title={t("engines.preferredPort")}
+              detail={t("engines.preferredPortDetail", { port: engine.defaultPort })}
               control={
                 <Input
                   value={port}
@@ -987,10 +995,11 @@ function EngineDetail({
 
           <section className="mt-5">
             <DetailHeading
-              title="本地模型"
-              meta={`${engine.models.length} 个 · ${bytes(
-                engine.models.reduce((sum, model) => sum + model.bytes, 0),
-              )}`}
+              title={t("engines.localModels")}
+              meta={t("engines.localModelsMeta", {
+                count: engine.models.length,
+                bytes: bytes(engine.models.reduce((sum, model) => sum + model.bytes, 0)),
+              })}
               action={
                 <Button
                   size="xs"
@@ -998,7 +1007,7 @@ function EngineDetail({
                   icon="chevronRight"
                   onClick={() => onOpenModels(null)}
                 >
-                  管理
+                  {t("engines.manage")}
                 </Button>
               }
             />
@@ -1010,7 +1019,7 @@ function EngineDetail({
                       key={label}
                       className="inline-flex h-[20px] items-center rounded-full border border-line px-1.5 text-[9.5px] text-ink3"
                     >
-                      {label} {count}
+                      {t(label)} {count}
                     </span>
                   ))}
                 </div>
@@ -1040,25 +1049,25 @@ function EngineDetail({
                     onClick={() => onOpenModels(null)}
                     className="mt-1.5 text-[10px] text-ink3 transition-colors hover:text-ink"
                   >
-                    还有 {engine.models.length - recentModels.length} 个模型 →
+                    {t("engines.moreModels", { count: engine.models.length - recentModels.length })}
                   </button>
                 ) : null}
               </>
             ) : (
               <div className="border-t border-line/60 py-4 text-[10.5px] leading-4 text-ink3">
-                还没有权重。去模型库下载一个，或从下面的运行时面板检查更新。
+                {t("engines.noWeights")}
               </div>
             )}
           </section>
         </section>
 
         <section>
-          <DetailHeading title="启动参数" meta="留空交给引擎默认值" />
+          <DetailHeading title={t("engines.launchArgs")} meta={t("engines.launchArgsMeta")} />
           <div className="space-y-4">
             {groups.map((group) => (
-              <div key={group.title}>
+              <div key={group.titleKey}>
                 <div className="text-[9.5px] font-semibold uppercase tracking-[0.08em] text-ink3">
-                  {group.title}
+                  {t(group.titleKey)}
                 </div>
                 <div className="mt-0.5 divide-y divide-line/60">
                   {group.rows.map((row) => (
@@ -1076,38 +1085,37 @@ function EngineDetail({
             ))}
           </div>
           <p className="mt-2 text-[10px] leading-4 text-ink3">
-            这些是进程级参数，换模型或重启后生效。上下文窗口、思考预算等属于权重的参数，
-            在模型库的模型详情里按模型设置。
+            {t("engines.launchArgsNote")}
           </p>
         </section>
       </div>
 
       <div className="sticky bottom-0 z-10 mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-canvas/95 pb-2 pt-3 backdrop-blur-sm">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-ink3">
-          <span>运行时</span>
+          <span>{t("engines.runtime")}</span>
           <span className="font-mono text-ink2">v{engine.installed?.version ?? "—"}</span>
           <span className="text-ink3/50">·</span>
           <span>{engine.installed?.source ?? "—"}</span>
           {packUpdate ? (
             <>
               <span className="text-ink3/50">·</span>
-              <span className="text-accent">pack v{packUpdate} 可用</span>
+              <span className="text-accent">{t("engines.packAvailable", { version: packUpdate })}</span>
             </>
           ) : null}
           {upstreamUpdate ? (
             <>
               <span className="text-ink3/50">·</span>
-              <span className="text-accent">上游 v{upstreamUpdate.version}</span>
+              <span className="text-accent">{t("engines.upstreamBadge", { version: upstreamUpdate.version })}</span>
             </>
           ) : null}
           <span className="text-ink3/50">·</span>
-          <span>保存后下次启动生效</span>
+          <span>{t("engines.effectiveNextStart")}</span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {dirty ? (
             <span className="mr-0.5 inline-flex items-center gap-1 text-[10px] text-accent">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-              未保存
+              {t("engines.unsaved")}
             </span>
           ) : null}
           <Button
@@ -1116,7 +1124,7 @@ function EngineDetail({
             disabled={busy}
             onClick={() => void reset()}
           >
-            恢复参数默认
+            {t("engines.restoreDefaults")}
           </Button>
           <Button
             size="xs"
@@ -1125,10 +1133,10 @@ function EngineDetail({
             disabled={!dirty}
             onClick={() => void save()}
           >
-            保存
+            {t("engines.save")}
           </Button>
           <Button size="xs" variant="secondary" icon="download" onClick={onInstall}>
-            {packUpdate || upstreamUpdate ? "安装更新" : "运行时版本"}
+            {packUpdate || upstreamUpdate ? t("engines.installUpdates") : t("engines.runtimeVersion")}
           </Button>
           <Button size="xs" variant="ghost" icon="folder" onClick={onReveal}>
             pack
@@ -1140,11 +1148,11 @@ function EngineDetail({
             disabled={!engine.upstreamRepository}
             onClick={onExternal}
           >
-            上游
+            {t("engines.upstream")}
           </Button>
           {engine.installed?.removable ? (
             <Button size="xs" variant="danger" icon="trash" onClick={onUninstall}>
-              卸载
+              {t("engines.uninstall")}
             </Button>
           ) : null}
         </div>
@@ -1195,14 +1203,14 @@ function ConfigRow({
 
 interface TuningRow {
   key: keyof Tuning;
-  title: string;
-  detail: string;
+  titleKey: string;
+  detailKey: string;
   type: "bool" | "text" | "number";
   placeholder?: string;
 }
 
 interface TuningGroup {
-  title: string;
+  titleKey: string;
   rows: TuningRow[];
 }
 
@@ -1210,46 +1218,46 @@ function tuningGroups(engine: string): TuningGroup[] {
   const groups: TuningGroup[] = [];
   if (engine === "splash") {
     groups.push({
-      title: "加速与内存",
+      titleKey: "engines.tuningAccelTitle",
       rows: [
-        { key: "dflash", title: "DFlash2 草稿", detail: "随主模型一起解析；关闭后没有投机加速", type: "bool" },
-        { key: "pleSsdOffload", title: "PLE 表流式读取", detail: "把几十 GB 的 n-gram 表留在 SSD", type: "bool" },
-        { key: "pleMemory", title: "PLE 内存预算", detail: "例如 2G；留空跟随开关", type: "text", placeholder: "2G" },
-        { key: "maxMemory", title: "最大内存", detail: "例如 24G", type: "text", placeholder: "24G" },
-        { key: "idleReleaseOff", title: "常驻权重", detail: "空闲时不释放权重", type: "bool" },
+        { key: "dflash", titleKey: "engines.dflashTitle", detailKey: "engines.dflashDetail", type: "bool" },
+        { key: "pleSsdOffload", titleKey: "engines.pleSsdOffloadTitle", detailKey: "engines.pleSsdOffloadDetail", type: "bool" },
+        { key: "pleMemory", titleKey: "engines.pleMemoryTitle", detailKey: "engines.pleMemoryDetail", type: "text", placeholder: "2G" },
+        { key: "maxMemory", titleKey: "engines.maxMemoryTitle", detailKey: "engines.maxMemoryDetail", type: "text", placeholder: "24G" },
+        { key: "idleReleaseOff", titleKey: "engines.idleReleaseOffTitle", detailKey: "engines.idleReleaseOffDetail", type: "bool" },
       ],
     });
     groups.push({
-      title: "上下文与视觉",
+      titleKey: "engines.tuningContextTitle",
       rows: [
-        { key: "maxContext", title: "最大上下文", detail: "例如 256K", type: "text", placeholder: "256K" },
-        { key: "languageOnly", title: "仅语言", detail: "跳过视觉装配", type: "bool" },
+        { key: "maxContext", titleKey: "engines.maxContextTitle", detailKey: "engines.maxContextDetail", type: "text", placeholder: "256K" },
+        { key: "languageOnly", titleKey: "engines.languageOnlyTitle", detailKey: "engines.languageOnlyDetail", type: "bool" },
       ],
     });
   }
   if (engine === "mtplx") {
     groups.push({
-      title: "投机解码",
+      titleKey: "engines.tuningSpecTitle",
       rows: [
-        { key: "mtp", title: "MTP", detail: "关闭后退化为普通 AR", type: "bool" },
-        { key: "loadMtp", title: "预加载 MTP 头", detail: "首个请求不必再等头部加载", type: "bool" },
-        { key: "mtpQuantBits", title: "MTP 量化位数", detail: "例如 4；留空跟随引擎", type: "number", placeholder: "4" },
+        { key: "mtp", titleKey: "engines.mtpTitle", detailKey: "engines.mtpDetailMtplx", type: "bool" },
+        { key: "loadMtp", titleKey: "engines.loadMtpTitle", detailKey: "engines.loadMtpDetail", type: "bool" },
+        { key: "mtpQuantBits", titleKey: "engines.mtpQuantBitsTitle", detailKey: "engines.mtpQuantBitsDetail", type: "number", placeholder: "4" },
       ],
     });
   }
   if (engine === "mlx-serve") {
     groups.push({
-      title: "投机解码",
+      titleKey: "engines.tuningSpecTitle",
       rows: [
-        { key: "mtp", title: "MTP", detail: "引擎支持的模型才生效", type: "bool" },
+        { key: "mtp", titleKey: "engines.mtpTitle", detailKey: "engines.mtpDetailMlx", type: "bool" },
       ],
     });
   }
   groups.push({
-    title: "缓存与附加",
+    titleKey: "engines.tuningCacheTitle",
     rows: [
-      { key: "prefixCacheDiskGb", title: "落盘前缀缓存", detail: "GB；0 关闭，留空跟随引擎", type: "number", placeholder: "20" },
-      { key: "extraArguments", title: "附加参数", detail: "按 shell 规则分词，直接追加到启动命令", type: "text", placeholder: "--flag value" },
+      { key: "prefixCacheDiskGb", titleKey: "engines.prefixCacheDiskGbTitle", detailKey: "engines.prefixCacheDiskGbDetail", type: "number", placeholder: "20" },
+      { key: "extraArguments", titleKey: "engines.extraArgumentsTitle", detailKey: "engines.extraArgumentsDetail", type: "text", placeholder: "--flag value" },
     ],
   });
   return groups;
@@ -1264,16 +1272,17 @@ function ConfigField({
   tuning: Tuning;
   onChange: (patch: Partial<Tuning>) => void;
 }) {
+  const { t } = useTranslation();
   if (row.type === "bool") {
     return (
       <ConfigRow
-        title={row.title}
-        detail={row.detail}
+        title={t(row.titleKey)}
+        detail={t(row.detailKey)}
         control={
           <Switch
             checked={tuning[row.key] === true}
             onChange={(next) => onChange({ [row.key]: next } as Partial<Tuning>)}
-            label={row.title}
+            label={t(row.titleKey)}
           />
         }
       />
@@ -1304,8 +1313,8 @@ function ConfigField({
   if (wide) {
     return (
       <div className="py-2.5">
-        <div className="text-[11.5px] font-medium text-ink2">{row.title}</div>
-        <div className="mt-0.5 text-[10px] leading-4 text-ink3">{row.detail}</div>
+        <div className="text-[11.5px] font-medium text-ink2">{t(row.titleKey)}</div>
+        <div className="mt-0.5 text-[10px] leading-4 text-ink3">{t(row.detailKey)}</div>
         {input}
       </div>
     );
@@ -1313,8 +1322,8 @@ function ConfigField({
   return (
     <div className="flex items-center justify-between gap-4 py-2.5">
       <div className="min-w-0">
-        <div className="text-[11.5px] font-medium text-ink2">{row.title}</div>
-        <div className="mt-0.5 text-[10px] leading-4 text-ink3">{row.detail}</div>
+        <div className="text-[11.5px] font-medium text-ink2">{t(row.titleKey)}</div>
+        <div className="mt-0.5 text-[10px] leading-4 text-ink3">{t(row.detailKey)}</div>
       </div>
       <div className="shrink-0">{input}</div>
     </div>
@@ -1383,6 +1392,7 @@ function PackSheet({
   onCancel: (id: string) => void;
   onOpenExternal: (url: string) => void;
 }) {
+  const { t } = useTranslation();
   const releases = engine && index ? index.engines[engine.id] ?? [] : [];
   const installed = new Set(
     engine?.installedVersions.map((pack) => pack.version) ?? [],
@@ -1422,19 +1432,19 @@ function PackSheet({
     <Modal
       open={Boolean(engine)}
       onClose={onClose}
-      title={`${engine.name} 运行时`}
+      title={t("engines.packSheetTitle", { name: engine.name })}
       width={560}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            关闭
+            {t("engines.close")}
           </Button>
           <Button variant="ghost" icon="refresh" onClick={onReload}>
-            重新检查
+            {t("engines.recheck")}
           </Button>
           {active ? (
             <Button variant="danger" onClick={() => onCancel(active.id)}>
-              取消安装
+              {t("engines.cancelInstall")}
             </Button>
           ) : upstreamOnly && noInstallable && upstreamPage ? (
             <Button
@@ -1442,7 +1452,7 @@ function PackSheet({
               icon="external"
               onClick={() => onOpenExternal(upstreamPage)}
             >
-              查看上游 v{upstream?.latest?.version}
+              {t("engines.viewUpstream", { version: upstream?.latest?.version })}
             </Button>
           ) : (
             <Button
@@ -1460,7 +1470,7 @@ function PackSheet({
                 }
               }}
             >
-              {installed.has(selected) ? "已安装" : "安装"}
+              {installed.has(selected) ? t("engines.installed") : t("engines.install")}
             </Button>
           )}
         </>
@@ -1470,9 +1480,9 @@ function PackSheet({
         <div className="rounded-[9px] border border-line bg-well/50 px-3 py-2 text-[10px] leading-4 text-ink3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <Icon name="folder" size={11} />
-            <span>索引来源：</span>
+            <span>{t("engines.indexSource")}</span>
             <span className="min-w-0 selectable break-all font-mono">
-              {index?.source ?? "读取中…"}
+              {index?.source ?? t("engines.loadingIndex")}
             </span>
             {index?.updatedAt ? (
               <span className="num ml-auto shrink-0">
@@ -1489,8 +1499,7 @@ function PackSheet({
             <p className="mt-1 text-warn">{index.sourceNote}</p>
           ) : null}
           <p className="mt-1">
-            归档先校验 SHA-256 再解包；安装写入支持目录的 engines/{engine.id}/&lt;version&gt;。
-            pack 不随应用打包。
+            {t("engines.archiveNote", { id: engine.id })}
           </p>
         </div>
 
@@ -1505,7 +1514,7 @@ function PackSheet({
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10.5px] font-semibold text-ink">GitHub 上游</span>
+                  <span className="text-[10.5px] font-semibold text-ink">{t("engines.githubUpstream")}</span>
                   {upstream.latest ? (
                     <>
                       <span className="font-mono text-[11px] text-ink">
@@ -1513,21 +1522,21 @@ function PackSheet({
                       </span>
                       {upstream.latest.prerelease ? (
                         <Pill tone="warn" className="h-[17px] px-1.5 text-[8.5px]">
-                          预发布
+                          {t("engines.prerelease")}
                         </Pill>
                       ) : null}
                       {upstream.status === "update" ? (
                         <Pill tone="accent" className="h-[17px] px-1.5 text-[8.5px]">
-                          比已装新
+                          {t("engines.newerThanInstalled")}
                         </Pill>
                       ) : upstream.status === "current" ? (
                         <Pill tone="accent" className="h-[17px] px-1.5 text-[8.5px]">
-                          已最新
+                          {t("engines.upToDate")}
                         </Pill>
                       ) : null}
                     </>
                   ) : (
-                    <span className="text-[10px] text-ink3">没有读到发布记录</span>
+                    <span className="text-[10px] text-ink3">{t("engines.noReleases")}</span>
                   )}
                 </div>
                 {upstream.latest?.title ? (
@@ -1538,13 +1547,12 @@ function PackSheet({
                 <div className="mt-0.5 text-[9.5px] leading-4 text-ink3">
                   {upstreamOnly ? (
                     <span className="text-warn">
-                      上游 v{upstream.latest?.version} 还没有配套 pack 归档，应用内暂不能安装；
-                      可先查看 Release，等 flashCat 更新 pack 索引后再安装。
+                      {t("engines.upstreamNoPack", { version: upstream.latest?.version })}
                     </span>
                   ) : (
                     <>
-                      上游只做版本比对；应用内安装仍使用 pack 索引归档。
-                      {upstream.cached ? "（缓存结果）" : ""}
+                      {t("engines.upstreamCompareNote")}
+                      {upstream.cached ? t("engines.cachedResult") : ""}
                     </>
                   )}
                 </div>
@@ -1570,7 +1578,7 @@ function PackSheet({
 
         {engine.installedVersions.length ? (
           <div>
-            <div className="mb-1 text-[10.5px] font-medium text-ink3">已安装</div>
+            <div className="mb-1 text-[10.5px] font-medium text-ink3">{t("engines.installed")}</div>
             <div className="flex flex-wrap gap-1">
               {engine.installedVersions.map((pack) => (
                 <span
@@ -1587,13 +1595,13 @@ function PackSheet({
 
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <span className="text-[10.5px] font-medium text-ink3">可安装版本</span>
-            <span className="font-mono text-[9.5px] text-ink3">{releases.length} 个</span>
+            <span className="text-[10.5px] font-medium text-ink3">{t("engines.installableVersions")}</span>
+            <span className="font-mono text-[9.5px] text-ink3">{t("engines.releaseCount", { count: releases.length })}</span>
           </div>
           <div className="max-h-[300px] space-y-1 overflow-y-auto pr-1">
             {releases.length === 0 ? (
               <div className="rounded-[9px] border border-dashed border-line px-3 py-6 text-center text-[10.5px] text-ink3">
-                索引里没有这个引擎的归档。
+                {t("engines.noArchives")}
               </div>
             ) : (
               releases.map((release) => {
@@ -1629,12 +1637,12 @@ function PackSheet({
                         </span>
                         {isInstalled ? (
                           <Pill tone="neutral" className="h-[17px] px-1.5 text-[8.5px]">
-                            已安装
+                            {t("engines.installed")}
                           </Pill>
                         ) : null}
                         {release.version === releases[0]?.version ? (
                           <Pill tone="accent" className="h-[17px] px-1.5 text-[8.5px]">
-                            {upstreamOnly ? "索引最新" : "最新"}
+                            {upstreamOnly ? t("engines.indexLatest") : t("engines.latest")}
                           </Pill>
                         ) : null}
                         {release.minMacos ? (

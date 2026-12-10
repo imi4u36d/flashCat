@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
+import i18n from "../i18n";
 import type { Settings } from "./types";
 
 export type ThinkingLevel = "off" | "low" | "medium" | "high" | "xhigh";
@@ -13,12 +14,12 @@ export interface ThinkingLevelMeta {
 }
 
 export const THINKING_LEVELS: readonly ThinkingLevelMeta[] = [
-  { id: "off", index: 0, label: "关闭", detail: "关闭思考，直接作答" },
-  { id: "low", index: 1, label: "低", detail: "轻度推理，快速响应" },
-  { id: "medium", index: 2, label: "中", detail: "均衡深度与速度" },
-  { id: "high", index: 3, label: "高", detail: "深度推理，适合难题" },
-  { id: "xhigh", index: 4, label: "极高", detail: "极致思考，全力推演" },
-] as const;
+  { id: "off", index: 0, get label() { return i18n.t("app.thinkOff"); }, get detail() { return i18n.t("app.thinkOffDetail"); } },
+  { id: "low", index: 1, get label() { return i18n.t("app.thinkLow"); }, get detail() { return i18n.t("app.thinkLowDetail"); } },
+  { id: "medium", index: 2, get label() { return i18n.t("app.thinkMedium"); }, get detail() { return i18n.t("app.thinkMediumDetail"); } },
+  { id: "high", index: 3, get label() { return i18n.t("app.thinkHigh"); }, get detail() { return i18n.t("app.thinkHighDetail"); } },
+  { id: "xhigh", index: 4, get label() { return i18n.t("app.thinkXhigh"); }, get detail() { return i18n.t("app.thinkXhighDetail"); } },
+];
 
 export const THINKING_MAX_INDEX = 4;
 

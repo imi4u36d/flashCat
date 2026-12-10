@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 
 import { FamilyMark } from "../components/FamilyMark";
 import { isImageModel, isSpeechModel } from "../lib/capabilities";
@@ -35,7 +36,6 @@ import {
   tokensShort,
   uptime,
 } from "../lib/format";
-import { resolveFamily } from "../lib/modelFamily";
 import {
   appendSeriesPoint,
   buildSevenDayActivity,
@@ -47,7 +47,6 @@ import {
 import type {
   ActiveProgress,
   ChatThread,
-  EngineThroughput,
   MetricsSnapshot,
   RequestRecord,
 } from "../lib/types";
@@ -55,8 +54,10 @@ import { useApp } from "../store";
 
 type RequestFilter = "all" | "chat" | "api";
 
-const METRICS_POLL_MS = 800;
-const LIVE_TICK_MS = 600;
+// 概览的实时轮询统一为一秒一拍：解码读数由 store 的共享管线驱动，
+// 米器与曲线采样跟同一节奏。
+const METRICS_POLL_MS = 1000;
+const LIVE_TICK_MS = 1000;
 
 function tokenPair(done: number, total: number): string {
   if (total >= 100000) {
@@ -66,6 +67,7 @@ function tokenPair(done: number, total: number): string {
 }
 
 export function OverviewPage() {
+  const { t } = useTranslation();
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
   const settings = useApp((state) => state.snapshot?.settings);
   const gateway = useApp((state) => state.snapshot?.gateway);
@@ -74,7 +76,10 @@ export function OverviewPage() {
   const snapshotMetrics = useApp((state) => state.snapshot?.metrics);
   const selectedEngineId = useApp((state) => state.selectedEngine);
   const selectedModel = useApp((state) => state.selectedModel);
-  const liveDecodeTps = useApp((state) => state.liveDecodeTps);
+  const engineThroughput = useApp((state) => state.engineThroughput);
+  // 解码速率读 store 的共享稳定管线（每秒一拍，EMA + 断流保持）：
+  // 顶栏渲染的是同一份，两处数字与节奏始终同步。
+  const decodeLive = useApp((state) => state.liveDecodeRate);
   const setPage = useApp((state) => state.setPage);
   const openSettingsSection = useApp((state) => state.openSettingsSection);
   const switchModel = useApp((state) => state.switchModel);
@@ -83,7 +88,6 @@ export function OverviewPage() {
 
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null);
   const [metricsAtMs, setMetricsAtMs] = useState<number>(() => Date.now());
-  const [throughput, setThroughput] = useState<EngineThroughput | null>(null);
   const [prefillSeries, setPrefillSeries] = useState<SparkPoint[]>([]);
   const [decodeSeries, setDecodeSeries] = useState<SparkPoint[]>([]);
   const [filter, setFilter] = useState<RequestFilter>("all");
@@ -190,58 +194,27 @@ export function OverviewPage() {
     : 0;
   const waitingCount = running
     ? Math.max(
-        throughput?.waitingRequests ?? 0,
+        engineThroughput?.waitingRequests ?? 0,
         runtime?.throughput?.waitingRequests ?? 0,
         runtime?.waitingRequests ?? 0,
       )
     : 0;
   const busy = running && (activeCount > 0 || waitingCount > 0);
 
-  useEffect(() => {
-    if (!engine || !running || !busy) {
-      setThroughput(null);
-      return;
-    }
-    let alive = true;
-    const tick = async () => {
-      try {
-        const next = await api.engineThroughput(engine.id);
-        if (alive && next) setThroughput(next);
-      } catch {
-        // Transient probe failure during relaunch is harmless.
-      }
-    };
-    void tick();
-    const timer = window.setInterval(tick, LIVE_TICK_MS);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [engine?.id, running, busy]);
-
-  const effectiveThroughput = busy ? (throughput ?? runtime?.throughput ?? null) : null;
+  const effectiveThroughput = busy ? (engineThroughput ?? runtime?.throughput ?? null) : null;
 
   // Prefill keeps its last measurement after the request moves on to decode:
   // the engine's `current_prefill_batch` still holds it, so the card shows the
   // number without the LIVE badge instead of falling back to "—".
   const lastPrefillTps =
     runtime?.state === "ready"
-      ? ((throughput ?? runtime?.throughput)?.lastPrefillTps ?? null)
+      ? ((engineThroughput ?? runtime?.throughput)?.lastPrefillTps ?? null)
       : null;
 
   const rawPrefillLive = effectiveThroughput?.livePrefillTps ?? null;
-  const rawDecodeLive =
-    (effectiveThroughput?.liveDecodeTps ?? 0) > 0
-      ? effectiveThroughput!.liveDecodeTps
-      : liveDecodeTps !== null && liveDecodeTps > 0.05
-        ? liveDecodeTps
-        : live.liveTps > 0.05
-          ? live.liveTps
-          : null;
 
   const resetKey = `${engine?.id ?? ""}::${model ?? ""}::${running ? "1" : "0"}`;
   const prefillLive = useStabilizedLiveRate(rawPrefillLive, busy, resetKey, 1200);
-  const decodeLive = useStabilizedLiveRate(rawDecodeLive, busy, resetKey, 1200);
 
   // Reset series cleanly when switching engine or model.
   useEffect(() => {
@@ -435,7 +408,7 @@ export function OverviewPage() {
         : filter === "api"
           ? doneRows.filter((row) => row.dialect !== "chat")
           : doneRows;
-    return list.slice(0, 8);
+    return list;
   }, [doneRows, filter]);
 
   const sevenDays = useMemo(
@@ -461,11 +434,8 @@ export function OverviewPage() {
     gateway.baseUrl || `http://127.0.0.1:${gatewayPort}/v1`;
   const gatewayClaude = gatewayBase.replace(/\/v1\/?$/, "");
 
-  const family = model ? resolveFamily(model, selectedRow?.family) : null;
-  const accent =
-    family && family.id !== "other"
-      ? `var(${family.colorVar})`
-      : engine?.accent || "var(--accent)";
+  // 数据视觉与英雄区环境光统一跟随主题色；家族色只出现在家族徽标/标记（FamilyMark）。
+  const accent = "var(--accent)";
 
   const quant = selectedRow?.quantization ?? modelQuant(model);
   const modelSize =
@@ -477,9 +447,9 @@ export function OverviewPage() {
     modelSize,
     chipLabel,
     running && runUptime
-      ? `已运行 ${runUptime}`
+      ? t("overview.uptime", { uptime: runUptime })
       : earliestCreatedAt
-        ? `自 ${dateKey(earliestCreatedAt)} 起`
+        ? t("overview.since", { date: dateKey(earliestCreatedAt) })
         : null,
   ].filter(Boolean) as string[];
 
@@ -497,7 +467,7 @@ export function OverviewPage() {
         ? "active"
         : "idle";
 
-  const heroColor =
+  const statusColor =
     phaseLive === "prefill"
       ? "var(--info)"
       : phaseLive === "decode"
@@ -507,7 +477,7 @@ export function OverviewPage() {
           : isFailed
             ? "var(--bad)"
             : isReady
-              ? accent
+              ? "var(--good)"
               : "var(--ink3)";
 
   const handleStart = async () => {
@@ -518,7 +488,7 @@ export function OverviewPage() {
     setPowerBusy(true);
     try {
       await api.startEngine(engine.id, model);
-      toast("info", `${engine.name} 正在启动`);
+      toast("info", t("overview.engineStarting", { name: engine.name }));
     } catch (error) {
       toast("error", errorMessage(error));
     } finally {
@@ -536,10 +506,10 @@ export function OverviewPage() {
       const payload = (await response.json()) as { data?: unknown[] };
       const elapsed = Math.max(1, Math.round(performance.now() - started));
       setGatewayLatencyMs(elapsed);
-      toast("success", `网关可用 · ${payload.data?.length ?? 0} 个模型 (${elapsed} ms)`);
+      toast("success", t("overview.gatewayOk", { count: payload.data?.length ?? 0, ms: elapsed }));
     } catch (error) {
       setGatewayLatencyMs(null);
-      toast("error", `网关测试失败：${errorMessage(error)}`);
+      toast("error", t("overview.gatewayFail", { error: errorMessage(error) }));
     } finally {
       setTestingGateway(false);
     }
@@ -547,16 +517,16 @@ export function OverviewPage() {
 
   const statusText =
     phaseLive === "prefill"
-      ? "预填充中"
+      ? t("overview.statusPrefill")
       : phaseLive === "decode"
-        ? "解码中"
+        ? t("overview.statusDecode")
         : isReady
-          ? "运行中"
+          ? t("overview.statusRunning")
           : isStarting && runtime
             ? stateLabel(runtime.state)
             : isFailed && runtime
               ? stateLabel(runtime.state)
-              : "未启动";
+              : t("overview.statusStopped");
 
   const memoryBytes = running ? (runtime?.memoryBytes ?? null) : null;
   const totalMem = runtime?.unifiedMemoryBytes || hardware.memoryBytes;
@@ -582,7 +552,7 @@ export function OverviewPage() {
               phaseLive !== "idle" || isReady ? "overview-aura-live" : "opacity-35",
             )}
             style={{
-              background: `radial-gradient(closest-side, color-mix(in oklab, ${heroColor} ${
+              background: `radial-gradient(closest-side, color-mix(in oklab, ${accent} ${
                 phaseLive !== "idle" ? "18%" : isReady ? "12%" : "6%"
               }, transparent), transparent 72%)`,
             }}
@@ -595,7 +565,7 @@ export function OverviewPage() {
                 style={{
                   boxShadow:
                     running || phaseLive !== "idle"
-                      ? `0 0 0 1px color-mix(in oklab, ${heroColor} 32%, transparent), 0 8px 22px -10px color-mix(in oklab, ${heroColor} 55%, transparent)`
+                      ? `0 0 0 1px color-mix(in oklab, ${accent} 32%, transparent), 0 8px 22px -10px color-mix(in oklab, ${accent} 55%, transparent)`
                       : "0 0 0 1px var(--line)",
                   background: "var(--canvas)",
                 }}
@@ -622,22 +592,18 @@ export function OverviewPage() {
                       model ? "text-ink" : "text-ink3",
                     )}
                   >
-                    {model ? displayModel(model) : engine ? "未选择模型" : "未安装引擎"}
+                    {model ? displayModel(model) : engine ? t("overview.noModelSelected") : t("overview.noEngineInstalled")}
                   </h1>
                   <span
                     className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium leading-none transition-colors duration-300"
                     style={{
-                      color: isFailed
-                        ? "var(--bad)"
-                        : phaseLive === "idle" && !isReady && !isStarting
-                          ? "var(--ink3)"
-                          : heroColor,
-                      borderColor: `color-mix(in oklab, ${heroColor} 26%, transparent)`,
-                      background: `color-mix(in oklab, ${heroColor} 10%, transparent)`,
+                      color: statusColor,
+                      borderColor: `color-mix(in oklab, ${statusColor} 26%, transparent)`,
+                      background: `color-mix(in oklab, ${statusColor} 10%, transparent)`,
                     }}
                   >
                     {phaseLive !== "idle" || isReady || isStarting ? (
-                      <PulseDot color={heroColor} size={5.5} active />
+                      <PulseDot color={statusColor} size={5.5} active />
                     ) : (
                       <span
                         className="h-1.5 w-1.5 rounded-full"
@@ -683,7 +649,7 @@ export function OverviewPage() {
                   icon="chat"
                   onClick={() => setPage("chat")}
                 >
-                  去对话
+                  {t("overview.goChat")}
                 </Button>
               ) : (
                 <Button
@@ -693,7 +659,7 @@ export function OverviewPage() {
                   loading={powerBusy}
                   onClick={() => void handleStart()}
                 >
-                  {engine ? "启动引擎" : "配置引擎"}
+                  {engine ? t("overview.startEngine") : t("overview.configureEngine")}
                 </Button>
               )}
               {engine ? (
@@ -715,7 +681,7 @@ export function OverviewPage() {
                       setModelMenuOpen((value) => !value);
                     }}
                   >
-                    切换模型
+                    {t("overview.switchModel")}
                   </Button>
                 </div>
               ) : null}
@@ -735,12 +701,12 @@ export function OverviewPage() {
                         }}
                       >
                         <div className="px-2 pb-1 pt-0.5 text-[10.5px] font-medium tracking-[0.04em] text-ink3">
-                          切换到
+                          {t("overview.switchTo")}
                         </div>
                         <div className="max-h-[320px] overflow-y-auto">
                           {modelGroups.length === 0 ? (
                             <div className="px-2 py-2 text-[11.5px] text-ink3">
-                              所有引擎都还没有可对话的模型
+                              {t("overview.noChatModels")}
                             </div>
                           ) : (
                             modelGroups.map((group, index) => {
@@ -766,7 +732,7 @@ export function OverviewPage() {
                                     </span>
                                     {isCurrentEngine ? (
                                       <span className="ml-auto shrink-0 rounded-[5px] bg-well px-1.5 py-px text-[9.5px]">
-                                        当前
+                                        {t("overview.current")}
                                       </span>
                                     ) : null}
                                   </div>
@@ -806,7 +772,7 @@ export function OverviewPage() {
                                         ) : null}
                                         {switching ? (
                                           <span className="shrink-0 text-[10px] text-ink3">
-                                            切换中…
+                                            {t("overview.switching")}
                                           </span>
                                         ) : active ? (
                                           <Icon
@@ -831,17 +797,6 @@ export function OverviewPage() {
             </div>
           </div>
 
-          {/* 底部流光能量条：在流式生成或预填充时优雅点亮 */}
-          <div
-            aria-hidden="true"
-            className={cx(
-              "overview-energy-bar pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] transition-opacity duration-500",
-              phaseLive !== "idle" ? "opacity-100" : "opacity-0",
-            )}
-            style={{
-              backgroundImage: `linear-gradient(90deg, transparent 0%, color-mix(in oklab, ${heroColor} 35%, transparent) 25%, ${heroColor} 50%, color-mix(in oklab, ${heroColor} 35%, transparent) 75%, transparent 100%)`,
-            }}
-          />
         </section>
 
         {/* 2. 双主遥测大卡：预填充 & 解码 */}
@@ -855,14 +810,14 @@ export function OverviewPage() {
                 <span
                   className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px]"
                   style={{
-                    color: "var(--info)",
-                    background: "color-mix(in oklab, var(--info) 12%, transparent)",
+                    color: "var(--accent)",
+                    background: "color-mix(in oklab, var(--accent) 12%, transparent)",
                   }}
                 >
                   <Icon name="bolt" size={13} />
                 </span>
-                <span className="text-[12.5px] font-medium text-ink2">预填充速率</span>
-                {prefill.isLive ? <LiveBadge color="var(--info)" /> : null}
+                <span className="text-[12.5px] font-medium text-ink2">{t("overview.prefillRate")}</span>
+                {prefill.isLive ? <LiveBadge color="var(--accent)" /> : null}
               </div>
             </div>
 
@@ -883,7 +838,7 @@ export function OverviewPage() {
                 // squeezing the header forced the title and this chip to wrap,
                 // and their width changed every poll, so the card flickered.
                 <span className="num ml-auto min-w-0 truncate text-[10.5px] font-medium text-ink3">
-                  待处理 {tokens(prefill.pendingTokens)} tok
+                  {t("overview.pendingTokens", { count: tokens(prefill.pendingTokens) })}
                 </span>
               ) : null}
             </div>
@@ -891,7 +846,7 @@ export function OverviewPage() {
             <div className="mt-2">
               <Sparkline
                 points={prefillSeries}
-                color="var(--info)"
+                color="var(--accent)"
                 height={36}
                 live={prefill.isLive}
                 formatValue={rate}
@@ -909,14 +864,14 @@ export function OverviewPage() {
                 <span
                   className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px]"
                   style={{
-                    color: "var(--good)",
-                    background: "color-mix(in oklab, var(--good) 12%, transparent)",
+                    color: "var(--accent)",
+                    background: "color-mix(in oklab, var(--accent) 12%, transparent)",
                   }}
                 >
                   <Icon name="pulse" size={13} />
                 </span>
-                <span className="text-[12.5px] font-medium text-ink2">解码速率</span>
-                {decode.isLive ? <LiveBadge color="var(--good)" /> : null}
+                <span className="text-[12.5px] font-medium text-ink2">{t("overview.decodeRate")}</span>
+                {decode.isLive ? <LiveBadge color="var(--accent)" /> : null}
               </div>
             </div>
 
@@ -937,7 +892,7 @@ export function OverviewPage() {
             <div className="mt-2">
               <Sparkline
                 points={decodeSeries}
-                color="var(--good)"
+                color="var(--accent)"
                 height={36}
                 live={decode.isLive}
                 formatValue={rate}
@@ -951,7 +906,7 @@ export function OverviewPage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-[12px] font-medium text-ink3">上下文占用</div>
+                <div className="text-[12px] font-medium text-ink3">{t("overview.contextUsage")}</div>
                 <div className="mt-2 flex items-baseline gap-1.5">
                   <span
                     className={cx(
@@ -970,7 +925,7 @@ export function OverviewPage() {
                       ? `${tokens(contextUsed)} / ${tokensShort(ceiling)}`
                       : contextUsed > 0
                         ? "tokens"
-                        : "未占用"}
+                        : t("overview.unoccupied")}
                   </span>
                 </div>
               </div>
@@ -990,7 +945,7 @@ export function OverviewPage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-[12px] font-medium text-ink3">内存占用</div>
+                <div className="text-[12px] font-medium text-ink3">{t("overview.memoryUsage")}</div>
                 <div className="mt-2 flex items-baseline gap-1.5">
                   <span
                     className={cx(
@@ -1008,7 +963,7 @@ export function OverviewPage() {
                 </div>
                 {running && runtime?.peakMemoryBytes ? (
                   <div className="num mt-1 text-[10.5px] text-ink3">
-                    峰值 {memory(runtime.peakMemoryBytes)}
+                    {t("overview.peakMemory", { value: memory(runtime.peakMemoryBytes) })}
                   </div>
                 ) : null}
               </div>
@@ -1036,7 +991,7 @@ export function OverviewPage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-[12px] font-medium text-ink3">KV 缓存</div>
+                <div className="text-[12px] font-medium text-ink3">{t("overview.kvCache")}</div>
                 <div className="mt-2 flex items-baseline gap-1.5">
                   <span
                     className={cx(
@@ -1065,7 +1020,7 @@ export function OverviewPage() {
         </div>
 
         {/* 4. 下半区工作台分栏 */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-rows-[260px_minmax(0,1fr)]">
           {/* 左列：活跃会话 + 最近请求 */}
           <div className="flex min-h-0 min-w-0 flex-col gap-3 lg:contents">
             {/* 活跃会话 */}
@@ -1073,15 +1028,15 @@ export function OverviewPage() {
               className="overview-card flex min-h-0 flex-col overflow-hidden rounded-[14px] px-4 py-3 lg:col-start-1 lg:row-start-1"
             >
               <SectionTitle
-                title="活跃会话"
+                title={t("overview.activeSessions")}
                 meta={
                   activeRows.length > 0 ? (
                     <span className="inline-flex items-center gap-1.5 text-good">
                       <PulseDot color="var(--good)" size={5} active />
-                      <span className="num">{activeRows.length} 个进行中</span>
+                      <span className="num">{t("overview.inProgress", { count: activeRows.length })}</span>
                     </span>
                   ) : (
-                    <span>{running ? "待命" : "空闲"}</span>
+                    <span>{running ? t("overview.standingBy") : t("overview.idle")}</span>
                   )
                 }
               />
@@ -1089,16 +1044,18 @@ export function OverviewPage() {
               {activeRows.length === 0 ? (
                 <div className="mt-2 flex min-h-[64px] flex-1 flex-col items-center justify-center gap-1 rounded-[10px] border border-dashed border-line py-5 text-center">
                   <span className="text-[12px] text-ink3">
-                    {running ? "暂无进行中的请求，等待对话或接口调用" : "引擎当前未启动"}
+                    {running ? t("overview.noActiveRequests") : t("overview.engineNotRunning")}
                   </span>
                   <span className="num text-[10.5px] text-ink3/70">
-                    今日 {todayUsage?.requests ?? 0} 次请求 ·{" "}
-                    {tokens(todayUsage?.totalTokens ?? 0)} tok ·{" "}
-                    127.0.0.1:{gatewayPort}
+                    {t("overview.todaySummary", {
+                      requests: todayUsage?.requests ?? 0,
+                      tokens: tokens(todayUsage?.totalTokens ?? 0),
+                      port: gatewayPort,
+                    })}
                   </span>
                 </div>
               ) : (
-                <div className="mt-2 flex max-h-[110px] min-h-0 flex-1 flex-col divide-y divide-line/60 overflow-hidden">
+                <div className="mt-2 flex max-h-[110px] min-h-0 flex-1 flex-col divide-y divide-line/60 overflow-y-auto overflow-x-hidden lg:max-h-none">
                   {activeRows.map((row) => (
                     <ActiveRequestRow key={row.id} row={row} />
                   ))}
@@ -1111,10 +1068,10 @@ export function OverviewPage() {
               className="overview-card flex min-h-0 flex-1 flex-col rounded-[14px] px-4 py-3 lg:col-start-1 lg:row-start-2"
             >
               <SectionTitle
-                title="最近请求"
+                title={t("overview.recentRequests")}
                 meta={
                   doneRows.length > 0 ? (
-                    <span className="num">{doneRows.length} 条记录</span>
+                    <span className="num">{t("overview.recordCount", { count: doneRows.length })}</span>
                   ) : undefined
                 }
                 actions={
@@ -1123,9 +1080,9 @@ export function OverviewPage() {
                     value={filter}
                     onChange={setFilter}
                     options={[
-                      { value: "all", label: "全部" },
-                      { value: "chat", label: "对话" },
-                      { value: "api", label: "接口" },
+                      { value: "all", label: t("overview.filterAll") },
+                      { value: "chat", label: t("overview.filterChat") },
+                      { value: "api", label: t("overview.filterApi") },
                     ]}
                   />
                 }
@@ -1133,36 +1090,18 @@ export function OverviewPage() {
 
               {filteredDone.length === 0 ? (
                 <div className="mt-2 flex flex-1 items-center justify-center rounded-[10px] border border-dashed border-line py-6 text-center text-[12px] text-ink3">
-                  暂无匹配的请求记录
+                  {t("overview.noRequests")}
                 </div>
               ) : (
-                <div className="mt-2 flex min-h-0 flex-1 flex-col divide-y divide-line/60 overflow-hidden">
-                  {filteredDone.map((row) => (
-                    <DoneRequestRow key={row.id} row={row} />
-                  ))}
-                </div>
+                <RecentRequestsList rows={filteredDone} />
               )}
             </section>
           </div>
 
-          {/* 右列：本机接口 + 近 7 日活跃与运行环境 */}
+          {/* 右列：近 7 日活跃与运行环境 + 本机接口 */}
           <aside className="flex min-h-0 min-w-0 flex-col gap-3 lg:contents">
             <section
-              className="overview-card flex min-h-0 flex-col rounded-[14px] px-4 py-3 lg:col-start-2 lg:row-start-1"
-            >
-              <EndpointSection
-                base={gatewayBase}
-                claude={gatewayClaude}
-                running={gateway.running}
-                latencyMs={gatewayLatencyMs}
-                testing={testingGateway}
-                onTest={gateway.running ? () => void testGateway() : undefined}
-                onSnippets={() => setSnippetsOpen(true)}
-              />
-            </section>
-
-            <section
-              className="overview-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] px-4 py-3 lg:col-start-2 lg:row-start-2"
+              className="overview-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] px-4 py-3 lg:col-start-2 lg:row-start-1"
             >
               <ActivityAndEnvCard
                 days={sevenDays}
@@ -1172,6 +1111,20 @@ export function OverviewPage() {
                 cpuCores={hardware.cpuCores}
                 totalMemory={hardware.memoryBytes}
                 accent={accent}
+              />
+            </section>
+
+            <section
+              className="overview-card flex min-h-0 flex-col overflow-hidden rounded-[14px] px-4 py-3 lg:col-start-2 lg:row-start-2"
+            >
+              <EndpointSection
+                base={gatewayBase}
+                claude={gatewayClaude}
+                running={gateway.running}
+                latencyMs={gatewayLatencyMs}
+                testing={testingGateway}
+                onTest={gateway.running ? () => void testGateway() : undefined}
+                onSnippets={() => setSnippetsOpen(true)}
               />
             </section>
           </aside>
@@ -1220,6 +1173,7 @@ function SectionTitle({
 }
 
 function LiveBadge({ color }: { color: string }) {
+  const { t } = useTranslation();
   return (
     <span
       className="inline-flex shrink-0 items-center gap-1 rounded-full px-[6px] py-[2px] text-[10px] font-medium leading-none"
@@ -1232,7 +1186,7 @@ function LiveBadge({ color }: { color: string }) {
         className="h-1.5 w-1.5 rounded-full breathing-dot"
         style={{ background: color }}
       />
-      实时
+      {t("overview.live")}
     </span>
   );
 }
@@ -1323,6 +1277,8 @@ type ActiveRow = {
   promptProcessed: number | null;
   decodeTps: number | null;
   prefillTps: number | null;
+  /// 预填充剩余秒数：剩余 token ÷ 预填速率，减去距上次上报的漂移时间。
+  prefillRemaining: number | null;
   tokens: number;
 };
 
@@ -1354,6 +1310,23 @@ function buildActiveRows(
       processed !== null
         ? Math.min(1, processed / total)
         : null;
+    let prefillRemaining: number | null = null;
+    if (
+      phase === "prefill" &&
+      total > 0 &&
+      processed !== null &&
+      processed > 0 &&
+      row.elapsed > 0
+    ) {
+      const rate =
+        livePrefillTps !== null && livePrefillTps > 0
+          ? livePrefillTps
+          : processed / row.elapsed;
+      prefillRemaining = Math.max(
+        0,
+        (total - processed) / rate - elapsedDriftSeconds,
+      );
+    }
     const decodeTps =
       phase === "decode"
         ? decodeRows === 1 && liveDecodeTps !== null && liveDecodeTps > 0
@@ -1378,6 +1351,7 @@ function buildActiveRows(
         phase === "prefill" && livePrefillTps !== null && livePrefillTps > 0
           ? livePrefillTps
           : null,
+      prefillRemaining,
       tokens: row.tokens,
     };
   });
@@ -1411,10 +1385,10 @@ function buildDoneRows(recent: RequestRecord[]): DoneRow[] {
 
 const phaseMeta: Record<
   ActiveRow["phase"],
-  { label: string; color: string }
+  { labelKey: string; color: string }
 > = {
-  prefill: { label: "预填", color: "var(--info)" },
-  decode: { label: "解码", color: "var(--good)" },
+  prefill: { labelKey: "overview.phasePrefill", color: "var(--info)" },
+  decode: { labelKey: "overview.phaseDecode", color: "var(--good)" },
 };
 
 function dialectTint(dialect: string): string {
@@ -1424,12 +1398,17 @@ function dialectTint(dialect: string): string {
 }
 
 function ActiveRequestRow({ row }: { row: ActiveRow }) {
+  const { t } = useTranslation();
   const meta = phaseMeta[row.phase];
   const tint = dialectTint(row.protocol);
   const rawSpeed = row.phase === "prefill" ? row.prefillTps : row.decodeTps;
   const animatedSpeed = useAnimatedNumber(rawSpeed, 220);
   const speedText = animatedSpeed ? `${rate(animatedSpeed)} tok/s` : "—";
   const elapsedText = duration(row.elapsed);
+  const countdownText =
+    row.phase === "prefill" && row.prefillRemaining !== null
+      ? t("overview.remaining", { time: duration(row.prefillRemaining) })
+      : null;
 
   const progress =
     row.phase === "prefill"
@@ -1437,7 +1416,9 @@ function ActiveRequestRow({ row }: { row: ActiveRow }) {
         row.promptProcessed !== null &&
         row.promptTokens !== null
         ? {
-            left: `预填充 ${tokenPair(row.promptProcessed, row.promptTokens)}`,
+            left: t("overview.prefillProgress", {
+              pair: tokenPair(row.promptProcessed, row.promptTokens),
+            }),
             right: `${Math.round(row.prefillShare * 100)}%`,
             share: row.prefillShare,
             color: "var(--info)",
@@ -1446,9 +1427,11 @@ function ActiveRequestRow({ row }: { row: ActiveRow }) {
         : {
             left:
               row.promptTokens !== null && row.promptTokens > 0
-                ? `预填充中 · ${row.promptEstimated ? "约 " : ""}${tokens(row.promptTokens)} tok`
-                : "预填充中",
-            right: "等待首字",
+                ? row.promptEstimated
+                  ? t("overview.prefillingApprox", { tokens: tokens(row.promptTokens) })
+                  : t("overview.prefillingTokens", { tokens: tokens(row.promptTokens) })
+                : t("overview.prefilling"),
+            right: t("overview.waitingFirstToken"),
             share: null,
             color: "var(--info)",
             drifting: true,
@@ -1458,12 +1441,15 @@ function ActiveRequestRow({ row }: { row: ActiveRow }) {
             !row.promptEstimated &&
             row.promptTokens !== null &&
             row.promptTokens > 0
-              ? `输入 ${tokens(row.promptTokens)} · 已生成 ${tokens(row.tokens)} tok`
-              : `已生成 ${tokens(row.tokens)} tok`,
+              ? t("overview.decodeProgress", {
+                  input: tokens(row.promptTokens),
+                  output: tokens(row.tokens),
+                })
+              : t("overview.generated", { tokens: tokens(row.tokens) }),
           right:
             row.firstTokenSeconds !== null
-              ? `首字 ${duration(row.firstTokenSeconds)}`
-              : "生成中",
+              ? t("overview.firstToken", { time: duration(row.firstTokenSeconds) })
+              : t("overview.generating"),
           share: null,
           color: "var(--good)",
           drifting: true,
@@ -1473,11 +1459,11 @@ function ActiveRequestRow({ row }: { row: ActiveRow }) {
     // 与「最近请求」同一套行样式：纯行 + 分隔线，不再给每条请求套彩色卡片；
     // 进度压成行底一条 2px 细线，细节挪进 title。
     <div
-      className="group relative -mx-2 grid h-[34px] items-center gap-2.5 rounded-[8px] px-2 transition-colors hover:bg-well/65"
+      className="group relative -mx-2 grid h-[34px] shrink-0 items-center gap-2.5 rounded-[8px] px-2 transition-colors hover:bg-well/65"
       style={{
         gridTemplateColumns: "12px 40px 44px minmax(0,1fr) 84px 64px",
       }}
-      title={`${progress.left} · ${progress.right} · 已耗时 ${elapsedText}`}
+      title={`${progress.left} · ${progress.right} · ${countdownText ?? t("overview.elapsed", { time: elapsedText })}`}
     >
       <span className="flex items-center justify-center">
         <span
@@ -1493,7 +1479,7 @@ function ActiveRequestRow({ row }: { row: ActiveRow }) {
             background: `color-mix(in oklab, ${meta.color} 10%, transparent)`,
           }}
         >
-          {meta.label}
+          {t(meta.labelKey)}
         </span>
       </span>
       <span>
@@ -1519,7 +1505,7 @@ function ActiveRequestRow({ row }: { row: ActiveRow }) {
         {speedText}
       </span>
       <span className="num truncate text-right text-[10.5px] text-ink3/75">
-        {elapsedText}
+        {countdownText ?? elapsedText}
       </span>
       <span className="absolute inset-x-2 bottom-0 h-[2px] overflow-hidden rounded-full bg-well">
         {progress.drifting ? (
@@ -1543,7 +1529,99 @@ function ActiveRequestRow({ row }: { row: ActiveRow }) {
   );
 }
 
-function DoneRequestRow({ row }: { row: DoneRow }) {
+// 最近请求的行高与动画时长：CSS 的 request-row-in/out 关键帧用同样的
+// 34px / 260ms，改这里时记得同步 index.css。
+const REQUEST_ROW_HEIGHT = 34;
+const REQUEST_ROW_ANIM_MS = 260;
+
+// 最近请求不再滚动：卡片高度跟着窗口走，量出可用高度后按整行裁剪。
+// 新请求从顶部渐入并撑开高度、把列表平滑下推；高度不够时被挤出的行
+// 会再挂载一会儿做渐出动画，然后卸载。
+function RecentRequestsList({ rows }: { rows: DoneRow[] }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [capacity, setCapacity] = useState<number | null>(null);
+  const [exiting, setExiting] = useState<DoneRow[]>([]);
+  const exitTimers = useRef(new Map<string, number>());
+  const prevVisibleIds = useRef<string[]>([]);
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () =>
+      setCapacity(Math.max(0, Math.floor(el.clientHeight / REQUEST_ROW_HEIGHT)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      for (const timer of exitTimers.current.values()) {
+        window.clearTimeout(timer);
+      }
+      exitTimers.current.clear();
+    };
+  }, []);
+
+  const visible = useMemo(
+    () => (capacity === null ? rows : rows.slice(0, capacity)),
+    [rows, capacity],
+  );
+
+  // 曾在屏幕内、又被更新请求挤出去的行：保留挂载做渐出，超时后移除。
+  // 首次量高前跳过，避免初始裁剪触发一批虚假的渐出。
+  useLayoutEffect(() => {
+    if (capacity === null) return;
+    const visibleIds = visible.map((row) => row.id);
+    const inRows = new Set(rows.map((row) => row.id));
+    const squeezed = prevVisibleIds.current.filter(
+      (id) => inRows.has(id) && !visibleIds.includes(id),
+    );
+    prevVisibleIds.current = visibleIds;
+    if (squeezed.length === 0) return;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const fresh = squeezed
+      .map((id) => byId.get(id))
+      .filter((row): row is DoneRow => row !== undefined);
+    if (fresh.length === 0) return;
+    setExiting((prev) => {
+      const known = new Set(prev.map((row) => row.id));
+      return [...prev, ...fresh.filter((row) => !known.has(row.id))];
+    });
+    for (const row of fresh) {
+      if (exitTimers.current.has(row.id)) continue;
+      const timer = window.setTimeout(() => {
+        exitTimers.current.delete(row.id);
+        setExiting((prev) => prev.filter((item) => item.id !== row.id));
+      }, REQUEST_ROW_ANIM_MS);
+      exitTimers.current.set(row.id, timer);
+    }
+  }, [rows, visible, capacity]);
+
+  const visibleIds = new Set(visible.map((row) => row.id));
+  return (
+    <div
+      ref={containerRef}
+      className="mt-2 flex min-h-0 flex-1 flex-col divide-y divide-line/60 overflow-hidden"
+    >
+      {visible.map((row) => (
+        <DoneRequestRow key={row.id} row={row} />
+      ))}
+      {exiting
+        .filter((row) => !visibleIds.has(row.id))
+        .map((row) => (
+          <DoneRequestRow key={row.id} row={row} exiting />
+        ))}
+    </div>
+  );
+}
+
+function DoneRequestRow({
+  row,
+  exiting = false,
+}: {
+  row: DoneRow;
+  exiting?: boolean;
+}) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const [copied, setCopied] = useState(false);
   const tint = dialectTint(row.dialect);
@@ -1551,8 +1629,12 @@ function DoneRequestRow({ row }: { row: DoneRow }) {
   const tpsText = row.decodeTps ? `${rate(row.decodeTps)} t/s` : "—";
   const summary = `${row.dialect} · ${row.model} · ${
     row.failed
-      ? "失败"
-      : `首字 ${ttftText} · 解码 ${tpsText} · 上下文 ${tokens(row.ctxTokens)}`
+      ? t("overview.failed")
+      : t("overview.requestSummary", {
+          ttft: ttftText,
+          tps: tpsText,
+          ctx: tokens(row.ctxTokens),
+        })
   }`;
 
   return (
@@ -1562,16 +1644,19 @@ function DoneRequestRow({ row }: { row: DoneRow }) {
         void copyText(summary).then((ok) => {
           if (ok) {
             setCopied(true);
-            toast("success", "请求摘要已复制");
+            toast("success", t("overview.summaryCopied"));
             window.setTimeout(() => setCopied(false), 1400);
           }
         });
       }}
-      className="group -mx-2 grid h-[34px] items-center gap-2.5 rounded-[8px] px-2 text-left transition-colors hover:bg-well/65 tactile"
+      className={cx(
+        "group -mx-2 grid h-[34px] shrink-0 items-center gap-2.5 rounded-[8px] px-2 text-left transition-colors hover:bg-well/65 tactile",
+        exiting ? "request-row-out" : "request-row-in",
+      )}
       style={{
         gridTemplateColumns: "12px 58px minmax(0,1fr) 54px 56px 52px 44px",
       }}
-      title="点击复制请求摘要"
+      title={t("overview.copySummaryHint")}
     >
       <span className="flex items-center justify-center">
         {copied ? (
@@ -1601,7 +1686,7 @@ function DoneRequestRow({ row }: { row: DoneRow }) {
         {ttftText}
       </span>
       <span className="num truncate text-right text-[10.5px] text-ink2">
-        {row.failed ? "失败" : tpsText}
+        {row.failed ? t("overview.failed") : tpsText}
       </span>
       <span className="num truncate text-right text-[10.5px] text-ink3">
         {row.failed ? "—" : tokens(row.ctxTokens)}
@@ -1632,10 +1717,11 @@ function EndpointSection({
   onTest?: () => void;
   onSnippets: () => void;
 }) {
+  const { t } = useTranslation();
   return (
-    <div>
+    <div className="flex h-full min-h-0 flex-col">
       <SectionTitle
-        title="本机接口"
+        title={t("overview.localApi")}
         meta={
           <span className="inline-flex items-center gap-1.5">
             {running ? (
@@ -1643,7 +1729,7 @@ function EndpointSection({
             ) : (
               <span className="h-1.5 w-1.5 rounded-full bg-ink3/45" />
             )}
-            <span>{running ? "运行中" : "未启动"}</span>
+            <span>{running ? t("overview.statusRunning") : t("overview.statusStopped")}</span>
             {latencyMs !== null ? (
               <span className="num rounded-full bg-[color-mix(in_oklab,var(--good)_12%,transparent)] px-1.5 py-0.5 text-[10px] font-medium text-good">
                 {latencyMs} ms
@@ -1653,11 +1739,11 @@ function EndpointSection({
         }
         actions={
           <>
-            <IconButton icon="terminal" label="调用片段" onClick={onSnippets} />
+            <IconButton icon="terminal" label={t("overview.snippets")} onClick={onSnippets} />
             {onTest ? (
               <IconButton
                 icon="pulse"
-                label="发送测试请求"
+                label={t("overview.testRequest")}
                 loading={testing}
                 onClick={onTest}
               />
@@ -1669,14 +1755,15 @@ function EndpointSection({
         <EndpointRow name="OpenAI" url={base} />
         <EndpointRow name="Claude" url={claude} />
       </div>
-      <p className="overview-compact-hide mt-2 text-[11px] leading-relaxed text-ink3">
-        同一端口兼容 OpenAI 与 Anthropic 协议，无需 API Key
+      <p className="overview-compact-hide mt-auto pt-2 text-[11px] leading-relaxed text-ink3">
+        {t("overview.endpointNote")}
       </p>
     </div>
   );
 }
 
 function EndpointRow({ name, url }: { name: string; url: string }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const [copied, setCopied] = useState(false);
   return (
@@ -1686,13 +1773,13 @@ function EndpointRow({ name, url }: { name: string; url: string }) {
         void copyText(url).then((ok) => {
           if (ok) {
             setCopied(true);
-            toast("success", "接口地址已复制");
+            toast("success", t("overview.endpointCopied"));
             window.setTimeout(() => setCopied(false), 1400);
           }
         });
       }}
       className="group -mx-2 flex h-8 w-[calc(100%+16px)] items-center gap-2 rounded-[8px] px-2 text-left transition-colors hover:bg-well/70 tactile"
-      title="点击复制接口地址"
+      title={t("overview.copyEndpointHint")}
     >
       <span className="w-14 shrink-0 text-[12px] font-medium text-ink">{name}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink2">
@@ -1731,6 +1818,7 @@ function ActivityAndEnvCard({
   totalMemory: number;
   accent: string;
 }) {
+  const { t } = useTranslation();
   const toast = useApp((state) => state.toast);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [copiedPort, setCopiedPort] = useState(false);
@@ -1758,16 +1846,22 @@ function ActivityAndEnvCard({
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex min-h-0 flex-1 flex-col">
         <SectionTitle
-          title="近 7 日活跃"
+          title={t("overview.weeklyActivity")}
           meta={
             activeDay ? (
               <span className="num text-ink2">
-                {activeDay.fullLabel} · {activeDay.requests} 次 ·{" "}
-                {tokens(activeDay.totalTokens)} tok
+                {t("overview.dayStats", {
+                  label: activeDay.fullLabel,
+                  requests: activeDay.requests,
+                  tokens: tokens(activeDay.totalTokens),
+                })}
               </span>
             ) : (
               <span className="num">
-                共 {total7dRequests} 次 · {tokens(total7dTokens)} tok
+                {t("overview.weekTotal", {
+                  requests: total7dRequests,
+                  tokens: tokens(total7dTokens),
+                })}
               </span>
             )
           }
@@ -1825,25 +1919,25 @@ function ActivityAndEnvCard({
 
       <div className="overview-compact-hide shrink-0 border-t border-line/70 pt-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-          <span className="text-ink3">运行环境</span>
+          <span className="text-ink3">{t("overview.runtimeEnv")}</span>
           <span className="num font-medium text-ink2">
             {engineName
               ? engineVersion
                 ? `${engineName} v${engineVersion}`
                 : engineName
-              : "未配置引擎"}
+              : t("overview.noEngineConfigured")}
           </span>
         </div>
 
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-          <span className="text-ink3">本机硬件</span>
+          <span className="text-ink3">{t("overview.hardware")}</span>
           <span className="num text-ink2">
-            {cpuCores} 核 · {gb(totalMemory)}
+            {t("overview.cpuMemory", { cores: cpuCores, memory: gb(totalMemory) })}
           </span>
         </div>
 
         <div className="mt-1.5 flex items-center justify-between gap-2 text-[11.5px]">
-          <span className="text-ink3">引擎端口</span>
+          <span className="text-ink3">{t("overview.enginePort")}</span>
           {port ? (
             <button
               type="button"
@@ -1851,13 +1945,13 @@ function ActivityAndEnvCard({
                 void copyText(`127.0.0.1:${port}`).then((ok) => {
                   if (ok) {
                     setCopiedPort(true);
-                    toast("success", "引擎端口已复制");
+                    toast("success", t("overview.portCopied"));
                     window.setTimeout(() => setCopiedPort(false), 1400);
                   }
                 });
               }}
               className="group inline-flex items-center gap-1.5 rounded-[6px] px-1.5 py-0.5 font-mono text-[11.5px] font-medium text-ink transition-colors hover:bg-well tactile"
-              title="点击复制引擎端口"
+              title={t("overview.copyPortHint")}
             >
               <span className="num">127.0.0.1:{port}</span>
               <Icon
@@ -1892,6 +1986,7 @@ function SnippetModal({
   claude: string;
   model: string;
 }) {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<"curl" | "python" | "claude">("curl");
   const curl = `curl ${base}/chat/completions \\
   -H 'Content-Type: application/json' \\
@@ -1915,7 +2010,7 @@ export ANTHROPIC_API_KEY="local"
 claude --model "${model}"`;
   const code = tab === "curl" ? curl : tab === "python" ? python : claudeCode;
   return (
-    <Modal open={open} onClose={onClose} title="网关调用片段" width={640}>
+    <Modal open={open} onClose={onClose} title={t("overview.snippetTitle")} width={640}>
       <div className="space-y-3">
         <Segmented
           size="sm"
@@ -1932,14 +2027,14 @@ claude --model "${model}"`;
             <span className="font-mono text-[10px] text-ink3">
               {tab === "python" ? "python" : "shell"}
             </span>
-            <CopyButton text={code} label="复制" size="sm" />
+            <CopyButton text={code} label={t("overview.copy")} size="sm" />
           </div>
           <pre className="selectable max-h-[320px] overflow-auto p-3 font-mono text-[11px] leading-5 text-ink">
             {code}
           </pre>
         </div>
         <p className="text-[10.5px] leading-4 text-ink3">
-          Anthropic 客户端把 Base URL 指向 `{claude}`，请求 `/v1/messages`；不需要 API Key。
+          {t("overview.anthropicNote", { base: claude })}
         </p>
       </div>
     </Modal>

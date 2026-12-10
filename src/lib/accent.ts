@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
+import i18n from "../i18n";
 /// The native app's accent presets and the derivation it uses for non-orange
 /// seeds. Keeping the same seed set and contrast targets is what makes the
 /// rewrite read as the same application instead of a lookalike.
@@ -140,7 +141,17 @@ function fit(
     });
     if (passes(candidate)) return candidate;
   }
-  return { r: 1, g: 1, b: 1 };
+  // A saturated seed (rose/indigo/violet in dark mode) can never reach the
+  // target by lightening at fixed saturation: the dark channels hold the
+  // luminance down. Mix toward white instead — luminance rises with the mix,
+  // the hue survives — rather than dropping to plain white, which would erase
+  // the accent's identity (charts and links went white with it).
+  const white: RGB = { r: 1, g: 1, b: 1 };
+  for (let step = 1; step < 50; step += 1) {
+    const candidate = blend(seed, white, 1 - step / 50);
+    if (passes(candidate)) return candidate;
+  }
+  return white;
 }
 
 function rgba(hex: number, alpha: number): string {
@@ -233,10 +244,10 @@ export function applyAccent(
 }
 
 export const accentPresets = [
-  { id: "iconOrange", label: "图标橙", color: "#ff862f" },
-  { id: "peach", label: "杏桃", color: "#fdba74" },
-  { id: "rose", label: "玫瑰", color: "#e11d48" },
-  { id: "teal", label: "青瓷", color: "#0d9488" },
-  { id: "indigo", label: "靛蓝", color: "#4f46e5" },
-  { id: "violet", label: "紫罗兰", color: "#7c3aed" },
+  { id: "iconOrange", get label() { return i18n.t("app.accentIconOrange"); }, color: "#ff862f" },
+  { id: "peach", get label() { return i18n.t("app.accentPeach"); }, color: "#fdba74" },
+  { id: "rose", get label() { return i18n.t("app.accentRose"); }, color: "#e11d48" },
+  { id: "teal", get label() { return i18n.t("app.accentTeal"); }, color: "#0d9488" },
+  { id: "indigo", get label() { return i18n.t("app.accentIndigo"); }, color: "#4f46e5" },
+  { id: "violet", get label() { return i18n.t("app.accentViolet"); }, color: "#7c3aed" },
 ];

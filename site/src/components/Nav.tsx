@@ -1,7 +1,6 @@
 import {LANGS, LANG_META, type Lang} from '../copy';
 import {useI18n} from '../i18n';
 import {LINKS} from '../data';
-import {MoonIcon, SunIcon} from './ui';
 
 const SECTIONS = [
   {code: '01', id: 'engines', key: 'engines'},
@@ -10,15 +9,7 @@ const SECTIONS = [
   {code: '04', id: 'api', key: 'api'},
 ] as const;
 
-export function Nav({
-  mode,
-  onToggleMode,
-  downloadUrl,
-}: {
-  mode: 'light' | 'dark';
-  onToggleMode: () => void;
-  downloadUrl: string;
-}) {
+export function Nav({downloadUrl}: {downloadUrl: string}) {
   const {lang, copy, setLang} = useI18n();
 
   return (
@@ -37,9 +28,6 @@ export function Nav({
           ))}
         </nav>
         <div className="nav-actions">
-          <button type="button" className="icon-btn" onClick={onToggleMode} aria-label={copy.ui.theme}>
-            {mode === 'dark' ? <SunIcon /> : <MoonIcon />}
-          </button>
           <select
             className="lang-select"
             value={lang}

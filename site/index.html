@@ -8,9 +8,8 @@
       name="description"
       content="在 Mac 上安装推理引擎、下载模型、对话，并把本机变成 OpenAI 与 Claude 接口。模型与数据留在本机。"
     />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#fbf9f6" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0c0a09" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#161412" />
     <meta property="og:title" content="flashCat — Mac 上的本地模型控制台" />
     <meta
       property="og:description"
@@ -46,12 +45,8 @@
     <script>
       (function () {
         try {
-          var mode = localStorage.getItem('flashxlab-mode');
-          if (mode !== 'light' && mode !== 'dark') {
-            mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-          }
-          document.documentElement.dataset.theme = mode;
-          document.documentElement.style.colorScheme = mode;
+          document.documentElement.dataset.theme = 'dark';
+          document.documentElement.style.colorScheme = 'dark';
           var seg = location.pathname.split('/').filter(Boolean)[0];
           if (seg === 'en') document.documentElement.lang = 'en';
           else if (seg === 'ja') document.documentElement.lang = 'ja';

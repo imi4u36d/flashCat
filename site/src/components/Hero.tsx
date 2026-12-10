@@ -4,7 +4,7 @@ import type {Release} from '../release';
 
 // 信号路径：客户端 → 网关 → 引擎 → 模型。包沿导线走一个来回，
 // 网关节点在包经过时脉冲一次——整站唯一的一段动画，说明数据流。
-const NODE_X = [26, 115, 205, 294];
+const NODE_X = [60, 240, 420, 600];
 
 export function Hero({release}: {release: Release}) {
   const {copy} = useI18n();
@@ -42,26 +42,26 @@ export function Hero({release}: {release: Release}) {
       <div className="path-wrap" data-reveal>
         <svg
           className="path-svg"
-          viewBox="0 0 320 66"
+          viewBox="0 0 640 120"
           role="img"
           aria-label={`${path.client} → ${path.gateway} → ${path.engine} → ${path.model}`}
         >
-          <path className="wire" d="M 26 26 H 294" />
-          <circle className="packet" r="3.5" cx="0" cy="0" />
+          <path className="wire" d="M 60 36 H 600" />
+          <circle className="packet" r="4" cx="0" cy="0" />
           {NODE_X.map((x, index) => (
             <g key={x}>
-              <circle className={index === 1 ? 'node node--hub' : 'node'} cx={x} cy="26" r={index === 1 ? 6 : 5} />
-              <text className="node-label" x={x} y="48" textAnchor="middle">
+              <circle className={index === 1 ? 'node node--hub' : 'node'} cx={x} cy="36" r={index === 1 ? 8 : 7} />
+              <text className="node-label" x={x} y="72" textAnchor="middle">
                 {[path.client, path.gateway, path.engine, path.model][index]}
               </text>
               {index === 1 ? (
-                <text className="node-value" x={x} y="60" textAnchor="middle">
+                <text className="node-value" x={x} y="96" textAnchor="middle">
                   {BASE_URL.replace(/^https?:\/\//, '').replace(/\/v1$/, '')}
                 </text>
               ) : null}
             </g>
           ))}
-          <circle className="node-pulse" cx={NODE_X[1]} cy="26" r="5" />
+          <circle className="node-pulse" cx={NODE_X[1]} cy="36" r="7" />
         </svg>
         <p className="path-caption">
           {path.client} → {path.gateway} → {path.engine} → {path.model}

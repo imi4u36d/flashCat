@@ -1,26 +1,6 @@
-/* flashXLab — living spec sheet. Paper light / warm dark, hairlines, mono codes. */
+/* flashXLab — living spec sheet. Dark only, hairlines, mono codes. */
 
 :root {
-  --bg: #fbfaf8;
-  --surface: #ffffff;
-  --fg: #1a1713;
-  --muted: #675f56;
-  --faint: #948b81;
-  --line: #e6e0d8;
-  --line-strong: #cfc7bd;
-  --accent: #c2410c;
-  --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
-  --code-bg: #191512;
-  --code-fg: #e8e1d8;
-  --radius: 10px;
-  --maxw: 1080px;
-  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Helvetica Neue',
-    'PingFang SC', 'Hiragino Sans', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
-  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-[data-theme='dark'] {
   --bg: #161412;
   --surface: #1d1a17;
   --fg: #f2ede6;
@@ -29,8 +9,15 @@
   --line: #322c26;
   --line-strong: #453e35;
   --accent: #ff9066;
+  --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
   --code-bg: #0e0c0a;
   --code-fg: #ece5dc;
+  --radius: 10px;
+  --maxw: 1080px;
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Helvetica Neue',
+    'PingFang SC', 'Hiragino Sans', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 *,
@@ -47,13 +34,14 @@ html {
 
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(1100px 460px at 50% -120px, color-mix(in oklab, var(--accent) 8%, transparent), transparent 70%),
+    var(--bg);
   color: var(--fg);
   font-family: var(--font);
   font-size: 15px;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
-  transition: background 0.3s var(--ease), color 0.3s var(--ease);
 }
 
 img {
@@ -178,25 +166,6 @@ button {
   gap: 10px;
 }
 
-.icon-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s;
-}
-
-.icon-btn:hover {
-  color: var(--fg);
-  border-color: var(--line-strong);
-}
-
 .lang-select {
   height: 30px;
   border: 1px solid var(--line);
@@ -316,9 +285,11 @@ button {
 }
 
 .path-svg {
-  width: 100%;
+  width: 640px;
+  max-width: 100%;
   height: auto;
   display: block;
+  margin: 0 auto;
 }
 
 .path-svg .wire {
@@ -339,19 +310,19 @@ button {
 
 .path-svg .node-label {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 13px;
   fill: var(--muted);
 }
 
 .path-svg .node-value {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 12px;
   fill: var(--faint);
 }
 
 .path-svg .packet {
   fill: var(--accent);
-  offset-path: path('M 26 26 H 294');
+  offset-path: path('M 60 36 H 600');
   offset-distance: 0%;
   animation: travel 3.2s linear infinite;
 }
@@ -385,18 +356,18 @@ button {
   0%,
   45% {
     opacity: 0;
-    r: 5;
+    r: 7;
   }
   55% {
     opacity: 0.7;
   }
   75% {
     opacity: 0;
-    r: 12;
+    r: 14;
   }
   100% {
     opacity: 0;
-    r: 12;
+    r: 14;
   }
 }
 

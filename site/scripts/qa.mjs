@@ -116,13 +116,6 @@ async function checkOverflow(page, label) {
   await page.waitForTimeout(250);
   await page.screenshot({path: `${OUT}/en-hero.png`});
 
-  // theme toggle flips data-theme (dark is the default)
-  await page.locator('.lang-select').selectOption('zh');
-  await page.locator('.nav-actions .icon-btn').first().click();
-  await page.waitForTimeout(250);
-  const theme = await page.getAttribute('html', 'data-theme');
-  if (theme !== 'light') problems.push(`theme toggle left theme=${theme}`);
-  await page.screenshot({path: `${OUT}/zh-light-full.png`, fullPage: true});
 
   await context.close();
 }

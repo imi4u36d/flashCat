@@ -16,7 +16,6 @@ export interface Copy {
   ui: {
     copy: string;
     copied: string;
-    theme: string;
     language: string;
     nav: string;
     live: string;
@@ -98,7 +97,6 @@ export const copy: Record<Lang, Copy> = {
     ui: {
       copy: '复制',
       copied: '已复制',
-      theme: '切换外观',
       language: '语言',
       nav: '章节导航',
       live: '实时',
@@ -207,7 +205,6 @@ export const copy: Record<Lang, Copy> = {
     ui: {
       copy: 'Copy',
       copied: 'Copied',
-      theme: 'Toggle appearance',
       language: 'Language',
       nav: 'Section navigation',
       live: 'live',
@@ -316,7 +313,6 @@ export const copy: Record<Lang, Copy> = {
     ui: {
       copy: 'コピー',
       copied: 'コピーしました',
-      theme: '外観の切り替え',
       language: '言語',
       nav: 'セクションナビ',
       live: 'ライブ',

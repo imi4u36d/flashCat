@@ -881,8 +881,16 @@ pub async fn send_chat_impl(
                 let completion = if outcome.completion_tokens > 0 {
                     outcome.completion_tokens
                 } else {
+                    // Fallback for engines without a usage block: the turn also
+                    // decoded every tool call's arguments, and a write call can
+                    // be a whole file.
                     estimate_tokens(&message.content)
                         + estimate_tokens(message.reasoning.as_deref().unwrap_or(""))
+                        + message
+                            .tool_calls
+                            .iter()
+                            .map(|call| estimate_tokens(&call.arguments))
+                            .sum::<u64>()
                 };
                 message.tokens_per_second = if completion > 0 {
                     Some(completion as f64 / decode)

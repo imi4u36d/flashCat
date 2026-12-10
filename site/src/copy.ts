@@ -30,6 +30,7 @@ export interface Copy {
     github: string;
     note: string;
     versionNote: string;
+    log: {label: string; value: string}[];
     path: {client: string; gateway: string; engine: string; model: string};
     imageAlt: string;
   };
@@ -118,6 +119,12 @@ export const copy: Record<Lang, Copy> = {
       github: 'GitHub',
       note: '免费，MIT 许可。',
       versionNote: '版本号实时读取 GitHub Releases',
+      log: [
+        {label: '网关', value: '127.0.0.1:9000'},
+        {label: '引擎', value: 'oMLX :8100'},
+        {label: '模型', value: 'Qwen3-30B-A3B-4bit'},
+        {label: '解码', value: '41.6 tok/s'},
+      ],
       path: {client: '客户端', gateway: '网关', engine: '引擎', model: '模型'},
       imageAlt: 'flashCat 概览页截图',
     },
@@ -226,6 +233,12 @@ export const copy: Record<Lang, Copy> = {
       github: 'GitHub',
       note: 'Free, MIT licensed.',
       versionNote: 'Version read live from GitHub Releases',
+      log: [
+        {label: 'gateway', value: '127.0.0.1:9000'},
+        {label: 'engine', value: 'oMLX :8100'},
+        {label: 'model', value: 'Qwen3-30B-A3B-4bit'},
+        {label: 'decode', value: '41.6 tok/s'},
+      ],
       path: {client: 'Client', gateway: 'Gateway', engine: 'Engine', model: 'Model'},
       imageAlt: 'flashCat overview screenshot',
     },
@@ -334,6 +347,12 @@ export const copy: Record<Lang, Copy> = {
       github: 'GitHub',
       note: '無料、MIT ライセンス。',
       versionNote: 'バージョンは GitHub Releases からリアルタイムに取得',
+      log: [
+        {label: 'ゲートウェイ', value: '127.0.0.1:9000'},
+        {label: 'エンジン', value: 'oMLX :8100'},
+        {label: 'モデル', value: 'Qwen3-30B-A3B-4bit'},
+        {label: 'デコード', value: '41.6 tok/s'},
+      ],
       path: {client: 'クライアント', gateway: 'ゲートウェイ', engine: 'エンジン', model: 'モデル'},
       imageAlt: 'flashCat 概要ページのスクリーンショット',
     },

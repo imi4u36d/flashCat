@@ -1,14 +1,45 @@
+import {useEffect, useState} from 'react';
 import {useI18n} from '../i18n';
 import {BASE_URL, LINKS} from '../data';
 import type {Release} from '../release';
 
 // 信号路径：客户端 → 网关 → 引擎 → 模型。包沿导线走一个来回，
-// 网关节点在包经过时脉冲一次——整站唯一的一段动画，说明数据流。
+// 网关节点在包经过时脉冲一次——整站唯一的一段循环动画，说明数据流。
 const NODE_X = [60, 240, 420, 600];
+
+// 启动日志逐字打出；reduced motion 下直接给全文。
+function TypedLog({line}: {line: string}) {
+  const [shown, setShown] = useState(0);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setShown(line.length);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setShown((count) => {
+        if (count >= line.length) {
+          window.clearInterval(timer);
+          return count;
+        }
+        return count + 1;
+      });
+    }, 22);
+    return () => window.clearInterval(timer);
+  }, [line]);
+
+  return (
+    <p className="log-line">
+      {line.slice(0, shown)}
+      {shown < line.length ? <span className="caret" aria-hidden="true" /> : null}
+    </p>
+  );
+}
 
 export function Hero({release}: {release: Release}) {
   const {copy} = useI18n();
   const path = copy.hero.path;
+  const logLine = copy.hero.log.map((item) => `${item.label} ${item.value}`).join(' · ');
 
   return (
     <section className="hero" id="top">
@@ -39,6 +70,10 @@ export function Hero({release}: {release: Release}) {
         <span>{copy.hero.note}</span>
         <span>{copy.hero.versionNote}</span>
       </p>
+      <div className="log-strip" data-reveal>
+        <span className="tag">{copy.ui.demo}</span>
+        <TypedLog line={logLine} />
+      </div>
       <div className="path-wrap" data-reveal>
         <svg
           className="path-svg"

@@ -8,18 +8,22 @@ export function Engines() {
   return (
     <section className="section" id="engines">
       <SectionHead code="01" title={copy.engines.title} lead={copy.engines.lead} />
-      <ul className="engine-list">
+      <div className="engine-grid">
         {ENGINES.map((engine, index) => (
-          <li className="engine-row" key={engine.id} data-reveal>
-            <span className="engine-name">{engine.name}</span>
-            <span className="engine-mode">
-              {engine.hot ? copy.engines.hot : copy.engines.restart}
-            </span>
-            <span className="engine-port">:{engine.port}</span>
+          <article className="engine-card" key={engine.id} data-reveal>
+            <div className="engine-slot">
+              <span>SLOT 0{index + 1}</span>
+              <span>{engine.hot ? copy.engines.hot : copy.engines.restart}</span>
+            </div>
+            <h3 className="engine-name">{engine.name}</h3>
             <p className="engine-body">{copy.engines.rows[index]}</p>
-          </li>
+            <div className="engine-meta">
+              <span>:{engine.port}</span>
+              <span className={engine.hot ? 'hot' : ''}>{engine.id}</span>
+            </div>
+          </article>
         ))}
-      </ul>
+      </div>
     </section>
   );
 }

@@ -42,49 +42,54 @@ export function Api() {
   return (
     <section className="section" id="api">
       <SectionHead code="04" title={copy.api.title} lead={copy.api.lead} />
-      <div className="copybar" data-reveal>
-        <span className="copybar-label">{copy.api.baseLabel}</span>
-        <code className="copybar-value">{BASE_URL}</code>
-        <button
-          type="button"
-          className="copy-button"
-          onClick={async () => {
-            if (await copyText(BASE_URL)) flash();
-          }}
-        >
-          {flashed ? copy.ui.copied : copy.ui.copy}
-        </button>
-      </div>
-      <table className="endpoint-table" data-reveal>
-        <tbody>
-          {copy.api.endpoints.map((endpoint) => (
-            <tr key={endpoint.path}>
-              <td>{endpoint.method}</td>
-              <td>{endpoint.path}</td>
-              <td>{endpoint.label}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="section-note" data-reveal>
-        {copy.api.clientsLabel}: {copy.api.clients.join(' · ')}
-      </p>
-      <div className="demo" data-reveal>
-        <div className="demo-bar">
-          <span className="tag">{copy.ui.demo}</span>
-          <span>POST /v1/chat/completions</span>
+      <div className="api-grid">
+        <div data-reveal>
+          <div className="copybar">
+            <span className="copybar-label">{copy.api.baseLabel}</span>
+            <code className="copybar-value">{BASE_URL}</code>
+            <button
+              type="button"
+              className="copy-button"
+              onClick={async () => {
+                if (await copyText(BASE_URL)) flash();
+              }}
+            >
+              {flashed ? copy.ui.copied : copy.ui.copy}
+            </button>
+          </div>
+          <table className="endpoint-table">
+            <tbody>
+              {copy.api.endpoints.map((endpoint) => (
+                <tr key={endpoint.path}>
+                  <td>{endpoint.method}</td>
+                  <td>{endpoint.path}</td>
+                  <td>{endpoint.label}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="section-note">
+            {copy.api.clientsLabel}: {copy.api.clients.join(' · ')}
+          </p>
         </div>
-        <DemoStream prompt={copy.api.demoPrompt} reply={copy.api.demoReply} />
+        <div data-reveal>
+          <div className="demo">
+            <div className="demo-bar">
+              <span className="tag">{copy.ui.demo}</span>
+              <span>POST /v1/chat/completions</span>
+            </div>
+            <DemoStream prompt={copy.api.demoPrompt} reply={copy.api.demoReply} />
+          </div>
+          <p className="section-note">{copy.api.demoNote}</p>
+          <div className="code-block">
+            <div className="code-bar">{copy.api.sampleBar}</div>
+            <pre>
+              <code>{CURL_SAMPLE}</code>
+            </pre>
+          </div>
+          <p className="section-note">{copy.api.sampleNote}</p>
+        </div>
       </div>
-      <div className="code-block" data-reveal>
-        <div className="code-bar">{copy.api.sampleBar}</div>
-        <pre>
-          <code>{CURL_SAMPLE}</code>
-        </pre>
-      </div>
-      <p className="section-note" data-reveal>
-        {copy.api.demoNote} · {copy.api.sampleNote}
-      </p>
     </section>
   );
 }

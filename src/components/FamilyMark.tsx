@@ -125,12 +125,14 @@ export function FamilyMark({
   tags,
   size = 30,
   className,
+  bare = false,
 }: {
   id: string;
   hint?: string | null;
   tags?: readonly string[] | null;
   size?: number;
   className?: string;
+  bare?: boolean;
 }) {
   const family = resolveFamily(id, hint, tags);
   const color = `var(${family.colorVar})`;
@@ -149,8 +151,12 @@ export function FamilyMark({
         height: size,
         borderRadius: Math.round(size * 0.3),
         color,
-        border: `1px solid color-mix(in oklab, ${color} 16%, transparent)`,
-        background: `color-mix(in oklab, ${color} 11%, var(--well))`,
+        ...(bare
+          ? {}
+          : {
+              border: `1px solid color-mix(in oklab, ${color} 16%, transparent)`,
+              background: `color-mix(in oklab, ${color} 11%, var(--well))`,
+            }),
       }}
     >
       {brand ? (

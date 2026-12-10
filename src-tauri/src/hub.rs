@@ -23,6 +23,10 @@ pub struct HubItem {
     pub library: Option<String>,
     pub tags: Vec<String>,
     pub format: String,
+    /// `model` for a launchable checkpoint, `draft` for a DFlash2 draft head.
+    /// Draft heads have no GGUF/MLX format of their own but are still useful
+    /// to Splash, so they survive the format filter in `search`.
+    pub kind: String,
     pub gated: bool,
     pub bytes: Option<u64>,
 }
@@ -100,6 +104,8 @@ pub struct HubCompanion {
 pub struct HubRepo {
     pub id: String,
     pub format: String,
+    /// See `HubItem::kind`.
+    pub kind: String,
     pub size: u64,
     pub files: Vec<HubFile>,
     pub variants: Vec<HubVariant>,
@@ -227,8 +233,16 @@ async fn hugging_face_search(
         ("skip", (page * 20).to_string()),
         ("full", "true".to_string()),
     ]);
-    if format == "gguf" || format == "mlx" {
-        request = request.query(&[("filter", format.to_string())]);
+    if format == "gguf" || format == "mlx" || format == "draft" {
+        // HF's `filter` matches repository tags. `draft-model` is the tag the
+        // released DFlash2 heads carry; their weight format can be either
+        // safetensors or GGUF, so it is a role filter rather than a format one.
+        let filter = if format == "draft" {
+            "draft-model".to_string()
+        } else {
+            format.to_string()
+        };
+        request = request.query(&[("filter", filter)]);
     }
     if !token.is_empty() {
         request = request.header("Authorization", format!("Bearer {token}"));
@@ -270,15 +284,16 @@ async fn hugging_face_search(
             }
         }
     };
-    let items: Vec<HubItem> = raw
+    let mut items: Vec<HubItem> = raw
         .into_iter()
         .filter(|row| !row.private)
         .filter(|row| {
             let format = detect_format(&row.tags, row.library_name.as_deref(), &row.id);
-            format != "unknown"
+            format != "unknown" || repository_kind(&row.tags, &row.id) == "draft"
         })
         .map(|row| {
             let format = detect_format(&row.tags, row.library_name.as_deref(), &row.id);
+            let kind = repository_kind(&row.tags, &row.id);
             let bytes: u64 = row
                 .siblings
                 .iter()
@@ -296,11 +311,15 @@ async fn hugging_face_search(
                 library: row.library_name,
                 tags: row.tags,
                 format,
+                kind: kind.into(),
                 gated: gated(&row.gated),
                 bytes: (bytes > 0).then_some(bytes),
             }
         })
         .collect();
+    if format == "draft" {
+        items.retain(|item| item.kind == "draft");
+    }
     let has_more = items.len() >= 20;
     HubPage {
         items,
@@ -646,6 +665,7 @@ pub async fn repo(state: &Arc<AppState>, repo: &str, source: &str) -> HubRepo {
         return HubRepo {
             id: repo.to_string(),
             format: "unknown".into(),
+            kind: "model".into(),
             size: 0,
             files: Vec::new(),
             variants: Vec::new(),
@@ -708,6 +728,9 @@ pub async fn repo(state: &Arc<AppState>, repo: &str, source: &str) -> HubRepo {
         })
         .collect();
     files.sort_by_key(|file| std::cmp::Reverse(file.bytes));
+    let kind = repository_kind(&raw.tags, &raw.id);
+    // Draft heads are not launch targets, but a GGUF head still has quantized
+    // builds the user must pick before the dedicated installer downloads it.
     let (variants, companions) = gguf_variants(&files);
     let has_gguf = files
         .iter()
@@ -718,15 +741,20 @@ pub async fn repo(state: &Arc<AppState>, repo: &str, source: &str) -> HubRepo {
         detect_format(&raw.tags, raw.library_name.as_deref(), repo)
     };
     let size = files.iter().map(|file| file.bytes).sum();
-    let suggested_engines = match format.as_str() {
-        "gguf" => vec!["splash".into(), "mlx-serve".into()],
-        "mlx" => vec!["omlx".into(), "mlx-serve".into()],
-        _ => Vec::new(),
+    let suggested_engines = if kind == "draft" {
+        vec!["splash".into()]
+    } else {
+        match format.as_str() {
+            "gguf" => vec!["splash".into(), "mlx-serve".into()],
+            "mlx" => vec!["omlx".into(), "mlx-serve".into()],
+            _ => Vec::new(),
+        }
     };
     let requires_variant = variants.len() > 1;
     HubRepo {
         id: raw.id,
         format,
+        kind: kind.into(),
         size,
         files,
         variants,
@@ -883,6 +911,7 @@ fn model_scope_item(item: &Value) -> Option<HubItem> {
         }
     }
     let format = detect_format(&tags, library.as_deref(), &id);
+    let kind = repository_kind(&tags, &id);
     let gated = match item.get("gated").or_else(|| item.get("Gated")) {
         Some(Value::Bool(value)) => *value,
         Some(Value::String(value)) => !value.is_empty() && value != "false",
@@ -904,6 +933,7 @@ fn model_scope_item(item: &Value) -> Option<HubItem> {
         library,
         tags,
         format,
+        kind: kind.into(),
         gated,
         bytes: (bytes > 0).then_some(bytes),
     })
@@ -930,6 +960,12 @@ async fn model_scope_search(
             "MLX".into()
         } else {
             format!("{text} MLX")
+        };
+    } else if format == "draft" && !text.to_ascii_lowercase().contains("dflash") {
+        text = if text.is_empty() {
+            "DFlash2".into()
+        } else {
+            format!("{text} DFlash2")
         };
     }
     let url = match model_scope_url(endpoint, &["openapi", "v1", "models"]) {
@@ -982,8 +1018,12 @@ async fn model_scope_search(
         .into_iter()
         .filter_map(model_scope_item)
         .filter(|item| !item.gated)
-        .filter(|item| item.format != "unknown")
-        .filter(|item| format.is_empty() || item.format == format)
+        .filter(|item| item.format != "unknown" || item.kind == "draft")
+        .filter(|item| match format {
+            "" => true,
+            "draft" => item.kind == "draft",
+            _ => item.format == format,
+        })
         .collect();
     items.sort_by(|left, right| {
         if sort == "likes" {
@@ -1134,6 +1174,7 @@ async fn model_scope_repo(client: &reqwest::Client, endpoint: &str, repo: &str) 
         }
     }
     let library = model_scope_library(&tags);
+    let kind = repository_kind(&tags, &id);
     let (variants, companions) = gguf_variants(&files);
     let has_gguf = files
         .iter()
@@ -1144,10 +1185,14 @@ async fn model_scope_repo(client: &reqwest::Client, endpoint: &str, repo: &str) 
         detect_format(&tags, library.as_deref(), &id)
     };
     let size = files.iter().map(|file| file.bytes).sum();
-    let suggested_engines = match format.as_str() {
-        "gguf" => vec!["splash".into(), "mlx-serve".into()],
-        "mlx" => vec!["omlx".into(), "mlx-serve".into()],
-        _ => Vec::new(),
+    let suggested_engines = if kind == "draft" {
+        vec!["splash".into()]
+    } else {
+        match format.as_str() {
+            "gguf" => vec!["splash".into(), "mlx-serve".into()],
+            "mlx" => vec!["omlx".into(), "mlx-serve".into()],
+            _ => Vec::new(),
+        }
     };
     let gated = match detail_row.get("gated").or_else(|| detail_row.get("Gated")) {
         Some(Value::Bool(value)) => *value,
@@ -1158,6 +1203,7 @@ async fn model_scope_repo(client: &reqwest::Client, endpoint: &str, repo: &str) 
     HubRepo {
         id,
         format,
+        kind: kind.into(),
         size,
         files,
         variants,
@@ -1175,6 +1221,7 @@ fn empty_repo(id: &str, error: Option<String>) -> HubRepo {
     HubRepo {
         id: id.to_string(),
         format: "unknown".into(),
+        kind: "model".into(),
         size: 0,
         files: Vec::new(),
         variants: Vec::new(),
@@ -1193,6 +1240,24 @@ fn gated(value: &Value) -> bool {
         Value::Bool(value) => *value,
         Value::String(value) => !value.is_empty() && value != "false",
         _ => false,
+    }
+}
+
+/// A repository whose weights are an auxiliary DFlash2 draft head. Its Hub
+/// tags name the role (`draft-model`, `dflash2`), and released heads also carry
+/// the family name in the repository name (`Qwen4-35B-A3B-DFlash2`).
+fn repository_kind(tags: &[String], id: &str) -> &'static str {
+    let name = id.rsplit('/').next().unwrap_or(id).to_ascii_lowercase();
+    let tagged = tags.iter().any(|tag| {
+        matches!(
+            tag.to_ascii_lowercase().as_str(),
+            "draft-model" | "dflash2" | "draft"
+        )
+    });
+    if name.contains("dflash") || tagged {
+        "draft"
+    } else {
+        "model"
     }
 }
 
@@ -1307,6 +1372,66 @@ Connection: close
     }
 
     #[test]
+    fn draft_repositories_keep_their_unknown_weight_format() {
+        let tags: Vec<String> = ["transformers", "safetensors", "draft-model", "dflash2"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let id = "incoai/Qwen4-35B-A3B-DFlash2";
+        assert_eq!(detect_format(&tags, Some("transformers"), id), "unknown");
+        assert_eq!(repository_kind(&tags, id), "draft");
+        assert_eq!(
+            repository_kind(&["transformers".to_string()], "incoai/Llama-4B"),
+            "model"
+        );
+    }
+
+    #[tokio::test]
+    async fn hugging_face_search_keeps_draft_heads_without_gguf_or_mlx() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = vec![0u8; 8192];
+            let count = socket.read(&mut request).await.unwrap();
+            let text = String::from_utf8_lossy(&request[..count]);
+            assert!(text.contains("filter=draft-model"), "{text}");
+            let body = r#"[{"id":"acme/main-GGUF","private":false,"downloads":99,"tags":["gguf"],"library_name":"gguf","siblings":[{"rfilename":"model.gguf","size":50}]},{"id":"incoai/Qwen4-35B-A3B-DFlash2","private":false,"downloads":12,"tags":["transformers","safetensors","draft-model","dflash2"],"library_name":"transformers","siblings":[{"rfilename":"config.json","size":2},{"rfilename":"model.safetensors","size":100}]}]"#;
+            let response = format!(
+                "HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: {}
+Connection: close
+
+{body}",
+                body.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+        let client = reqwest::Client::new();
+        let base = format!("http://{address}");
+        let page = hugging_face_search(
+            &client,
+            &base,
+            "",
+            "incoai/Qwen4-35B-A3B-DFlash2",
+            "downloads",
+            "draft",
+            0,
+            "Hugging Face",
+        )
+        .await;
+        server.await.unwrap();
+        assert!(page.error.is_none());
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].id, "incoai/Qwen4-35B-A3B-DFlash2");
+        assert_eq!(page.items[0].kind, "draft");
+        assert_eq!(page.items[0].format, "unknown");
+        assert_eq!(page.items[0].bytes, Some(102));
+    }
+
+    #[test]
     fn browse_merges_formats_without_duplicates() {
         let item = |id: &str, format: &str, downloads: u64| HubItem {
             id: id.into(),
@@ -1317,6 +1442,7 @@ Connection: close
             library: None,
             tags: vec![format.into()],
             format: format.into(),
+            kind: "model".into(),
             gated: false,
             bytes: None,
         };

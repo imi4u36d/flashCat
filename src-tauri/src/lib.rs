@@ -2,7 +2,6 @@
 // Copyright (c) 2026 wangzhuo
 
 mod audio;
-mod browser;
 mod chat;
 mod commands;
 mod control;
@@ -13,29 +12,20 @@ mod gateway;
 mod hashing;
 mod hub;
 mod images;
-mod learning;
 mod logs;
-mod memory;
 mod metrics;
-mod missions;
 mod models;
 mod packs;
 mod paths;
-mod permissions;
 mod personas;
-mod plugins;
 mod settings;
 mod sharing;
-mod skills;
 mod state;
 mod text_tools;
-mod toolbox;
-mod tools;
 mod tts;
 mod upstream;
 mod videos;
 mod voices;
-mod websearch;
 mod workspaces;
 
 use std::sync::Arc;
@@ -70,19 +60,22 @@ fn install_termination_cleanup(state: Arc<AppState>) {
     });
 }
 
-fn install_tray(app: &mut tauri::App, state: Arc<AppState>) {
+/// Build the menu bar icon. The icon exists for the whole run and only its
+/// visibility follows the setting, so flipping "仅 Dock / Dock + 菜单栏"
+/// in Settings takes effect without a restart.
+fn install_tray(app: &mut tauri::App, state: Arc<AppState>) -> Option<tauri::tray::TrayIcon> {
     let Ok(show) = MenuItemBuilder::with_id("show", "显示 flashCat").build(app) else {
-        return;
+        return None;
     };
     let Ok(toggle) = MenuItemBuilder::with_id("toggle", "启动 / 停止默认引擎").build(app)
     else {
-        return;
+        return None;
     };
     let Ok(copy) = MenuItemBuilder::with_id("copy", "复制网关地址").build(app) else {
-        return;
+        return None;
     };
     let Ok(quit) = MenuItemBuilder::with_id("quit", "退出 flashCat").build(app) else {
-        return;
+        return None;
     };
     let Ok(menu) = MenuBuilder::new(app)
         .items(&[&show, &toggle])
@@ -90,11 +83,13 @@ fn install_tray(app: &mut tauri::App, state: Arc<AppState>) {
         .items(&[&copy, &quit])
         .build()
     else {
-        return;
+        return None;
     };
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))
         .ok()
         .map(|image| image.to_owned());
+    // Read before the builder's event closure moves `state`.
+    let tray_visible = state.settings.read().value.tray_icon != "dock";
     let mut builder = TrayIconBuilder::with_id("flashcat-tray")
         .menu(&menu)
         .tooltip("flashCat")
@@ -102,7 +97,7 @@ fn install_tray(app: &mut tauri::App, state: Arc<AppState>) {
     if let Some(icon) = icon {
         builder = builder.icon(icon);
     }
-    let _ = builder
+    let tray = builder
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "show" => {
                 if let Some(window) = app.get_webview_window("main") {
@@ -155,7 +150,17 @@ fn install_tray(app: &mut tauri::App, state: Arc<AppState>) {
                 }
             }
         })
-        .build(app);
+        .build(app)
+        .ok();
+    // "仅 Dock" hides the menu bar item instead of never creating it: the icon
+    // stays registered, so toggling the setting later needs no restart.
+    if let Some(icon) = &tray {
+        let _ = icon
+            .with_inner_tray_icon(move |inner| {
+                let _ = inner.set_visible(tray_visible);
+            });
+    }
+    tray
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -180,9 +185,12 @@ pub fn run() {
             let port = state.settings.read().value.gateway_port;
             gateway::spawn(state.clone(), port);
             control::spawn(state.clone());
-            state.missions.clone().spawn_scheduler(&state);
 
-            install_tray(app, state.clone());
+            // The icon outlives the window: Settings can hide it later without
+            // a restart, so the handle is kept on the state.
+            if let Some(tray) = install_tray(app, state.clone()) {
+                *state.tray.lock() = Some(tray);
+            }
 
             let auto = state.engine_launch_candidates();
             if !auto.is_empty() {
@@ -208,7 +216,6 @@ pub fn run() {
             commands::app_info,
             commands::hardware_info,
             commands::update_settings,
-            commands::resolve_tool_approval,
             commands::hub_search,
             commands::hub_repo,
             commands::pack_index,
@@ -232,7 +239,6 @@ pub fn run() {
             commands::model_settings_fields,
             commands::update_model_settings,
             commands::reset_model_settings,
-            commands::engine_recommendations,
             commands::set_default_engine,
             commands::set_image_model,
             commands::synthesize_speech,
@@ -245,6 +251,7 @@ pub fn run() {
             commands::set_draft_assignment,
             commands::download_model,
             commands::download_shared_model,
+            commands::download_draft,
             commands::repo_installs,
             commands::delete_shared_model,
             commands::shared_models,
@@ -264,35 +271,12 @@ pub fn run() {
             commands::move_chat,
             commands::set_chat_persona,
             commands::set_chat_voice,
-            commands::set_chat_memory,
-            commands::set_chat_permission,
             commands::clear_chat,
             commands::send_message,
             commands::generate_video,
             commands::stop_message,
             commands::logs,
             commands::clear_logs,
-            commands::toolbox_tools,
-            commands::update_toolbox_tool,
-            commands::create_toolbox_tool,
-            commands::toggle_toolbox_tool,
-            commands::delete_toolbox_tool,
-            commands::restore_toolbox_tools,
-            commands::plugins,
-            commands::toggle_plugin,
-            commands::remove_plugin,
-            commands::restore_plugin,
-            commands::rescan_plugins,
-            commands::removed_plugins,
-            commands::skills,
-            commands::rescan_skills,
-            commands::toggle_skill,
-            commands::skill_detail,
-            commands::create_skill,
-            commands::import_skill,
-            commands::remove_skill,
-            commands::restore_skill,
-            commands::removed_skills,
             commands::workspaces,
             commands::add_workspace,
             commands::choose_workspace,
@@ -305,20 +289,13 @@ pub fn run() {
             commands::save_pasted_image,
             commands::paste_image_from_clipboard,
             commands::set_launch_at_login,
+            commands::set_tray_icon,
             commands::open_path,
             commands::reveal_path,
             commands::fullscreen_mode,
             commands::set_immersive_fullscreen,
             commands::toggle_immersive_fullscreen,
             commands::exit_fullscreen,
-            commands::memories,
-            commands::add_memory,
-            commands::update_memory,
-            commands::delete_memory,
-            commands::clear_memories,
-            commands::export_memories,
-            commands::import_memories,
-            commands::extract_thread_memories,
             commands::personas,
             commands::create_persona,
             commands::update_persona,
@@ -337,19 +314,6 @@ pub fn run() {
             commands::save_identity_image,
             commands::set_identity_reference,
             commands::generate_identity_portrait,
-            browser::browser_open,
-            browser::browser_set_bounds,
-            browser::browser_visible,
-            browser::browser_state,
-            browser::browser_action,
-            browser::browser_close,
-            commands::mission_list,
-            commands::mission_get,
-            commands::mission_start,
-            commands::mission_wander,
-            commands::mission_pause,
-            commands::mission_resume,
-            commands::mission_stop,
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" {

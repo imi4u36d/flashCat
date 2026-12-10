@@ -34,14 +34,21 @@ const pageShortcuts: Array<{
   keywords: string;
 }> = [
   { id: "chat", label: "对话", icon: "chat", shortcut: "⌘1", keywords: "chat 对话 聊天" },
-  { id: "gallery", label: "画廊", icon: "image", shortcut: "⌘2", keywords: "gallery 画廊 图片 视频" },
-  { id: "memory", label: "记忆", icon: "brain", shortcut: "⌘7", keywords: "memory 记忆 点滴 长期记忆 画像" },
-  { id: "overview", label: "概览", icon: "overview", shortcut: "⌘3", keywords: "overview 概览 遥测 监控" },
-  { id: "models", label: "模型", icon: "models", shortcut: "⌘4", keywords: "models 模型 权重 广场" },
-  { id: "engines", label: "引擎", icon: "engines", shortcut: "⌘5", keywords: "engines 引擎 运行时" },
-  { id: "logs", label: "日志", icon: "logs", shortcut: "⌘6", keywords: "logs 日志 终端" },
-  { id: "plugins", label: "插件与技能", icon: "plugins", shortcut: "", keywords: "plugins 插件 技能 skill skills 工具箱" },
+  { id: "overview", label: "概览", icon: "overview", shortcut: "⌘2", keywords: "overview 概览 遥测 监控" },
   { id: "settings", label: "设置", icon: "settings", shortcut: "⌘,", keywords: "settings 设置 偏好 外观" },
+];
+
+/// 画廊、模型、引擎、日志都是设置页里的分区，入口放在「页面导航」组里直达。
+const sectionShortcuts: Array<{
+  id: string;
+  label: string;
+  icon: IconName;
+  keywords: string;
+}> = [
+  { id: "gallery", label: "画廊", icon: "image", keywords: "gallery 画廊 图片 视频" },
+  { id: "models", label: "模型", icon: "models", keywords: "models 模型 权重 广场" },
+  { id: "engines", label: "引擎", icon: "engines", keywords: "engines 引擎 运行时" },
+  { id: "logs", label: "日志", icon: "logs", keywords: "logs 日志 终端" },
 ];
 
 export function CommandPalette() {
@@ -51,18 +58,14 @@ export function CommandPalette() {
   const gateway = useApp((state) => state.snapshot?.gateway);
   const gatewayPort = useApp((state) => state.snapshot?.settings.gatewayPort ?? 9000);
   const appearance = useApp((state) => state.snapshot?.settings.appearance ?? "system");
-  const memoryEnabled = useApp((state) => state.snapshot?.settings.memoryEnabled ?? true);
   const page = useApp((state) => state.page);
   const setPage = useApp((state) => state.setPage);
   const switchModel = useApp((state) => state.switchModel);
   const selectedModel = useApp((state) => state.selectedModel);
-  const sidebarCollapsed = useApp((state) => state.sidebarCollapsed);
   const fullscreenMode = useApp((state) => state.fullscreenMode);
-  const setSidebarCollapsed = useApp((state) => state.setSidebarCollapsed);
   const setModelSquareOpen = useApp((state) => state.setModelSquareOpen);
   const setSettingsSection = useApp((state) => state.setSettingsSection);
-  const browserDockOpen = useApp((state) => state.browserDockOpen);
-  const setBrowserDockOpen = useApp((state) => state.setBrowserDockOpen);
+  const settingsSection = useApp((state) => state.settingsSection);
   const updateSettings = useApp((state) => state.updateSettings);
   const startNewChat = useApp((state) => state.startNewChat);
   const toast = useApp((state) => state.toast);
@@ -97,17 +100,35 @@ export function CommandPalette() {
     const gatewayBase =
       gateway?.baseUrl || `http://127.0.0.1:${gatewayPort}/v1`;
 
-    const navItems: PaletteItem[] = pageShortcuts.map((item) => ({
-      id: `nav:${item.id}`,
-      group: "页面导航",
-      label: item.label,
-      subtitle: page === item.id ? "当前所在页面" : undefined,
-      keywords: item.keywords,
-      icon: item.icon,
-      active: page === item.id,
-      shortcut: item.shortcut || undefined,
-      run: () => setPage(item.id),
-    }));
+    const navItems: PaletteItem[] = [
+      ...pageShortcuts.map((item) => ({
+        id: `nav:${item.id}`,
+        group: "页面导航" as const,
+        label: item.label,
+        subtitle: page === item.id ? "当前所在页面" : undefined,
+        keywords: item.keywords,
+        icon: item.icon,
+        active: page === item.id,
+        shortcut: item.shortcut || undefined,
+        run: () => setPage(item.id),
+      })),
+      ...sectionShortcuts.map((item) => {
+        const active = page === "settings" && settingsSection === item.id;
+        return {
+          id: `nav:settings:${item.id}`,
+          group: "页面导航" as const,
+          label: item.label,
+          subtitle: active ? "当前所在页面" : "设置",
+          keywords: `${item.keywords} 设置`,
+          icon: item.icon,
+          active,
+          run: () => {
+            setSettingsSection(item.id);
+            setPage("settings");
+          },
+        };
+      }),
+    ];
 
     const actions: PaletteItem[] = [
       {
@@ -128,18 +149,10 @@ export function CommandPalette() {
         keywords: "hub market 模型广场 搜索 下载",
         icon: "search",
         run: () => {
-          setPage("models");
+          setSettingsSection("models");
+          setPage("settings");
           setModelSquareOpen(true);
         },
-      },
-      {
-        id: "action:sidebar",
-        group: "快捷操作",
-        label: sidebarCollapsed ? "显示边栏" : "隐藏边栏",
-        keywords: "sidebar toggle 边栏 折叠",
-        icon: "sidebar",
-        shortcut: "⌃⌘S",
-        run: () => setSidebarCollapsed(!sidebarCollapsed),
       },
       {
         id: "action:immersive-fullscreen",
@@ -158,32 +171,6 @@ export function CommandPalette() {
           } catch (error) {
             toast("info", errorMessage(error));
           }
-        },
-      },
-      {
-        id: "action:browser-dock",
-        group: "快捷操作",
-        label: browserDockOpen ? "收起浏览器侧栏" : "打开浏览器侧栏",
-        subtitle: browserDockOpen
-          ? "回到只有对话的布局"
-          : "在右侧打开网页，和 AI 同时看",
-        keywords: "browser 浏览器 侧栏 网页 web ai 上网 冲浪",
-        icon: "globe",
-        shortcut: "⌘8",
-        active: browserDockOpen,
-        run: () => setBrowserDockOpen(!browserDockOpen),
-      },
-      {
-        id: "action:toggle-memory",
-        group: "快捷操作",
-        label: memoryEnabled ? "关闭长期记忆" : "开启长期记忆",
-        subtitle: memoryEnabled ? "当前已启用跨对话记忆" : "当前已暂停记忆注入与记录",
-        keywords: "memory toggle 记忆 长期记忆 开关",
-        icon: "brain",
-        active: memoryEnabled,
-        run: async () => {
-          await updateSettings({ memoryEnabled: !memoryEnabled });
-          toast("success", !memoryEnabled ? "已开启长期记忆" : "已关闭长期记忆");
         },
       },
       {
@@ -312,14 +299,13 @@ export function CommandPalette() {
     gateway,
     gatewayPort,
     appearance,
-    memoryEnabled,
     page,
     selectedModel,
-    sidebarCollapsed,
     fullscreenMode,
+    settingsSection,
     setPage,
     switchModel,
-    setSidebarCollapsed,
+    setSettingsSection,
     setModelSquareOpen,
     updateSettings,
     startNewChat,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,7 +23,17 @@ use crate::state::AppState;
 /// How often the poller may re-probe an engine's status JSON for live rates.
 /// The poller itself runs every second; this keeps the request cheap when a
 /// page repaints faster than the engine reports anything new.
-const LIVE_PROBE_INTERVAL: Duration = Duration::from_millis(900);
+const LIVE_PROBE_INTERVAL: Duration = Duration::from_millis(450);
+
+/// How far back a decode rate looks. A single status interval is too short:
+/// speculative decoding emits a variable number of tokens per step (1–16 in
+/// Splash), so one interval inherits that step's acceptance noise and swings
+/// from tens to hundreds of tok/s. Two seconds span several steps while still
+/// following a real speed change within a couple of seconds.
+const DECODE_RATE_WINDOW_SECONDS: f64 = 2.0;
+/// Below this span there is not enough history to divide by; the field stays
+/// absent and the UI holds its previous reading instead of showing a spike.
+const DECODE_RATE_MIN_SPAN_SECONDS: f64 = 0.6;
 
 /// What the engine is doing to the requests it is serving right now, as one
 /// snapshot rather than as the running total the rest of the view carries. The
@@ -32,11 +42,25 @@ const LIVE_PROBE_INTERVAL: Duration = Duration::from_millis(900);
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineThroughput {
-    /// Tokens per second of the batch in flight this instant, summed over
-    /// concurrent requests. Absent while nothing is decoding.
+    /// Sustained tokens per second over the engine's trailing window, summed
+    /// over concurrent requests. Splash reports a per-step batch rate whose
+    /// value swings with speculative decoding, so this is differenced from its
+    /// cumulative `generated_tokens` counters instead. Absent while nothing is
+    /// decoding.
     pub live_decode_tps: Option<f64>,
-    /// Tokens per second of the batch being prefilled this instant.
+    /// True when `live_decode_tps` was measured as a rate over time, not just
+    /// the last request's final rate. The top bar only trusts the value when
+    /// this is set; otherwise it keeps the meter's own live estimate.
+    pub live_decode_measured: bool,
+    /// Tokens per second of the batch being prefilled this instant. `None`
+    /// outside an active prefill, so the LIVE badge never labels a finished
+    /// measurement.
     pub live_prefill_tps: Option<f64>,
+    /// The engine's most recently measured prefill rate, whether or not a
+    /// prefill is running right now. Lets the overview keep the last number on
+    /// screen (without the LIVE badge) instead of falling back to "—" the
+    /// moment decode starts.
+    pub last_prefill_tps: Option<f64>,
     /// Prompt tokens still unprocessed across every queued request: the work
     /// the engine owes before the next token comes out.
     pub pending_prefill_tokens: u64,
@@ -71,6 +95,90 @@ impl LiveCache {
     }
 }
 
+/// Turns the engine's cumulative per-request `generated_tokens` counters into a
+/// sustained decode rate. Splash's `current_decode_batch.tokens_per_second`
+/// describes only the most recently completed step, so with speculative
+/// decoding it reports 1–16 tokens divided by one step's wall time and jumps
+/// between roughly 50 and 700 tok/s while the real sustained rate is steady.
+/// Differencing the counters over a trailing window measures what the user
+/// hears: tokens per second over time.
+#[derive(Default)]
+struct DecodeRateHistory {
+    /// Engine request ids decoding at the last observation. A changed set
+    /// moves the summed counter for reasons unrelated to speed, so the window
+    /// restarts instead of reading a join as negative throughput.
+    ids: Vec<u64>,
+    /// `(taken at, sum of generated_tokens across those ids)`.
+    samples: VecDeque<(f64, u64)>,
+}
+
+#[derive(Default)]
+struct DecodeRateTracker {
+    slots: Mutex<HashMap<String, DecodeRateHistory>>,
+}
+
+impl DecodeRateTracker {
+    /// `rows` are `(engine request id, generated tokens so far)` for the
+    /// requests decoding right now. Empty clears the slot, which is how a
+    /// finished request or a prefill phase drops the rate instead of carrying
+    /// the previous request's history into the next one.
+    fn observe(&self, slot: &str, at: f64, rows: &[(u64, u64)]) -> Option<f64> {
+        let mut slots = self.slots.lock();
+        if rows.is_empty() {
+            slots.remove(slot);
+            return None;
+        }
+        let mut ids: Vec<u64> = rows.iter().map(|(id, _)| *id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let total: u64 = rows.iter().map(|(_, generated)| *generated).sum();
+        let history = slots.entry(slot.to_string()).or_default();
+        if history.ids != ids {
+            history.ids = ids;
+            history.samples.clear();
+        } else if history
+            .samples
+            .back()
+            .is_some_and(|&(_, last)| total < last)
+        {
+            // The engine restarted mid-stream and its counters reset; don't
+            // turn that drop into a negative rate.
+            history.samples.clear();
+        }
+        history.samples.push_back((at, total));
+        while history.samples.len() > 1
+            && history
+                .samples
+                .front()
+                .is_some_and(|&(sample_at, _)| sample_at < at - DECODE_RATE_WINDOW_SECONDS - 1.0)
+        {
+            history.samples.pop_front();
+        }
+        let &(last_at, last_total) = history.samples.back()?;
+        // Base the rate on the newest sample at least one full window old; an
+        // older base would smear in speeds from before the window, a newer one
+        // would divide by less than the intended span. Before enough history
+        // exists, fall back to the oldest sample and require a sane span.
+        let target = last_at - DECODE_RATE_WINDOW_SECONDS;
+        let (base_at, base_total) = history
+            .samples
+            .iter()
+            .rev()
+            .find(|(sample_at, _)| *sample_at <= target)
+            .copied()
+            .or_else(|| history.samples.front().copied())?;
+        let span = last_at - base_at;
+        if span < DECODE_RATE_MIN_SPAN_SECONDS {
+            return None;
+        }
+        let delta = last_total.saturating_sub(base_total);
+        if delta == 0 {
+            return None;
+        }
+        Some(delta as f64 / span)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineRuntimeView {
@@ -99,6 +207,7 @@ pub struct EngineRuntimeView {
     pub chip: Option<String>,
     pub unified_memory_bytes: Option<u64>,
     pub draft_acceptance: Option<f64>,
+    pub cache_hit_rate: Option<f64>,
     pub throughput: Option<EngineThroughput>,
 }
 
@@ -221,6 +330,7 @@ pub struct RuntimeManager {
     prepare: AsyncMutex<()>,
     generation: Mutex<u64>,
     live: LiveCache,
+    decode_rates: DecodeRateTracker,
 }
 
 impl RuntimeManager {
@@ -536,9 +646,10 @@ impl RuntimeManager {
         }
         let status = response.json::<Value>().await.ok()?;
         let mut view = EngineRuntimeView::default();
-        ingest_throughput(&manifest.id, &mut view, &status);
-        if let Some(row) = engine_request_row(&manifest.id, &status) {
-            state.meter.sync_engine(&manifest.id, row);
+        ingest_throughput(engine, &manifest.id, &mut view, &status, &self.decode_rates);
+        let rows = engine_request_rows(&manifest.id, &status);
+        if !rows.is_empty() {
+            state.meter.sync_engine_rows(&manifest.id, &rows);
         }
         let throughput = view.throughput?;
         self.live.store(engine, throughput.clone());
@@ -1433,6 +1544,25 @@ impl RuntimeManager {
                             }
                         }
                     }
+                    if runtime.view.context_window.is_none() {
+                        let matched = model
+                            .as_deref()
+                            .and_then(|target| {
+                                rows.iter().find(|row| {
+                                    row.get("id").and_then(Value::as_str) == Some(target)
+                                })
+                            })
+                            .or_else(|| {
+                                rows.iter().find(|row| {
+                                    row.get("loaded").and_then(Value::as_bool).unwrap_or(false)
+                                })
+                            })
+                            .or_else(|| rows.first());
+                        if let Some(row) = matched {
+                            runtime.view.context_window =
+                                u64_at(row, &["context_length", "max_model_len"]);
+                        }
+                    }
                 }
                 if !ids.is_empty() {
                     runtime.view.loaded_models = ids;
@@ -1445,13 +1575,25 @@ impl RuntimeManager {
             }
             if let Some(status) = status_json.as_ref() {
                 ingest_status(&runtime.manifest.id, &mut runtime.view, status, engine);
-                ingest_throughput(&runtime.manifest.id, &mut runtime.view, status);
-                if let Some(row) = engine_request_row(&runtime.manifest.id, status) {
-                    state.meter.sync_engine(&runtime.manifest.id, row);
+                ingest_throughput(
+                    slot,
+                    &runtime.manifest.id,
+                    &mut runtime.view,
+                    status,
+                    &self.decode_rates,
+                );
+                let rows = engine_request_rows(&runtime.manifest.id, status);
+                if !rows.is_empty() {
+                    state.meter.sync_engine_rows(&runtime.manifest.id, &rows);
                 }
             }
         });
         if let Some(view) = updated {
+            if !view.auxiliary {
+                if let Some(tp) = view.throughput.clone() {
+                    self.live.store(engine, tp);
+                }
+            }
             self.emit_view(state, slot, view);
         }
 
@@ -1553,6 +1695,9 @@ fn ingest_status(engine: &str, view: &mut EngineRuntimeView, status: &Value, _id
             view.waiting_requests = u64_at(status, &["waiting_requests"]);
             view.avg_decode_tps = f64_at(status, &["avg_generation_tps"]);
             view.avg_prefill_tps = f64_at(status, &["avg_prefill_tps"]);
+            view.cache_hit_rate =
+                f64_at(status, &["cache_hit_rate", "prefix_cache_hit_rate"])
+                    .map(|v| v.clamp(0.0, 1.0));
             if let Some(models) = status.get("loaded_models").and_then(Value::as_array) {
                 let loaded: Vec<String> = models
                     .iter()
@@ -1628,16 +1773,28 @@ fn ingest_status(engine: &str, view: &mut EngineRuntimeView, status: &Value, _id
                     "prefill_tokens_per_second",
                 ],
             );
-            // Context the engine holds right now. Its own counters are lifetime
-            // totals, so they cannot say what is in context at this instant;
-            // the KV pages it has active are, and their size is fixed per page.
-            let pages = u64_at(status, &["kv.pages_active"]);
-            let block = u64_at(status, &["kv.block_tokens"]).unwrap_or(32);
-            if let Some(pages) = pages.filter(|pages| *pages > 0) {
-                view.context_tokens = Some(pages.saturating_mul(block));
-            } else {
-                view.context_tokens = Some(0);
-            }
+            view.cache_hit_rate =
+                f64_at(status, &["cache.token_hit_rate", "cache.hit_rate"])
+                    .map(|v| v.clamp(0.0, 1.0));
+            // Context the engine holds right now across active requests.
+            // `kv.pages_active` ramps from 0 during prefill, sums concurrent
+            // requests, and drops to 0 on completion, so active request
+            // `prompt_tokens + generated_tokens` is used instead and cleared
+            // to `None` when idle.
+            let active_ctx = status
+                .get("active_requests")
+                .and_then(Value::as_array)
+                .and_then(|rows| {
+                    rows.iter()
+                        .map(|row| {
+                            let prompt = u64_at(row, &["prompt_tokens"]).unwrap_or(0);
+                            let generated = u64_at(row, &["generated_tokens"]).unwrap_or(0);
+                            prompt.saturating_add(generated)
+                        })
+                        .filter(|total| *total > 0)
+                        .max()
+                });
+            view.context_tokens = active_ctx;
             if let Some(model) = string(status, &["model", "model_id"]) {
                 if view.model.is_none() {
                     view.model = Some(model);
@@ -1668,36 +1825,40 @@ fn count_active(status: &Value) -> Option<u64> {
     u64_at(status, &["active_requests", "requests.active"])
 }
 
-/// The instant-by-instant reading of what the engine owes: which phase each
-/// request is in, how much of its prompt it has taken, and how much output it
-/// still owes. Splash names this per request under `active_requests`; the other
-/// engines report only running totals and are left without a live reading.
-///
-/// `pending_prefill_tokens` is the whole point of the overview's prefill line:
-/// a lifetime average says how fast the engine goes, but only the work still
-/// outstanding says how long the wait is.
-/// One in-flight request as the engine's status names it, for the meter's
+/// In-flight requests as the engine's status names them, for the meter's
 /// per-session progress. Splash is the only engine that lists its active
 /// requests with prompt totals and processed counts; every other engine
 /// reports only running totals and stays without a per-request reading.
-fn engine_request_row(engine: &str, status: &Value) -> Option<crate::metrics::EngineRequestRow> {
+fn engine_request_rows(engine: &str, status: &Value) -> Vec<crate::metrics::EngineRequestRow> {
     match engine {
-        "splash" => {
-            let row = status
-                .get("active_requests")
-                .and_then(Value::as_array)
-                .and_then(|rows| rows.first())?;
-            Some(crate::metrics::EngineRequestRow {
-                prompt_tokens: u64_at(row, &["prompt_tokens"]).unwrap_or(0),
-                prompt_processed: u64_at(row, &["prompt_processed"]).unwrap_or(0),
-                max_new_tokens: u64_at(row, &["max_new_tokens"]),
+        "splash" => status
+            .get("active_requests")
+            .and_then(Value::as_array)
+            .map(|rows| {
+                let mut ordered: Vec<&Value> = rows.iter().collect();
+                ordered.sort_by_key(|row| u64_at(row, &["id"]).unwrap_or(u64::MAX));
+                ordered
+                    .into_iter()
+                    .map(|row| crate::metrics::EngineRequestRow {
+                        phase: row.get("phase").and_then(Value::as_str).map(str::to_string),
+                        prompt_tokens: u64_at(row, &["prompt_tokens"]).unwrap_or(0),
+                        prompt_processed: u64_at(row, &["prompt_processed"]),
+                        generated_tokens: u64_at(row, &["generated_tokens"]),
+                    })
+                    .collect()
             })
-        }
-        _ => None,
+            .unwrap_or_default(),
+        _ => Vec::new(),
     }
 }
 
-fn ingest_throughput(engine: &str, view: &mut EngineRuntimeView, status: &Value) {
+fn ingest_throughput(
+    slot: &str,
+    engine: &str,
+    view: &mut EngineRuntimeView,
+    status: &Value,
+    rates: &DecodeRateTracker,
+) {
     match engine {
         "splash" => {
             let rows = status.get("active_requests").and_then(Value::as_array);
@@ -1705,11 +1866,11 @@ fn ingest_throughput(engine: &str, view: &mut EngineRuntimeView, status: &Value)
                 Some(rows) => rows,
                 None => return,
             };
-            let mut live_decode = None;
-            let mut live_prefill = None;
+            let mut has_prefill = false;
             let mut pending_prefill = 0u64;
             let mut pending_output = 0u64;
-            let mut output_capped = false;
+            let mut all_capped = !rows.is_empty();
+            let mut decode_rows: Vec<(u64, u64)> = Vec::new();
             for row in rows {
                 let prompt = u64_at(row, &["prompt_tokens"]).unwrap_or(0);
                 let processed = u64_at(row, &["prompt_processed"]).unwrap_or(0);
@@ -1717,53 +1878,71 @@ fn ingest_throughput(engine: &str, view: &mut EngineRuntimeView, status: &Value)
                 let generated = u64_at(row, &["generated_tokens"]).unwrap_or(0);
                 match u64_at(row, &["max_new_tokens"]) {
                     Some(cap) => {
-                        output_capped = true;
                         pending_output =
                             pending_output.saturating_add(cap.saturating_sub(generated));
                     }
-                    None => output_capped = false,
+                    None => all_capped = false,
                 }
                 if row.get("phase").and_then(Value::as_str) == Some("decode") {
-                    // A batch mid-decode reports its own rate under
-                    // `current_decode_batch`; summed over lanes it is what the
-                    // tokens are actually coming out at this instant.
-                    if let Some(rate) =
-                        f64_at(status, &["metrics.current_decode_batch.tokens_per_second"])
+                    // `current_decode_batch.tokens_per_second` is the last
+                    // completed step, not a rate over time: with speculative
+                    // decoding a step emits 1–16 tokens, so that field swings
+                    // between roughly 50 and 700 tok/s. Keep the counters and
+                    // difference them instead.
+                    if let (Some(id), Some(generated)) =
+                        (u64_at(row, &["id"]), u64_at(row, &["generated_tokens"]))
                     {
-                        live_decode = Some(live_decode.map(|sum: f64| sum + rate).unwrap_or(rate));
+                        decode_rows.push((id, generated));
                     }
                 } else {
-                    if let Some(rate) =
-                        f64_at(status, &["metrics.current_prefill_batch.tokens_per_second"])
-                    {
-                        live_prefill =
-                            Some(live_prefill.map(|sum: f64| sum + rate).unwrap_or(rate));
-                    }
+                    has_prefill = true;
                 }
             }
+            let taken_at = now_seconds();
+            // Recording an empty set clears the slot: a finished decode or a
+            // prefill phase must not carry this request's history forward.
+            let live_decode = rates.observe(slot, taken_at, &decode_rows);
+            // `current_prefill_batch` is the most recently completed prefill
+            // batch, so it keeps answering "how fast was prefill" after the
+            // request moves on to decode. Only the LIVE reading is gated by
+            // the phase; the last one stays available for the card.
+            let last_prefill = f64_at(status, &["metrics.current_prefill_batch.tokens_per_second"])
+                .filter(|rate| *rate > 0.0);
+            let live_prefill = if has_prefill { last_prefill } else { None };
             view.throughput = Some(EngineThroughput {
                 live_decode_tps: live_decode,
+                live_decode_measured: true,
                 live_prefill_tps: live_prefill,
+                last_prefill_tps: last_prefill,
                 pending_prefill_tokens: pending_prefill,
-                pending_output_tokens: output_capped.then_some(pending_output),
+                pending_output_tokens: all_capped.then_some(pending_output),
                 waiting_requests: u64_at(status, &["admission.waiting", "scheduler.queued"])
                     .unwrap_or(0),
-                taken_at: now_seconds(),
+                taken_at,
             });
         }
         "mtplx" => {
+            let explicit_active = u64_at(status, &["active_requests", "scheduler.active_requests"]);
+            let waiting = u64_at(status, &["waiting_requests", "scheduler.queued"]);
+            if explicit_active == Some(0) && waiting.unwrap_or(0) == 0 {
+                view.throughput = None;
+                return;
+            }
             let latest = status.get("latest").filter(|value| !value.is_null());
             let live_decode =
                 latest.and_then(|row| f64_at(row, &["decode_tok_s"]).filter(|value| *value > 0.0));
             let live_prefill =
                 latest.and_then(|row| f64_at(row, &["prefill_tok_s"]).filter(|v| *v > 0.0));
-            let waiting = u64_at(status, &["waiting_requests", "scheduler.queued"]);
             if live_decode.is_none() && live_prefill.is_none() && waiting.is_none() {
                 return;
             }
             view.throughput = Some(EngineThroughput {
                 live_decode_tps: live_decode,
+                // `latest.decode_tok_s` is the last completed request's final
+                // rate, not a window over this instant.
+                live_decode_measured: false,
                 live_prefill_tps: live_prefill,
+                last_prefill_tps: live_prefill,
                 pending_prefill_tokens: 0,
                 pending_output_tokens: None,
                 waiting_requests: waiting.unwrap_or(0),
@@ -2429,7 +2608,13 @@ mod tests {
     fn splash_status_reports_the_queue_and_the_work_still_owed() {
         let mut view = EngineRuntimeView::default();
         ingest_status("splash", &mut view, &splash_status(), "splash");
-        ingest_throughput("splash", &mut view, &splash_status());
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &splash_status(),
+            &DecodeRateTracker::default(),
+        );
 
         // The prompt is 131886 tokens with 54322 taken, so 77564 are owed.
         let throughput = view.throughput.expect("splash reports throughput");
@@ -2437,6 +2622,7 @@ mod tests {
         assert_eq!(throughput.pending_output_tokens, Some(2112));
         // A request in the prefill phase owes no decode rate this instant.
         assert_eq!(throughput.live_prefill_tps, Some(2879.1));
+        assert_eq!(throughput.last_prefill_tps, Some(2879.1));
         assert_eq!(throughput.live_decode_tps, None);
 
         assert_eq!(view.active_requests, Some(1));
@@ -2444,23 +2630,31 @@ mod tests {
         assert_eq!(view.avg_prefill_tps, Some(3606.66));
         assert_eq!(view.avg_decode_tps, Some(224.26));
         assert_eq!(view.context_window, Some(1048576));
-        // Context is the KV cache in flight: 1762 pages of 32 tokens.
-        assert_eq!(view.context_tokens, Some(1762 * 32));
+        assert_eq!(view.context_tokens, Some(131_886));
     }
 
     #[test]
-    fn a_splash_request_that_is_decoding_reports_its_live_decode_rate() {
+    fn a_splash_request_that_is_decoding_leaves_the_per_step_rate_unused() {
         let status = json!({
             "active_requests": [
-                { "phase": "decode", "prompt_tokens": 100, "prompt_processed": 100,
+                { "id": 7, "phase": "decode", "prompt_tokens": 100, "prompt_processed": 100,
                   "generated_tokens": 5, "max_new_tokens": 200 }
             ],
             "metrics": { "current_decode_batch": { "tokens_per_second": 91.8 } },
         });
         let mut view = EngineRuntimeView::default();
-        ingest_throughput("splash", &mut view, &status);
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &status,
+            &DecodeRateTracker::default(),
+        );
         let throughput = view.throughput.expect("decode throughput");
-        assert_eq!(throughput.live_decode_tps, Some(91.8));
+        // One status sample has no span to divide by. The engine's per-step
+        // batch rate must not stand in: it swings with speculative acceptance.
+        assert_eq!(throughput.live_decode_tps, None);
+        assert!(throughput.live_decode_measured);
         // 100 prompt tokens fully processed leaves nothing owed; 195 of 200
         // output tokens remain.
         assert_eq!(throughput.pending_prefill_tokens, 0);
@@ -2468,13 +2662,81 @@ mod tests {
     }
 
     #[test]
-    fn idle_kv_pages_report_an_empty_context_rather_than_a_stale_one() {
-        let status = json!({ "kv": { "pages_active": 0, "block_tokens": 32 } });
+    fn splash_keeps_the_last_prefill_rate_after_decode_starts() {
+        let status = json!({
+            "active_requests": [
+                { "id": 7, "phase": "decode", "prompt_tokens": 375_000,
+                  "prompt_processed": 375_000, "generated_tokens": 120 }
+            ],
+            "metrics": {
+                "current_prefill_batch": { "tokens_per_second": 3199.4 },
+                "current_decode_batch": { "tokens_per_second": 710.0 },
+            },
+        });
         let mut view = EngineRuntimeView::default();
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &status,
+            &DecodeRateTracker::default(),
+        );
+        let throughput = view.throughput.expect("splash throughput");
+        // No request is prefilling, so the LIVE badge must stay off...
+        assert_eq!(throughput.live_prefill_tps, None);
+        // ...but the card keeps the engine's last measured prefill rate.
+        assert_eq!(throughput.last_prefill_tps, Some(3199.4));
+    }
+
+    #[test]
+    fn decode_rate_differences_counters_over_a_trailing_window() {
+        let rates = DecodeRateTracker::default();
+        assert_eq!(rates.observe("splash", 10.0, &[(7, 1_000)]), None);
+        // 250 tokens in one second while the engine's per-step field is free
+        // to say anything; the counter difference is what the rate uses.
+        let rate = rates
+            .observe("splash", 11.0, &[(7, 1_250)])
+            .expect("first full window");
+        assert!((rate - 250.0).abs() < 1e-9);
+        // At 12s the window reaches back to the 10s sample, so the 500 tokens
+        // accumulated in two seconds average 250 tok/s again.
+        let rate = rates
+            .observe("splash", 12.0, &[(7, 1_500)])
+            .expect("windowed rate");
+        assert!((rate - 250.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn decode_rate_restarts_when_the_decoding_set_changes() {
+        let rates = DecodeRateTracker::default();
+        rates.observe("splash", 10.0, &[(1, 100)]);
+        assert_eq!(
+            rates.observe("splash", 11.0, &[(1, 300)]).map(f64::round),
+            Some(200.0)
+        );
+        // A second request joins: its counter starts from zero, and the sum
+        // jumps for a reason unrelated to speed. The window restarts.
+        assert_eq!(rates.observe("splash", 12.0, &[(1, 500), (2, 5)]), None);
+        assert_eq!(
+            rates
+                .observe("splash", 13.0, &[(1, 700), (2, 55)])
+                .map(f64::round),
+            Some(250.0)
+        );
+        // The decode phase ends: history must not leak into the next request.
+        assert_eq!(rates.observe("splash", 14.0, &[]), None);
+        assert_eq!(rates.observe("splash", 15.0, &[(3, 10)]), None);
+    }
+
+    #[test]
+    fn idle_kv_pages_report_an_empty_context_rather_than_a_stale_one() {
+        let status = json!({ "kv": { "pages_active": 0, "block_tokens": 32 }, "active_requests": [] });
+        let mut view = EngineRuntimeView {
+            context_tokens: Some(4096),
+            ..EngineRuntimeView::default()
+        };
         ingest_status("splash", &mut view, &status, "splash");
-        // Zero pages is a real reading — the engine holds nothing — and must
-        // not be left as whatever the last busy poll recorded.
-        assert_eq!(view.context_tokens, Some(0));
+        assert_eq!(view.context_tokens, None);
     }
 
     #[test]
@@ -2482,7 +2744,13 @@ mod tests {
         // oMLX counts requests but says nothing per request, so there is no
         // honest way to state what is still owed.
         let mut view = EngineRuntimeView::default();
-        ingest_throughput("omlx", &mut view, &json!({ "active_requests": 2 }));
+        ingest_throughput(
+            "omlx",
+            "omlx",
+            &mut view,
+            &json!({ "active_requests": 2 }),
+            &DecodeRateTracker::default(),
+        );
         assert!(view.throughput.is_none());
     }
 
@@ -2493,10 +2761,20 @@ mod tests {
             "waiting_requests": 1,
         });
         let mut view = EngineRuntimeView::default();
-        ingest_throughput("mtplx", &mut view, &status);
+        ingest_throughput(
+            "mtplx",
+            "mtplx",
+            &mut view,
+            &status,
+            &DecodeRateTracker::default(),
+        );
         let throughput = view.throughput.expect("mtplx throughput");
         assert_eq!(throughput.live_decode_tps, Some(42.5));
+        // `latest` is the previous request's final rate, so consumers that
+        // need this instant's speed must not trust it.
+        assert!(!throughput.live_decode_measured);
         assert_eq!(throughput.live_prefill_tps, Some(1800.0));
+        assert_eq!(throughput.last_prefill_tps, Some(1800.0));
         assert_eq!(throughput.waiting_requests, 1);
         // MTPLX does not report per-request progress, so no wait is invented.
         assert_eq!(throughput.pending_prefill_tokens, 0);
@@ -2516,5 +2794,114 @@ mod tests {
         let hit = cache.fresh("splash").expect("cached within the interval");
         assert_eq!(hit.live_decode_tps, Some(10.0));
         assert!(cache.fresh("mtplx").is_none());
+    }
+
+    #[test]
+    fn splash_concurrent_decode_rows_report_pending_output_without_batch_rate() {
+        let status = json!({
+            "active_requests": [
+                { "id": 1, "phase": "decode", "prompt_tokens": 100, "prompt_processed": 100, "generated_tokens": 10, "max_new_tokens": 100 },
+                { "id": 2, "phase": "decode", "prompt_tokens": 200, "prompt_processed": 200, "generated_tokens": 20, "max_new_tokens": 100 }
+            ],
+            "metrics": { "current_decode_batch": { "tokens_per_second": 91.8 } },
+        });
+        let mut view = EngineRuntimeView::default();
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &status,
+            &DecodeRateTracker::default(),
+        );
+        let throughput = view.throughput.expect("splash throughput");
+        // Both rows owe output; the rate comes from counter differences and
+        // has no span on the first sample, not from the per-step field.
+        assert_eq!(throughput.live_decode_tps, None);
+        assert_eq!(throughput.pending_output_tokens, Some(170));
+    }
+
+    #[test]
+    fn splash_mixed_capped_and_uncapped_rows_leave_pending_output_none() {
+        let status = json!({
+            "active_requests": [
+                { "phase": "decode", "prompt_tokens": 100, "prompt_processed": 100, "generated_tokens": 10 },
+                { "phase": "decode", "prompt_tokens": 200, "prompt_processed": 200, "generated_tokens": 20, "max_new_tokens": 100 }
+            ],
+            "metrics": { "current_decode_batch": { "tokens_per_second": 80.0 } },
+        });
+        let mut view = EngineRuntimeView::default();
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &status,
+            &DecodeRateTracker::default(),
+        );
+        let throughput = view.throughput.expect("splash throughput");
+        assert_eq!(throughput.pending_output_tokens, None);
+    }
+
+    #[test]
+    fn splash_status_ingests_cache_hit_rate() {
+        let mut view = EngineRuntimeView::default();
+        ingest_status("splash", &mut view, &splash_status(), "splash");
+        assert_eq!(view.cache_hit_rate, Some(0.77));
+    }
+
+    #[test]
+    fn mtplx_explicit_idle_does_not_report_stale_latest_as_live() {
+        let status = json!({
+            "active_requests": 0,
+            "waiting_requests": 0,
+            "latest": { "decode_tok_s": 42.5, "prefill_tok_s": 1800.0 },
+        });
+        let mut view = EngineRuntimeView {
+            throughput: Some(EngineThroughput {
+                live_decode_tps: Some(42.5),
+                live_prefill_tps: Some(1800.0),
+                ..EngineThroughput::default()
+            }),
+            ..EngineRuntimeView::default()
+        };
+        ingest_throughput(
+            "mtplx",
+            "mtplx",
+            &mut view,
+            &status,
+            &DecodeRateTracker::default(),
+        );
+        assert!(view.throughput.is_none());
+    }
+
+    #[test]
+    fn splash_engine_request_rows_sorts_by_id_and_preserves_zero_processed() {
+        let status = json!({
+            "active_requests": [
+                {
+                    "id": 30,
+                    "phase": "decode",
+                    "prompt_tokens": 500,
+                    "prompt_processed": 500,
+                    "generated_tokens": 18
+                },
+                {
+                    "id": 25,
+                    "phase": "prefill",
+                    "prompt_tokens": 1200,
+                    "prompt_processed": 0,
+                    "generated_tokens": 0
+                }
+            ]
+        });
+        let rows = engine_request_rows("splash", &status);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].phase.as_deref(), Some("prefill"));
+        assert_eq!(rows[0].prompt_tokens, 1200);
+        assert_eq!(rows[0].prompt_processed, Some(0));
+        assert_eq!(rows[0].generated_tokens, Some(0));
+        assert_eq!(rows[1].phase.as_deref(), Some("decode"));
+        assert_eq!(rows[1].prompt_tokens, 500);
+        assert_eq!(rows[1].prompt_processed, Some(500));
+        assert_eq!(rows[1].generated_tokens, Some(18));
     }
 }

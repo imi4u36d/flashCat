@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
 import { Icon } from "../components/Icon";
-import { Button, Empty, LocalImage, Modal, Segmented, cx } from "../components/ui";
+import { Button, Empty, IconButton, LocalImage, Modal, Segmented, cx } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { shortModel } from "../lib/format";
 import { useApp } from "../store";
@@ -28,6 +28,8 @@ export function GalleryPage() {
   const personas = useApp((state) => state.snapshot?.personas ?? []);
   const toast = useApp((state) => state.toast);
   const setPage = useApp((state) => state.setPage);
+  const refresh = useApp((state) => state.refresh);
+  const supportDir = useApp((state) => state.snapshot?.supportDir);
   const [tab, setTab] = useState<"image" | "video">("image");
   const [active, setActive] = useState<GalleryItem | null>(null);
   const [locking, setLocking] = useState(false);
@@ -112,9 +114,27 @@ export function GalleryPage() {
               { value: "video", label: "视频" },
             ]}
           />
-          <span className="num font-mono text-[11.5px] font-medium text-ink3">
-            {visible.length} {tab === "image" ? "张图片" : "段视频"}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="num font-mono text-[11.5px] font-medium text-ink3">
+              {visible.length} {tab === "image" ? "张图片" : "段视频"}
+            </span>
+            <IconButton
+              size="iconSm"
+              variant="ghost"
+              icon="refresh"
+              label="刷新"
+              onClick={() => void refresh()}
+            />
+            <IconButton
+              size="iconSm"
+              variant="ghost"
+              icon="folder"
+              label="打开支持目录"
+              onClick={() => {
+                if (supportDir) void api.revealPath(supportDir);
+              }}
+            />
+          </div>
         </div>
 
         {visible.length === 0 ? (

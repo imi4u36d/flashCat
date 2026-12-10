@@ -21,7 +21,6 @@ use crate::paths::Paths;
 use crate::settings::Settings;
 use crate::state::AppState;
 
-pub const SKILL_ID: &str = "voice-craft";
 pub const TOOL_LIST: &str = "voice.list";
 pub const TOOL_CREATE: &str = "voice.create";
 pub const TOOL_UPDATE: &str = "voice.update";
@@ -723,7 +722,7 @@ pub fn guidance(native: bool) -> String {
     let mut lines = vec![
         "语音音色管理能力（voice.list / voice.create / voice.update / voice.switch / voice.preview）："
             .to_string(),
-        "- 当用户想设计、创建、微调、切换或试听语音音色，或觉得当前声音太尖 / 太嫩 / 漂移 / 像播音腔时，可先调用 skill.read 读取 voice-craft 技能的声学写作规范，再通过 voice.* 工具直接创建、修改、切换或试听音色。"
+        "- 当用户想设计、创建、微调、切换或试听语音音色，或觉得当前声音太尖 / 太嫩 / 漂移 / 像播音腔时，直接用 voice.* 工具创建、修改、切换或试听音色。"
             .to_string(),
         "- 新建或修改音色前先调用 voice.list 查看当前音色和本机已装语音模型；创建或修改后，在未开启自动语音回复时可调用 voice.preview 附上试听气泡。"
             .to_string(),
@@ -1379,7 +1378,7 @@ mod tests {
         assert!(!is_voice_tool("persona.list"));
 
         let native_guide = guidance(true);
-        assert!(native_guide.contains("voice-craft"));
+        assert!(native_guide.contains("voice.list"));
         assert!(!native_guide.contains("```tool"));
 
         let text_guide = guidance(false);

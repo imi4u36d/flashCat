@@ -217,6 +217,28 @@ textarea {
   background: transparent;
 }
 
+/* 矮窗口下概览必须仍是一屏：先收起曲线、脚注与运行环境这类次要信息，
+   把高度让给数字本身；窗口够高时它们全部回来。 */
+@media (max-height: 760px) {
+  .overview-compact-hide {
+    display: none !important;
+  }
+}
+
+/* 设置页：滚动仍然可用，但不显示滚动条；嵌入的整页分区同样适用，
+   窗口里不再出现第二条视觉边。 */
+.settings-scroll,
+.settings-scroll * {
+  scrollbar-width: none;
+}
+
+.settings-scroll::-webkit-scrollbar,
+.settings-scroll *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 [data-tauri-drag-region] {
   -webkit-app-region: drag;
 }
@@ -300,6 +322,20 @@ textarea {
   }
 }
 
+/* 没有输出上限的解码行：只表示「还在生成」，不假装知道百分比。 */
+@keyframes progress-drift {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(420%);
+  }
+}
+
+.progress-drift {
+  animation: progress-drift 2.4s var(--ease-spring) infinite;
+}
+
 /* 微信式语音消息：播放时三根短竖线错峰起伏。 */
 @keyframes voice-bar {
   0%,
@@ -316,11 +352,9 @@ textarea {
 @keyframes page-enter {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.996);
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 
@@ -361,24 +395,6 @@ textarea {
   }
   to {
     opacity: 0;
-  }
-}
-
-@keyframes drawer-in {
-  from {
-    transform: translateX(100%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-
-@keyframes drawer-out {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(100%);
   }
 }
 
@@ -471,6 +487,19 @@ textarea {
   }
 }
 
+/* 顶栏速度的入场：淡入 + 轻微上浮 + 轻微放大，用弹簧曲线收尾。顶栏那一段的
+   宽度补间在组件里用 transition 做，这里只管数字自身的出现。 */
+@keyframes rate-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @keyframes progress-sheen {
   from {
     transform: translateX(-100%);
@@ -533,7 +562,7 @@ textarea {
 }
 
 .animate-page-enter {
-  animation: page-enter 240ms var(--ease-spring) both;
+  animation: page-enter 180ms ease-out both;
 }
 
 .animate-modal-in {
@@ -550,14 +579,6 @@ textarea {
 
 .animate-backdrop-out {
   animation: backdrop-out 150ms ease both;
-}
-
-.animate-drawer-in {
-  animation: drawer-in 280ms var(--ease-spring) both;
-}
-
-.animate-drawer-out {
-  animation: drawer-out 190ms var(--ease-exit) both;
 }
 
 .animate-popover-in {
@@ -592,6 +613,10 @@ textarea {
 
 .animate-pulse-ring {
   animation: pulse-ring 2.2s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+}
+
+.animate-rate-in {
+  animation: rate-in 320ms var(--ease-spring) both;
 }
 
 /* 扫光必须匀速穿过整条进度条：ease-in-out 会让高光在两端几乎停住，
@@ -656,8 +681,6 @@ textarea {
   .animate-modal-out,
   .animate-backdrop-in,
   .animate-backdrop-out,
-  .animate-drawer-in,
-  .animate-drawer-out,
   .animate-popover-in,
   .animate-popover-up-in,
   .animate-popover-out,
@@ -666,6 +689,7 @@ textarea {
   .animate-toast-bump,
   .animate-pop-in,
   .animate-pulse-ring,
+  .animate-rate-in,
   .animate-progress-sheen,
   .animate-float-slow,
   .caret-glow,
@@ -675,7 +699,10 @@ textarea {
   .breathing-dot,
   .working-orbit,
   .voice-bar-live,
-  .shimmer-label {
+  .shimmer-label,
+  .progress-drift,
+  .overview-energy-bar,
+  .overview-aura-live {
     animation: none !important;
   }
 
@@ -1279,4 +1306,51 @@ html.glass-repaint .glass-scrim-soft {
     #000 calc(100% - 10px),
     transparent 100%
   );
+}
+
+/* ——— 概览页 Bento 卡片与灵动流光 ——— */
+.overview-card {
+  background: color-mix(in oklab, var(--surface) 92%, var(--well));
+  border: 1px solid var(--line);
+  transition:
+    border-color 200ms var(--ease-spring),
+    background-color 200ms var(--ease-spring);
+}
+
+.dark .overview-card {
+  background: var(--surface);
+}
+
+.overview-card:hover {
+  border-color: var(--line-strong);
+}
+
+@keyframes overview-energy-flow {
+  from {
+    background-position: 200% 50%;
+  }
+  to {
+    background-position: -200% 50%;
+  }
+}
+
+.overview-energy-bar {
+  background-size: 200% 100%;
+  animation: overview-energy-flow 2.4s linear infinite;
+}
+
+@keyframes overview-aura-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+.overview-aura-live {
+  animation: overview-aura-breathe 3.8s ease-in-out infinite;
 }

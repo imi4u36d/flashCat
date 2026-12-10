@@ -34,6 +34,16 @@ export function compact(value: number | null | undefined): string {
   return value.toFixed(2);
 }
 
+/** tok/s 读数：上千缩写为 K，避免 2879 这种四位数把 KPI 挤宽。 */
+export function rate(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value) || value <= 0) {
+    return "—";
+  }
+  if (value >= 10000) return `${(value / 1000).toFixed(0)}K`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
+  return compact(value);
+}
+
 /** 12.3K 这种逐 token 读数（原生 Format.tokens）。 */
 export function tokens(value: number | null | undefined): string {
   if (value === null || value === undefined || value <= 0) return "0";
@@ -102,8 +112,10 @@ export function duration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined) return "—";
   if (seconds < 1) return `${Math.round(seconds * 1000)} ms`;
   if (seconds < 60) return `${seconds.toFixed(1)} s`;
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}m ${Math.round(seconds % 60)}s`;
+  const total = Math.round(seconds);
+  const minutes = Math.floor(total / 60);
+  const rem = total % 60;
+  return `${minutes}m ${rem}s`;
 }
 
 export function uptime(startedAt: number | null | undefined): string {

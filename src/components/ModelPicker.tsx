@@ -78,7 +78,7 @@ export function ModelPicker({
               detail={
                 query
                   ? "换一个关键词，或者先在「模型」页下载。"
-                  : "先在模型页下载一个权重；下载完成后这里会直接列出来。"
+                  : "先在「设置 → 模型」下载一个权重；下载完成后这里会直接列出来。"
               }
               action={
                 onGoModels ? (

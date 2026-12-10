@@ -37,19 +37,38 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { accentPresets } from "../lib/accent";
 import { copyText } from "../lib/format";
-import type { Persona, Settings, VoicePreset } from "../lib/types";
+import type { Persona, Settings, TrayIconMode, VoicePreset } from "../lib/types";
+import { EnginesPage } from "./Engines";
+import { GalleryPage } from "./Gallery";
+import { LogsPage } from "./Logs";
+import { ModelsPage } from "./Models";
 import { useApp } from "../store";
 
+const FONT_PX_MIN = 12;
+const FONT_PX_MAX = 18;
+const FONT_PX_DEFAULT = 14;
+
+/// 字号存成本地偏好：老版本存的是 small/normal/large 三档，换成数字时顺带迁移。
+function storedFontPx(): number {
+  const stored = Number(localStorage.getItem("flashcat.uiFontPx"));
+  if (Number.isFinite(stored) && stored >= FONT_PX_MIN && stored <= FONT_PX_MAX) {
+    return Math.round(stored);
+  }
+  const legacy = localStorage.getItem("flashcat.uiScale");
+  return legacy === "small" ? 13 : legacy === "large" ? 16 : FONT_PX_DEFAULT;
+}
+
 const sections = [
+  { id: "engines", label: "引擎", icon: "engines" },
+  { id: "models", label: "模型", icon: "models" },
+  { id: "gallery", label: "画廊", icon: "image" },
+  { id: "logs", label: "日志", icon: "logs" },
   { id: "general", label: "通用", icon: "sliders" },
-  { id: "type", label: "大小/字体", icon: "book" },
   { id: "source", label: "模型来源", icon: "globe" },
   { id: "interface", label: "接口", icon: "link" },
   { id: "chat", label: "对话", icon: "chat" },
   { id: "voice", label: "语音", icon: "speaker" },
   { id: "personas", label: "人格预设", icon: "persona" },
-  { id: "memory", label: "记忆", icon: "brain" },
-  { id: "plugins", label: "插件", icon: "plugins" },
   { id: "about", label: "关于", icon: "info" },
 ] as const;
 
@@ -68,8 +87,6 @@ export function SettingsPage() {
   const settings = useApp((state) => state.snapshot?.settings);
   const enginesAll = useApp((state) => state.snapshot?.engines) ?? [];
   const gateway = useApp((state) => state.snapshot?.gateway);
-  const plugins = useApp((state) => state.snapshot?.plugins) ?? [];
-  const skills = useApp((state) => state.snapshot?.skills) ?? [];
   const personas = useApp((state) => state.snapshot?.personas) ?? [];
   const voices = useApp((state) => state.snapshot?.voices) ?? [];
   const supportDir = useApp((state) => state.snapshot?.supportDir) ?? "";
@@ -79,11 +96,9 @@ export function SettingsPage() {
   const updateSettings = useApp((state) => state.updateSettings);
   const setPage = useApp((state) => state.setPage);
   const setComposerDraft = useApp((state) => state.setComposerDraft);
-  const setSidebarCollapsed = useApp((state) => state.setSidebarCollapsed);
   const fullscreenMode = useApp((state) => state.fullscreenMode);
   const toast = useApp((state) => state.toast);
   const refresh = useApp((state) => state.refresh);
-  const setPluginsTab = useApp((state) => state.setPluginsTab);
   const rawSection = useApp((state) => state.settingsSection);
   const setSection = useApp((state) => state.setSettingsSection);
   const section: SectionId = sections.some((item) => item.id === rawSection)
@@ -92,9 +107,8 @@ export function SettingsPage() {
 
   const [draft, setDraft] = useState<Settings | null>(settings ?? null);
   const [gatewayPort, setGatewayPort] = useState(String(settings?.gatewayPort ?? 9000));
-  const [scale, setScale] = useState<"small" | "normal" | "large">(
-    (localStorage.getItem("flashcat.uiScale") as "small" | "normal" | "large") ?? "normal",
-  );
+  const [fontPx, setFontPx] = useState(storedFontPx);
+  const [fontDraft, setFontDraft] = useState(() => String(storedFontPx()));
   const [resetOpen, setResetOpen] = useState(false);
   const [personaEditor, setPersonaEditor] = useState<{
     open: boolean;
@@ -118,10 +132,20 @@ export function SettingsPage() {
   }, [settings]);
 
   useEffect(() => {
-    localStorage.setItem("flashcat.uiScale", scale);
-    document.documentElement.style.fontSize =
-      scale === "small" ? "13px" : scale === "large" ? "15.5px" : "14px";
-  }, [scale]);
+    localStorage.setItem("flashcat.uiFontPx", String(fontPx));
+    localStorage.removeItem("flashcat.uiScale");
+    document.documentElement.style.fontSize = `${fontPx}px`;
+  }, [fontPx]);
+
+  // 数字框允许先输入再提交：输入过程中不强行夹取，失焦或回车时落到 12–18。
+  const commitFontPx = () => {
+    const parsed = Math.round(Number(fontDraft));
+    const next = Number.isFinite(parsed)
+      ? Math.min(FONT_PX_MAX, Math.max(FONT_PX_MIN, parsed))
+      : fontPx;
+    setFontPx(next);
+    setFontDraft(String(next));
+  };
 
   if (!settings || !draft || !gateway || !hardware) return null;
   const engines = enginesAll.filter((engine) => engine.installed);
@@ -206,6 +230,17 @@ export function SettingsPage() {
     }
   };
 
+  /// The icon has to change before the setting records it: if the native call
+  /// fails, the stored value would promise a menu bar item that is not there.
+  const toggleTrayIcon = async (mode: TrayIconMode) => {
+    try {
+      await api.setTrayIcon(mode);
+      await updateSettings({ trayIcon: mode });
+    } catch (error) {
+      toast("error", errorMessage(error));
+    }
+  };
+
   const toggleLaunch = async (enabled: boolean) => {
     try {
       await api.setLaunchAtLogin(enabled);
@@ -216,10 +251,33 @@ export function SettingsPage() {
     }
   };
 
+  // 画廊、模型、引擎、日志是设置页里的整页分区：它们自带滚动，但不再另开
+  // 一套页面宽度——容器与普通设置分区同为 1120px、同一条导航列与间距，切换
+  // 分区时整页不会忽然变宽或收窄。
+  const embedded =
+    section === "engines" ||
+    section === "models" ||
+    section === "gallery" ||
+    section === "logs";
+
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-[1120px] items-start gap-8 px-6 pb-12 pt-6">
-        <nav className="sticky top-6 w-[196px] shrink-0 space-y-0.5 border-r border-line pr-4">
+    <div className={cx("settings-scroll", embedded ? "h-full min-h-0" : "h-full overflow-y-auto")}>
+      <div
+        className={cx(
+          "mx-auto flex w-full items-start",
+          embedded
+            ? "h-full min-h-0 max-w-[1120px] gap-8 px-6 pt-6"
+            : "max-w-[1120px] gap-8 px-6 pb-12 pt-6",
+        )}
+      >
+        <nav
+          className={cx(
+            "w-[196px] shrink-0 space-y-0.5 border-r border-line pr-4",
+            embedded
+              ? "sticky top-4 max-h-full overflow-y-auto"
+              : "sticky top-6",
+          )}
+        >
           {sections.map((item) => {
             const active = section === item.id;
             return (
@@ -241,7 +299,15 @@ export function SettingsPage() {
           })}
         </nav>
 
-        <div key={section} className="min-w-0 max-w-[720px] flex-1 animate-page-enter">
+        {embedded ? (
+          <div className="h-full min-h-0 min-w-0 flex-1 overflow-hidden">
+            {section === "engines" ? <EnginesPage /> : null}
+            {section === "models" ? <ModelsPage /> : null}
+            {section === "gallery" ? <GalleryPage /> : null}
+            {section === "logs" ? <LogsPage /> : null}
+          </div>
+        ) : (
+        <div key={section} className="min-w-0 flex-1 animate-page-enter">
           {section === "general" ? (
             <div className="divide-y divide-line">
               <div className="pb-4">
@@ -266,6 +332,34 @@ export function SettingsPage() {
               </div>
 
               <div className="py-5">
+                <SettingRow
+                  title="界面字号"
+                  detail={`窗口内正文与字段的字号，${FONT_PX_MIN}–${FONT_PX_MAX} px`}
+                  control={
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        type="number"
+                        inputMode="numeric"
+                        min={FONT_PX_MIN}
+                        max={FONT_PX_MAX}
+                        value={fontDraft}
+                        onChange={(event) =>
+                          setFontDraft(event.target.value.replace(/[^\d]/g, "").slice(0, 2))
+                        }
+                        onBlur={commitFontPx}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            commitFontPx();
+                            event.currentTarget.blur();
+                          }
+                        }}
+                        className="h-8 w-[66px] text-right font-mono text-[11px]"
+                      />
+                      <span className="text-[11px] text-ink3">px</span>
+                    </div>
+                  }
+                />
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <div className="text-[13px] font-semibold text-ink">主题色</div>
@@ -352,17 +446,6 @@ export function SettingsPage() {
 
               <div className="divide-y divide-line py-2">
                 <SettingRow
-                  title="显示边栏"
-                  detail="会话导航与工作区；关闭后内容区占满窗口"
-                  control={
-                    <Switch
-                      checked={settings.sidebarVisible}
-                      onChange={(visible) => setSidebarCollapsed(!visible)}
-                      label="显示边栏"
-                    />
-                  }
-                />
-                <SettingRow
                   title="突破刘海全屏"
                   detail="快捷键 ⌃⌥⌘F；铺满屏幕最顶端与刘海两侧，不创建独立全屏桌面"
                   control={
@@ -403,6 +486,20 @@ export function SettingsPage() {
                   }
                 />
                 <SettingRow
+                  title="菜单栏图标"
+                  detail="仅 Dock 只留程序坞图标；Dock + 菜单栏同时在菜单栏显示，可从中启停引擎"
+                  control={
+                    <Segmented
+                      value={settings.trayIcon}
+                      onChange={(value) => void toggleTrayIcon(value)}
+                      options={[
+                        { value: "dock", label: "仅 Dock" },
+                        { value: "dock+menubar", label: "Dock + 菜单栏" },
+                      ]}
+                    />
+                  }
+                />
+                <SettingRow
                   title="随应用启动引擎"
                   detail="打开应用时拉起默认引擎"
                   control={
@@ -413,23 +510,6 @@ export function SettingsPage() {
                         void save({ autoStartEngine: value });
                       }}
                       label="随应用启动引擎"
-                    />
-                  }
-                />
-                <SettingRow
-                  title="长期记忆"
-                  detail="全局开关；开启后对话左下角的记忆按钮默认开启，跨对话记住你们的点点滴滴"
-                  control={
-                    <Switch
-                      checked={draft.memoryEnabled}
-                      onChange={(value) => {
-                        setDraft({ ...draft, memoryEnabled: value });
-                        void save(
-                          { memoryEnabled: value },
-                          value ? "已开启长期记忆" : "已关闭长期记忆",
-                        );
-                      }}
-                      label="长期记忆"
                     />
                   }
                 />
@@ -466,7 +546,7 @@ export function SettingsPage() {
                   title="首次启动引导"
                   detail="重新打开引擎安装页"
                   control={
-                    <Button size="xs" variant="secondary" pill onClick={() => setPage("engines")}>
+                    <Button size="xs" variant="secondary" pill onClick={() => setSection("engines")}>
                       打开
                     </Button>
                   }
@@ -481,29 +561,6 @@ export function SettingsPage() {
                   }
                 />
               </div>
-            </div>
-          ) : null}
-
-          {section === "type" ? (
-            <div>
-              <SettingRow
-                title="界面字号"
-                detail="只影响窗口内的字号；原生控件随系统设置"
-                control={
-                  <Segmented
-                    value={scale}
-                    onChange={setScale}
-                    options={[
-                      { value: "small", label: "小" },
-                      { value: "normal", label: "标准" },
-                      { value: "large", label: "大" },
-                    ]}
-                  />
-                }
-              />
-              <p className="mt-4 border-t border-line pt-4 text-[11px] leading-5 text-ink3">
-                内容区按 14px 基准排版，字段与正文使用同一档字号。系统级辅助功能里的“更大文本”仍然优先生效。
-              </p>
             </div>
           ) : null}
 
@@ -756,24 +813,6 @@ export function SettingsPage() {
                       onClick={() => setSection("personas")}
                     >
                       管理人格
-                    </Button>
-                  }
-                />
-                <SettingRow
-                  title="长期记忆"
-                  detail={
-                    draft.memoryEnabled
-                      ? `全局已开启 · 对话左下角默认携带最多 ${draft.memoryMaxItems} 条记忆`
-                      : "全局已关闭"
-                  }
-                  control={
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      icon="brain"
-                      onClick={() => setSection("memory")}
-                    >
-                      记忆设置
                     </Button>
                   }
                 />
@@ -1371,241 +1410,6 @@ export function SettingsPage() {
             </div>
           ) : null}
 
-          {section === "memory" ? (
-            <div>
-              <SectionTitle
-                title="长期记忆"
-                detail="跨对话记住你的喜好、个人情况与相处点滴，全部只保存在本机"
-              />
-              <div className="mt-4 divide-y divide-line border-t border-line">
-                <SettingRow
-                  title="长期记忆（全局开关）"
-                  detail="开启后，对话左下角的记忆按钮默认开启；关闭后所有对话不再读取或写入记忆"
-                  control={
-                    <Switch
-                      checked={draft.memoryEnabled}
-                      onChange={(value) => {
-                        setDraft({ ...draft, memoryEnabled: value });
-                        void save(
-                          { memoryEnabled: value },
-                          value ? "已开启长期记忆" : "已关闭长期记忆",
-                        );
-                      }}
-                      label="长期记忆"
-                    />
-                  }
-                />
-                <SettingRow
-                  title="对话后自动记住点滴"
-                  detail="每轮对话结束后，静默提炼值得保留的信息与日常片段（仅复用当前已加载模型）"
-                  control={
-                    <Switch
-                      checked={draft.memoryAutoExtract}
-                      disabled={!draft.memoryEnabled}
-                      onChange={(value) => {
-                        setDraft({ ...draft, memoryAutoExtract: value });
-                        void save({ memoryAutoExtract: value });
-                      }}
-                      label="对话后自动记住点滴"
-                    />
-                  }
-                />
-                <SettingRow
-                  title="记忆记录方式"
-                  detail="「点点滴滴」会记下吃饭、约会、心情、小约定等生活片段；「仅关键信息」只记身份、偏好与长期目标"
-                  control={
-                    <Segmented
-                      size="sm"
-                      value={draft.memoryCaptureMode}
-                      onChange={(value) => {
-                        setDraft({ ...draft, memoryCaptureMode: value });
-                        void save(
-                          { memoryCaptureMode: value },
-                          value === "rich" ? "已切换为记录点点滴滴" : "已切换为仅记录关键信息",
-                        );
-                      }}
-                      options={[
-                        { value: "rich", label: "点点滴滴" },
-                        { value: "key", label: "仅关键信息" },
-                      ]}
-                    />
-                  }
-                />
-                <div className="py-3.5">
-                  <Field
-                    label="每次对话最多注入条数"
-                    hint={`${draft.memoryMaxItems} 条 · 常驻记忆始终优先携带`}
-                  >
-                    <Slider
-                      min={5}
-                      max={100}
-                      step={1}
-                      value={draft.memoryMaxItems}
-                      label="每次对话最多注入条数"
-                      onChange={(memoryMaxItems) =>
-                        setDraft({ ...draft, memoryMaxItems })
-                      }
-                    />
-                  </Field>
-                </div>
-                <SettingRow
-                  title="管理记忆与数据文件"
-                  detail={<span className="selectable font-mono text-[9.5px]">{supportDir}/memories.json</span>}
-                  control={
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        size="xs"
-                        variant="secondary"
-                        icon="brain"
-                        onClick={() => setPage("memory")}
-                      >
-                        管理记忆
-                      </Button>
-                      <IconButton
-                        icon="folder"
-                        label="在 Finder 中显示 memories.json"
-                        onClick={() =>
-                          void api
-                            .revealPath(`${supportDir}/memories.json`)
-                            .catch(() => api.revealPath(supportDir).catch(() => undefined))
-                        }
-                      />
-                    </div>
-                  }
-                />
-              </div>
-              <div className="mt-5 flex justify-end gap-1.5 border-t border-line pt-4">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setDraft({
-                      ...draft,
-                      memoryEnabled: true,
-                      memoryAutoExtract: true,
-                      memoryMaxItems: 24,
-                      memoryCaptureMode: "rich",
-                    });
-                    void save(
-                      {
-                        memoryEnabled: true,
-                        memoryAutoExtract: true,
-                        memoryMaxItems: 24,
-                        memoryCaptureMode: "rich",
-                      },
-                      "已恢复默认记忆设置",
-                    );
-                  }}
-                >
-                  恢复默认
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() =>
-                    void save({
-                      memoryEnabled: draft.memoryEnabled,
-                      memoryAutoExtract: draft.memoryAutoExtract,
-                      memoryMaxItems: draft.memoryMaxItems,
-                      memoryCaptureMode: draft.memoryCaptureMode,
-                    })
-                  }
-                >
-                  保存记忆设置
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          {section === "plugins" ? (
-            <div>
-              <SectionTitle title="插件" detail="目录里的声明式包；扫描不执行任何插件代码" />
-              <div className="mt-3 divide-y divide-line border-t border-line">
-                <SettingRow
-                  title="已启用"
-                  detail={`${plugins.filter((plugin) => plugin.enabled).length} / ${plugins.length} 个插件`}
-                  control={
-                    <Button size="sm" variant="secondary" icon="plugins" onClick={() => setPage("plugins")}>
-                      管理插件
-                    </Button>
-                  }
-                />
-                <SettingRow
-                  title="插件目录"
-                  detail={<span className="selectable font-mono text-[9.5px]">{supportDir}/plugins</span>}
-                  control={
-                    <IconButton
-                      icon="folder"
-                      label="显示插件目录"
-                      onClick={() =>
-                        void api.revealPath(`${supportDir}/plugins`).catch(() => undefined)
-                      }
-                    />
-                  }
-                />
-                <SettingRow
-                  title="技能"
-                  detail={`${skills.filter((skill) => skill.enabled).length} / ${skills.length} 个技能`}
-                  control={
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      icon="book"
-                      onClick={() => {
-                        setPluginsTab("skills");
-                        setPage("plugins");
-                      }}
-                    >
-                      管理技能
-                    </Button>
-                  }
-                />
-                <SettingRow
-                  title="技能目录"
-                  detail={<span className="selectable font-mono text-[9.5px]">{supportDir}/skills</span>}
-                  control={
-                    <IconButton
-                      icon="folder"
-                      label="显示技能目录"
-                      onClick={() =>
-                        void api.revealPath(`${supportDir}/skills`).catch(() => undefined)
-                      }
-                    />
-                  }
-                />
-              </div>
-              {plugins.length ? (
-                <div className="mt-6 divide-y divide-line border-t border-line pt-2">
-                  {plugins.map((plugin) => (
-                    <SettingRow
-                      key={plugin.id}
-                      title={plugin.name}
-                      detail={plugin.summary}
-                      control={
-                        <Switch
-                          checked={plugin.enabled}
-                          onChange={async (enabled) => {
-                            try {
-                              const next = await api.togglePlugin(plugin.id, enabled);
-                              const current = useApp.getState().snapshot;
-                              if (current) {
-                                useApp.setState({ snapshot: { ...current, plugins: next } });
-                              }
-                              toast("success", `${plugin.name} 已${enabled ? "启用" : "停用"}`);
-                            } catch (error) {
-                              toast("error", errorMessage(error));
-                            }
-                          }}
-                          label={`${plugin.name} 启用`}
-                        />
-                      }
-                    />
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
           {section === "about" ? (
             <div>
               <div className="mb-2 flex items-center gap-3.5 border-b border-line pb-4">
@@ -1656,6 +1460,7 @@ export function SettingsPage() {
             </div>
           ) : null}
         </div>
+        )}
       </div>
 
       <Modal
@@ -1689,10 +1494,6 @@ export function SettingsPage() {
                     reasoningEffort: "medium",
                     systemPrompt: "",
                     autoStartEngine: false,
-                    memoryEnabled: true,
-                    memoryAutoExtract: true,
-                    memoryMaxItems: 24,
-                    memoryCaptureMode: "rich",
                     defaultPersonaId: null,
                     activeVoiceId: "yujie",
                     speechStyle: defaultSpeechStyle,
@@ -1707,7 +1508,7 @@ export function SettingsPage() {
         }
       >
         <p className="text-[12.5px] leading-5 text-ink2">
-          外观、主题色、启动、默认对话参数与语音音色会回到初始值；引擎、模型、会话历史、长期记忆与登录项不受影响。
+          外观、主题色、启动、默认对话参数与语音音色会回到初始值；引擎、模型、会话历史与登录项不受影响。
         </p>
       </Modal>
 

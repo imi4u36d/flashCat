@@ -35,17 +35,7 @@ English | [简体中文](README.md)
 - **Streaming chat.** Thinking blocks with an adjustable thinking level, Markdown, code blocks, collapsible tool activity, and stop at any time.
 - **Image input.** Attach images or paste a screenshot with ⌘V and send it with the message.
 - **Video mode.** Switch the composer to video generation, watch progress in the conversation, and play the result inline.
-- **Workspaces.** The sidebar organizes working directories as projects; conversations without one live under app-managed chats. Subdirectories are never scanned.
-- **Skills.** `SKILL.md` skills from global, project, and Claude-compatible directories; type `/` to pick one, and load the full body on demand through `skill.read`.
-- **Tools and approvals.** File and toolbox tools run in the conversation; writes and deletions show their plan and wait for confirmation, fenced to the workspace. Each conversation picks a permission mode: default asks every time, autonomous asks only before a delete, and full permission never asks.
-- **Conversation management.** Search, pin, rename, and move threads between projects; streaming never steals your scroll position.
-
-### Built-in browser
-
-- **A right-hand browser dock.** Toggle it with ⌘8 or the globe button in the title bar, drag its edge to resize, collapse it when you need room. Inside is a native WKWebView, not an iframe: almost every site opens, signs in, and plays normally, and cookies survive between launches. Chat stays on the left while the page stays visible on the right.
-- **The AI can browse.** Chat models get `browser.open / read / click / type / press / scroll / history / wait / eval`. Every step returns a page summary with stable `ref`s, clicks and typing are highlighted on the page, and the dock opens automatically while the AI works, so you can chat and watch at the same time.
-- **Visible and gated.** Clicking, typing, key presses, and script execution ask for approval by default. One approval trusts that site for the thread for an hour; "Trust this site" makes it permanent. Navigation, reading, and scrolling stay read-only and silent. In a conversation set to autonomous or full permission, these actions no longer ask one by one.
-- **Control API.** Other local AI clients can drive the same browser through `POST /v1/browser/tool`; approvals still go through `/v1/tools/approve`.
+- **Conversation management.** History lives in the chat page: search, pin, rename, and delete; streaming never steals your scroll position.
 
 ### Generation and gallery
 
@@ -54,22 +44,15 @@ English | [简体中文](README.md)
 
 ### Runtime data and logs
 
-- **Overview.** Total usage, average decode speed, active sessions, context usage, per-model usage ranking, recent requests, runtime state, an activity calendar, and a local API snippet. Time to first token, prefill, KV cache hit rate, request queue, and draft acceptance are shown per engine.
-- **Live readout.** The title bar shows live decode speed while generating; anything that cannot be measured is shown as `—`.
+- **Overview.** Active sessions with per-request progress, prefill and decode readings with 60-second curves, context usage, request queue, runtime state, an activity calendar, and a local API snippet. Time to first token, KV cache hit rate, and draft acceptance are shown per engine.
+- **Live readout.** Once an engine is running, the title bar always shows live decode speed and keeps the last reading instead of resetting to zero; anything that cannot be measured is shown as `—`.
 - **Logs.** Filter by source and level, search, pause following, and clear; engine stdout streams into the log page.
-
-### Plugins and skills
-
-- **Declarative plugins.** A directory with `plugin.json` is a plugin. Enable, disable, move to a restorable area, restore, and inspect details. The Toolbox, Workspace Organizer, and Web Search ship with the app.
-- **Toolbox.** `fs.*`, `web.*`, and `tool.*` recipes can be edited, enabled, removed, and restored; writes are approved first, and every parameter and step comes from the declarative manifest.
-- **Web search.** Bing CN search and page-text reading need no API key. Both are read-only, work without a workspace, and page reads reject loopback and private addresses.
-- **Skill library.** Create, import, enable, remove, and restore skills; a project skill wins over a global skill with the same name.
 
 ### Working with the app
 
-- **Command palette ⌘K.** Jump to pages, start a new chat, open the model hub, show or hide the sidebar, enter notch fullscreen, copy the gateway URL, start or stop an engine, and switch appearance or local models.
-- **Shortcuts.** `⌘1`–`⌘7` for pages, `⌘8` for the browser dock, `⌘N` for a new chat, `⌘,` for settings, `⌃⌘S` for the sidebar, `⌃⌥⌘F` for notch fullscreen.
-- **Overlay title bar.** The title bar shares the page color, the sidebar collapses, and the page title and controls move with the window.
+- **Command palette ⌘K.** Jump to pages and settings sections, start a new chat, open the model hub, enter notch fullscreen, copy the gateway URL, start or stop an engine, and switch appearance or local models.
+- **Shortcuts.** `⌘1` for chat, `⌘2` for overview, `⌘N` for a new chat, `⌘,` for settings, `⌃⌥⌘F` for notch fullscreen.
+- **Overlay title bar.** The title bar shares the page color; its right side holds the overview/chat switch and, at the far right, the settings button. Gallery, models, engines, and logs are sections inside Settings.
 - **Menu bar.** Show the main window, start or stop the default engine, copy the gateway URL, or quit. The red close button only hides the main window into the tray — engines and the gateway keep running; ⌘Q or the menu's Quit truly exits and stops them.
 - **Appearance.** System, light, and dark; six accent presets plus a system color picker.
 - **Settings.** Launch at login, gateway port, model sources and access tokens, chat defaults and system prompt, and a settings reset.
@@ -91,7 +74,7 @@ The app is ad-hoc signed and not notarized by Apple. On first launch, if Gatekee
 ## Quick start
 
 1. Pick an engine on the Engines page, download and install its runtime.
-2. Download a recommended model on the Models page, or search any Hugging Face / ModelScope repository in the Model Hub.
+2. Search any Hugging Face / ModelScope repository in the Model Hub and download the weights.
 3. Start the engine from Overview, then verify in Chat. Point other clients at `http://127.0.0.1:9000/v1`.
 
 Engine runtimes are downloaded on demand and are not bundled with the app. Installed engines can be updated, inspected, or removed at any time; removing the app does not delete engines, models, or conversations.
@@ -128,7 +111,6 @@ For the Claude SDK, use `http://127.0.0.1:9000` as the Base URL. Model names com
 | Model weights | `.../flashCat/models/<engine>` |
 | Shared model folder | `.../flashCat/shared-models` |
 | Engine pack archives | `.../flashCat/packs` |
-| Plugins and skills | `.../flashCat/plugins`, `.../flashCat/skills` |
 | Control API credentials | `.../flashCat/control.json` (mode 0600) |
 | Logs | `~/Library/Logs/flashCat` |
 
@@ -154,7 +136,7 @@ make install  # build and install into /Applications
 make test     # frontend typecheck + Rust unit tests
 ```
 
-The app layer is Tauri 2: `src/` is the React + TypeScript + Tailwind interface, and `src-tauri/` is the Rust core (engines, models, chat, gateway, control API, plugins, and skills). See [docs/architecture.md](docs/architecture.md) for the layout, data flow, and security boundaries, and [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for the workflow.
+The app layer is Tauri 2: `src/` is the React + TypeScript + Tailwind interface, and `src-tauri/` is the Rust core (engines, models, chat, gateway, and the control API). See [docs/architecture.md](docs/architecture.md) for the layout, data flow, and security boundaries, and [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for the workflow.
 
 ## License
 

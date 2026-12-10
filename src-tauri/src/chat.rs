@@ -59,9 +59,6 @@ pub struct ChatMessage {
     pub tool_calls: Vec<ToolCall>,
     pub tool_results: Vec<ToolResult>,
     pub tool_protocol: Option<String>,
-    /// Skill invoked with `/skill-name` on this user message. Persisted so a
-    /// reload keeps the chip and a replay injects the same instructions.
-    pub skill: Option<String>,
     pub attachment_names: Vec<String>,
     pub user_image_paths: Vec<String>,
     pub image_paths: Vec<String>,
@@ -122,21 +119,7 @@ pub struct ChatThread {
     /// Per-conversation voice replies. The composer switch writes this, and
     /// every assistant turn in the thread speaks its final answer.
     pub voice_replies: bool,
-    /// Per-conversation memory switch. It belongs to the thread because the
-    /// composer toggle must survive page switches and restarts; history written
-    /// before the switch existed reads back as `true`, like a fresh thread.
-    #[serde(default = "default_memory_enabled")]
-    pub memory_enabled: bool,
-    /// Per-conversation permission mode: which tool calls pause for an approval
-    /// dialog and which run on their own (see `permissions.rs`). The composer
-    /// picker writes it, and `tools::request_approval` reads it per call.
-    #[serde(default)]
-    pub permission_mode: crate::permissions::PermissionMode,
     pub messages: Vec<ChatMessage>,
-}
-
-fn default_memory_enabled() -> bool {
-    true
 }
 
 impl Default for ChatThread {
@@ -149,8 +132,6 @@ impl Default for ChatThread {
             workspace_id: None,
             persona_id: None,
             voice_replies: false,
-            memory_enabled: true,
-            permission_mode: crate::permissions::PermissionMode::Default,
             messages: Vec::new(),
         }
     }
@@ -508,34 +489,6 @@ impl ChatStore {
         self.persist_threads(&threads);
     }
 
-    pub fn set_memory_enabled(&self, thread_id: &str, enabled: bool) {
-        let mut state = self.state.lock();
-        if let Some(thread) = state
-            .threads
-            .iter_mut()
-            .find(|thread| thread.id == thread_id)
-        {
-            thread.memory_enabled = enabled;
-        }
-        let threads = state.threads.clone();
-        drop(state);
-        self.persist_threads(&threads);
-    }
-
-    pub fn set_permission_mode(&self, thread_id: &str, mode: crate::permissions::PermissionMode) {
-        let mut state = self.state.lock();
-        if let Some(thread) = state
-            .threads
-            .iter_mut()
-            .find(|thread| thread.id == thread_id)
-        {
-            thread.permission_mode = mode;
-        }
-        let threads = state.threads.clone();
-        drop(state);
-        self.persist_threads(&threads);
-    }
-
     #[allow(dead_code)]
     pub fn clear_workspace(&self, workspace_id: &str) {
         let mut state = self.state.lock();
@@ -580,15 +533,6 @@ impl ChatStore {
         self.state.lock().cancellations.remove(turn_id);
     }
 
-    pub fn thread_workspace(&self, thread_id: &str) -> Option<String> {
-        self.state
-            .lock()
-            .threads
-            .iter()
-            .find(|thread| thread.id == thread_id)
-            .and_then(|thread| thread.workspace_id.clone())
-    }
-
     pub fn thread_persona(&self, thread_id: &str) -> Option<String> {
         self.state
             .lock()
@@ -596,18 +540,6 @@ impl ChatStore {
             .iter()
             .find(|thread| thread.id == thread_id)
             .and_then(|thread| thread.persona_id.clone())
-    }
-
-    /// The conversation's permission mode. A thread that cannot be found keeps
-    /// asking, so an unknown id never widens what runs unattended.
-    pub fn thread_permission(&self, thread_id: &str) -> crate::permissions::PermissionMode {
-        self.state
-            .lock()
-            .threads
-            .iter()
-            .find(|thread| thread.id == thread_id)
-            .map(|thread| thread.permission_mode)
-            .unwrap_or_default()
     }
 
     pub fn thread_messages(&self, thread_id: &str) -> Vec<ChatMessage> {
@@ -618,19 +550,6 @@ impl ChatStore {
             .find(|thread| thread.id == thread_id)
             .map(|thread| thread.messages.clone())
             .unwrap_or_default()
-    }
-
-    pub fn thread_title(&self, thread_id: &str) -> Option<String> {
-        self.state
-            .lock()
-            .threads
-            .iter()
-            .find(|thread| thread.id == thread_id)
-            .map(|thread| thread.title.clone())
-    }
-
-    pub fn has_active_turns(&self) -> bool {
-        !self.state.lock().cancellations.is_empty()
     }
 
     fn persist_threads(&self, threads: &[ChatThread]) {
@@ -692,9 +611,6 @@ pub struct StreamOutcome {
     pub image_note: Option<String>,
     pub image_seed: Option<u64>,
     pub image_model: Option<String>,
-    /// A video recalled from media memory during this turn.
-    pub video_path: Option<String>,
-    pub video_note: Option<String>,
     /// WAVs spoken by `generate_speech` during this turn, plus the caption and
     /// the last spoken text (used as the transcript when the model wrote none).
     pub speech_paths: Vec<String>,
@@ -719,19 +635,135 @@ pub struct StreamRequest<'a> {
     pub thread_id: &'a str,
     pub turn_id: &'a str,
     pub cancel: CancellationToken,
-    pub use_memory: bool,
     /// The per-conversation voice switch. It changes the prompt so actions can
     /// be kept in annotations the TTS filter skips.
     pub voice_replies: bool,
 }
 
+/// The text reqwest shows for a failed send stops at
+/// "error sending request for url (…)". The reason why — connection refused,
+/// reset before the response head, a timeout — lives in its source chain, and
+/// chat failures are both logged and shown to the user, so walk that chain.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !text.is_empty() && !message.contains(&text) {
+            message.push_str("：");
+            message.push_str(&text);
+        }
+        source = cause.source();
+    }
+    message
+}
+
+/// Send one chat request to the local engine.
+///
+/// The engine runs beside the app and the app restarts it, so a send can meet
+/// a socket that is not listening yet or is being torn down between restarts.
+/// Such a miss reaches the engine with nothing, which makes a retry harmless;
+/// a request whose response has started arriving is never retried. Every
+/// failure is logged with its full cause chain, because the message the user
+/// sees only carries reqwest's summary.
+async fn send_chat_request(
+    state: &Arc<crate::state::AppState>,
+    client: &reqwest::Client,
+    port: u16,
+    body: &Value,
+) -> Result<reqwest::Response, String> {
+    let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
+    let mut attempt = 0u32;
+    loop {
+        attempt += 1;
+        let started = std::time::Instant::now();
+        let result = client
+            .post(&url)
+            .header("Accept", "text/event-stream")
+            .header("Content-Type", "application/json")
+            .json(body)
+            .timeout(Duration::from_secs(600))
+            .send()
+            .await;
+        let error = match result {
+            Ok(response) => return Ok(response),
+            Err(error) => error,
+        };
+        let detail = error_chain(&error);
+        state.log_line(
+            "app",
+            "warn",
+            &format!("聊天请求发送失败 · 第 {attempt} 次 · 端口 {port} · {detail}"),
+        );
+        // A connect failure means nothing reached the engine. A request error
+        // that came back almost at once means the connection was reset before
+        // the response head — for a local engine, also a miss worth retrying.
+        let quick = started.elapsed() < Duration::from_secs(2);
+        let retryable = error.is_connect() || (error.is_request() && !error.is_timeout() && quick);
+        if !retryable || attempt >= 3 {
+            return Err(format!("请求引擎失败：{detail}"));
+        }
+        tokio::time::sleep(Duration::from_millis(300 * u64::from(attempt))).await;
+    }
+}
+
+struct RoundMeterGuard {
+    meter: Arc<crate::metrics::Meter>,
+    id: String,
+    finished: bool,
+}
+
+impl RoundMeterGuard {
+    fn new(
+        meter: Arc<crate::metrics::Meter>,
+        engine: &str,
+        model: &str,
+        thread_id: &str,
+    ) -> Self {
+        let id = meter.start(engine, model, "chat", "flashCat", Some(thread_id));
+        Self {
+            meter,
+            id,
+            finished: false,
+        }
+    }
+
+    fn finish(
+        mut self,
+        prompt_tokens: u64,
+        completion_tokens: u64,
+        cached_tokens: u64,
+        finish_reason: Option<String>,
+        error: Option<String>,
+    ) {
+        if !self.finished {
+            self.finished = true;
+            let _ = self.meter.finish(
+                &self.id,
+                prompt_tokens,
+                completion_tokens,
+                cached_tokens,
+                finish_reason,
+                error,
+            );
+        }
+    }
+}
+
+impl Drop for RoundMeterGuard {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.finished = true;
+            let _ = self
+                .meter
+                .finish(&self.id, 0, 0, 0, None, Some("interrupted".into()));
+        }
+    }
+}
+
 pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, String> {
     let state = request.state;
     let messages = state.chat.thread_messages(request.thread_id);
-    let workspace = state
-        .chat
-        .thread_workspace(request.thread_id)
-        .filter(|id| state.workspaces.contains(id));
     let descriptor = state
         .packs
         .read()
@@ -742,14 +774,8 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         .capabilities
         .iter()
         .any(|capability| capability == "tool-use");
-    // The enabled toolbox decides which tools exist. Filesystem recipes need a
-    // workspace, while `web.*` recipes also run in plain conversations;
-    // `definitions` filters accordingly. Skills are directory instructions and
-    // also work without a workspace. `tool-use` only picks the wire format:
-    // engines that never declared it still get the catalog and answer with a
-    // ```tool block.
-    let toolbox_allowed = crate::tools::available(state);
-    let skills = state.skills.resolve(workspace.as_deref());
+    // `tool-use` only picks the wire format: engines that never declared it
+    // still get the catalog and answer with a ```tool block.
     // Drawing is an app-level capability backed by its own MLX-Serve helper
     // runtime, so every chat model gets `generate_images` whenever an image
     // model is installed. It does not hot-swap this engine.
@@ -786,17 +812,6 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         .find(|message| message.role == "user")
         .map(|message| message.user_image_paths.clone())
         .unwrap_or_default();
-    let invoked_skill = messages
-        .iter()
-        .rev()
-        .find(|message| message.role == "user")
-        .and_then(|message| message.skill.as_deref())
-        .and_then(|id| {
-            skills
-                .iter()
-                .find(|skill| skill.id.eq_ignore_ascii_case(id))
-                .cloned()
-        });
 
     state.emit(
         "chat://phase",
@@ -829,13 +844,6 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         )
     });
     let client = &state.http;
-    let meter_id = state.meter.start(
-        request.engine,
-        request.model,
-        "chat",
-        "flashCat",
-        Some(request.thread_id),
-    );
     let started = now_seconds();
     let mut first_token_at: Option<f64> = None;
     let mut content = String::new();
@@ -851,8 +859,6 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
     let mut generated_note: Option<String> = None;
     let mut generated_image_seed: Option<u64> = None;
     let mut generated_image_model: Option<String> = None;
-    let mut generated_video: Option<String> = None;
-    let mut generated_video_note: Option<String> = None;
     let mut generated_speech: Vec<String> = Vec::new();
     let mut speech_note: Option<String> = None;
     let mut speech_text: Option<String> = None;
@@ -862,44 +868,7 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
     // Four spoken lines is already a long voice reply; more is a tool loop.
     let mut speech_allowance = crate::tts::MAX_SPEECH_PER_CALL;
 
-    // Native parity: eight tool rounds. A skill router may need
-    // read-router → read-nested-skill → answer in separate rounds.
-    let initial_settings = state.settings.read().value.clone();
-    let persona_skill_enabled = skills
-        .iter()
-        .any(|skill| skill.id.eq_ignore_ascii_case(crate::personas::SKILL_ID));
-    let voice_skill_enabled = skills
-        .iter()
-        .any(|skill| skill.id.eq_ignore_ascii_case(crate::voices::SKILL_ID));
-    let memory_active = initial_settings.memory_enabled && request.use_memory;
-    let recent_user_messages: Vec<String> = messages
-        .iter()
-        .filter(|message| message.role == "user" && !message.content.trim().is_empty())
-        .rev()
-        .take(4)
-        .map(|message| message.content.clone())
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    let (memory_prompt_block, memory_guidance_block) = if memory_active {
-        let selection = state
-            .memory
-            .select_for_prompt(&recent_user_messages, initial_settings.memory_max_items);
-        let recalled_ids: Vec<String> =
-            selection.items.iter().map(|item| item.id.clone()).collect();
-        state.memory.touch_recalled(&recalled_ids);
-        (
-            crate::memory::prompt_block(&selection),
-            Some(crate::memory::guidance(
-                tool_capable,
-                &initial_settings.memory_capture_mode,
-            )),
-        )
-    } else {
-        (None, None)
-    };
-
+    // Native parity: eight tool rounds.
     while rounds < 8 {
         rounds += 1;
         let mut settings = state.settings.read().value.clone();
@@ -916,41 +885,16 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
             .as_ref()
             .map(|persona| persona.identity.clone())
             .unwrap_or_else(|| settings.assistant_identity.clone());
-        // Re-read on every round: the composer can switch the permission mode
-        // while the turn is running, and the prompt must describe the mode the
-        // next approval request will actually use.
-        let permission_mode = state.chat.thread_permission(request.thread_id);
-        let round_memory_active = settings.memory_enabled && request.use_memory;
-        // Re-read on every round: tool.create / delete can change the table in
-        // the middle of one turn, and the next request must see it.
-        let mut tool_definitions = if toolbox_allowed {
-            crate::tools::definitions(state, workspace.is_some())
-        } else {
-            Vec::new()
-        };
-        if !skills.is_empty() {
-            tool_definitions.push(crate::skills::definition());
-        }
+        let mut tool_definitions: Vec<Value> = Vec::new();
         if let Some(tool) = &image_tool {
             tool_definitions.push(tool.clone());
         }
         if let Some(tool) = &speech_tool {
             tool_definitions.push(tool.clone());
         }
-        if round_memory_active {
-            tool_definitions.extend(crate::memory::tool_definitions());
-            tool_definitions.extend(crate::learning::tool_definitions());
-        }
-        if persona_skill_enabled {
-            tool_definitions.extend(crate::personas::tool_definitions());
-        }
-        if voice_skill_enabled {
-            tool_definitions.extend(crate::voices::tool_definitions());
-        }
+        tool_definitions.extend(crate::personas::tool_definitions());
+        tool_definitions.extend(crate::voices::tool_definitions());
         tool_definitions.extend(crate::personas::identity_tool_definitions());
-        tool_definitions.extend(crate::personas::user_identity_tool_definitions());
-        // The in-app browser is global like drawing: no workspace, no plugin.
-        tool_definitions.extend(crate::browser::tool_definitions());
         let tools_enabled = !tool_definitions.is_empty();
         let mut blocks = vec![current_time_context()];
         if let Some(identity_block) = active_identity.prompt_block(
@@ -958,26 +902,6 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
             image_tool.is_some(),
         ) {
             blocks.push(identity_block);
-        }
-        if let Some(block) = settings
-            .user_identity
-            .user_prompt_block(image_tool.is_some())
-        {
-            blocks.push(block);
-        }
-        if let Some(block) = &memory_prompt_block {
-            blocks.push(block.clone());
-        }
-        if toolbox_allowed {
-            blocks.push(crate::tools::guidance(
-                state,
-                workspace.as_deref(),
-                tool_capable,
-                permission_mode,
-            ));
-        }
-        if !skills.is_empty() {
-            blocks.push(crate::skills::guidance(&skills, tool_capable));
         }
         if image_tool.is_some() {
             blocks.push(crate::images::guidance(&image_models, tool_capable));
@@ -988,30 +912,9 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         if request.voice_replies {
             blocks.push(crate::tts::voice_reply_guidance());
         }
-        if round_memory_active {
-            if let Some(block) = &memory_guidance_block {
-                blocks.push(block.clone());
-            }
-            blocks.push(crate::learning::guidance(tool_capable));
-        }
-        if persona_skill_enabled {
-            blocks.push(crate::personas::guidance(tool_capable));
-        }
-        if voice_skill_enabled {
-            blocks.push(crate::voices::guidance(tool_capable));
-        }
+        blocks.push(crate::personas::guidance(tool_capable));
+        blocks.push(crate::voices::guidance(tool_capable));
         blocks.push(crate::personas::identity_guidance(tool_capable));
-        blocks.push(crate::personas::user_identity_guidance(tool_capable));
-        if crate::browser::available() {
-            blocks.push(crate::browser::guidance(
-                tool_capable,
-                toolbox_allowed,
-                permission_mode,
-            ));
-        }
-        if let Some(skill) = &invoked_skill {
-            blocks.push(crate::skills::injection(skill));
-        }
         if !blocks.is_empty() {
             settings.system_prompt = merge_prompt(&settings.system_prompt, &blocks);
         }
@@ -1019,45 +922,43 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         // the catalog in the system prompt and replies in text.
         let wire_tools: &[Value] = if tool_capable { &tool_definitions } else { &[] };
         let body = build_request(&settings, request.model, &messages, &extra, wire_tools)?;
-        // Give the meter what the prefill bar needs before the engine counts
-        // anything: an estimated prompt denominator and the output cap, the
-        // only thing a decode ETA can be built from. The estimate counts the
-        // messages, not the request envelope's plumbing keys.
-        let prompt_estimate = body
-            .get("messages")
-            .map(crate::metrics::estimate_message_tokens)
-            .unwrap_or(0);
+        let round_meter = RoundMeterGuard::new(
+            state.meter.clone(),
+            request.engine,
+            request.model,
+            request.thread_id,
+        );
+        // Give the meter an estimated prompt denominator before the engine
+        // reports its own usage, skipping request plumbing and base64 images.
+        let prompt_estimate = crate::metrics::estimate_request_prompt_tokens(&body);
         state
             .meter
-            .set_prompt_tokens(&meter_id, prompt_estimate, false);
-        if settings.max_tokens > 0 {
-            state
-                .meter
-                .set_max_output(&meter_id, settings.max_tokens as u64);
-        }
-        let response = client
-            .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
-            .header("Accept", "text/event-stream")
-            .header("Content-Type", "application/json")
-            .json(&body)
-            .timeout(Duration::from_secs(600))
-            .send()
-            .await
-            .map_err(|error| format!("请求引擎失败：{error}"))?;
+            .set_prompt_tokens(&round_meter.id, prompt_estimate, false);
+        let response = match send_chat_request(state, client, port, &body).await {
+            Ok(response) => response,
+            Err(error) => {
+                round_meter.finish(0, 0, 0, None, Some(error.clone()));
+                return Err(error);
+            }
+        };
         if !response.status().is_success() {
             let status = response.status();
             let text = response.text().await.unwrap_or_default();
-            return Err(format!(
+            let err = format!(
                 "引擎返回 {}：{}",
                 status.as_u16(),
                 text.chars().take(400).collect::<String>()
-            ));
+            );
+            round_meter.finish(0, 0, 0, None, Some(err.clone()));
+            return Err(err);
         }
 
         let mut round_content = String::new();
         let mut round_reasoning = String::new();
         let mut round_calls: Vec<ToolCall> = Vec::new();
         let mut round_usage = Usage::default();
+        let mut round_first_token = false;
+        let mut round_finish_reason: Option<String> = None;
         let mut buffer = String::new();
         let mut stream = response.bytes_stream();
         let mut pending_content = String::new();
@@ -1132,16 +1033,19 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                             .and_then(|delta| delta.get("tool_calls"))
                             .and_then(Value::as_array);
                         let has_calls = delta_calls.map(|rows| !rows.is_empty()).unwrap_or(false);
-                        if (!piece.is_empty() || !reason.is_empty() || has_calls)
-                            && first_token_at.is_none()
-                        {
-                            first_token_at = Some(now_seconds());
-                            state.meter.first_token(&meter_id);
+                        if !piece.is_empty() || !reason.is_empty() || has_calls {
+                            if first_token_at.is_none() {
+                                first_token_at = Some(now_seconds());
+                            }
+                            if !round_first_token {
+                                round_first_token = true;
+                                state.meter.first_token(&round_meter.id);
+                            }
                         }
                         if !piece.is_empty() {
                             round_content.push_str(piece);
                             pending_content.push_str(piece);
-                            state.meter.add_text(&meter_id, piece);
+                            state.meter.add_text(&round_meter.id, piece);
                             if let Some(pipeline) = speech_pipeline.as_mut() {
                                 pipeline.push(piece);
                             }
@@ -1149,22 +1053,37 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                         if !reason.is_empty() {
                             round_reasoning.push_str(&reason);
                             pending_reasoning.push_str(&reason);
-                            state.meter.add_text(&meter_id, &reason);
+                            state.meter.add_text(&round_meter.id, &reason);
                         }
                         if let Some(delta_calls) = delta_calls {
                             if !delta_calls.is_empty() {
+                                for call in delta_calls {
+                                    if let Some(function) = call.get("function") {
+                                        if let Some(name) =
+                                            function.get("name").and_then(Value::as_str)
+                                        {
+                                            state.meter.add_text(&round_meter.id, name);
+                                        }
+                                        if let Some(args) =
+                                            function.get("arguments").and_then(Value::as_str)
+                                        {
+                                            state.meter.add_text(&round_meter.id, args);
+                                        }
+                                    }
+                                }
                                 merge_tool_calls(&mut round_calls, delta_calls);
                                 pending_tools = true;
                             }
                         }
                         if let Some(reason) = delta.get("finish_reason").and_then(Value::as_str) {
+                            round_finish_reason = Some(reason.to_string());
                             finish_reason = Some(reason.to_string());
                         }
                         if let Some(raw_usage) = value.get("usage").filter(|usage| !usage.is_null()) {
                             round_usage = Usage::parse(raw_usage);
                             if round_usage.prompt_tokens > 0 {
                                 state.meter.set_prompt_tokens(
-                                    &meter_id,
+                                    &round_meter.id,
                                     round_usage.prompt_tokens,
                                     true,
                                 );
@@ -1187,19 +1106,27 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                     if let Ok(value) = serde_json::from_str::<Value>(payload) {
                         if let Some(choices) = value.get("choices").and_then(Value::as_array) {
                             if let Some(delta) = choices.first().and_then(|row| row.get("delta")) {
-                                if let Some(piece) = delta.get("content").and_then(Value::as_str) {
-                                    if !piece.is_empty() {
-                                        round_content.push_str(piece);
-                                        pending_content.push_str(piece);
-                                        if let Some(pipeline) = speech_pipeline.as_mut() {
-                                            pipeline.push(piece);
-                                        }
+                                let piece =
+                                    delta.get("content").and_then(Value::as_str).unwrap_or("");
+                                let reason = reasoning_text(delta);
+                                if (!piece.is_empty() || !reason.is_empty()) && !round_first_token {
+                                    if first_token_at.is_none() {
+                                        first_token_at = Some(now_seconds());
+                                    }
+                                    state.meter.first_token(&round_meter.id);
+                                }
+                                if !piece.is_empty() {
+                                    round_content.push_str(piece);
+                                    pending_content.push_str(piece);
+                                    state.meter.add_text(&round_meter.id, piece);
+                                    if let Some(pipeline) = speech_pipeline.as_mut() {
+                                        pipeline.push(piece);
                                     }
                                 }
-                                let reason = reasoning_text(delta);
                                 if !reason.is_empty() {
                                     round_reasoning.push_str(&reason);
                                     pending_reasoning.push_str(&reason);
+                                    state.meter.add_text(&round_meter.id, &reason);
                                 }
                             }
                         }
@@ -1210,7 +1137,7 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                                 // The engine's count beats the meter's estimate
                                 // for the prefill bar's denominator.
                                 state.meter.set_prompt_tokens(
-                                    &meter_id,
+                                    &round_meter.id,
                                     round_usage.prompt_tokens,
                                     true,
                                 );
@@ -1237,6 +1164,28 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                 }),
             );
         }
+
+        let round_completion = if round_usage.completion_tokens > 0 {
+            round_usage.completion_tokens
+        } else {
+            estimate_tokens(&round_content)
+                + estimate_tokens(&round_reasoning)
+                + round_calls
+                    .iter()
+                    .map(|call| estimate_tokens(&call.name) + estimate_tokens(&call.arguments))
+                    .sum::<u64>()
+        };
+        round_meter.finish(
+            round_usage.prompt_tokens,
+            round_completion,
+            round_usage.cached_tokens,
+            round_finish_reason,
+            if interrupted {
+                Some("interrupted".into())
+            } else {
+                None
+            },
+        );
 
         // Text-protocol engines answer with a ```tool block mixed into the
         // prose. Pull the calls out before the visible text is accumulated, so
@@ -1286,7 +1235,6 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                 state,
                 request.thread_id,
                 request.turn_id,
-                workspace.as_deref(),
                 &turn_images,
                 image_allowance,
                 speech_allowance,
@@ -1306,12 +1254,6 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                 }
                 if outcome.image_model.is_some() {
                     generated_image_model = outcome.image_model;
-                }
-            }
-            if let Some(video) = outcome.video.clone() {
-                generated_video = Some(video);
-                if outcome.note.is_some() {
-                    generated_video_note = outcome.note;
                 }
             }
             if !outcome.speech.is_empty() {
@@ -1400,23 +1342,6 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
 
     let elapsed = (now_seconds() - started).max(0.0);
     let first_token_seconds = first_token_at.map(|at| (at - started).max(0.0));
-    let _ = state.meter.finish(
-        &meter_id,
-        usage.prompt_tokens,
-        if usage.completion_tokens > 0 {
-            usage.completion_tokens
-        } else {
-            estimate_tokens(&content)
-                + estimate_tokens(&reasoning)
-                + all_calls
-                    .iter()
-                    .map(|call| estimate_tokens(&call.arguments))
-                    .sum::<u64>()
-        },
-        usage.cached_tokens,
-        finish_reason.clone(),
-        None,
-    );
     // The text is complete; let the last sentence finish synthesizing and
     // collect the WAVs in speaking order. Speech has its own meter, so the chat
     // timing above already excludes this wait.
@@ -1441,8 +1366,6 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         image_note: generated_note,
         image_seed: generated_image_seed,
         image_model: generated_image_model,
-        video_path: generated_video,
-        video_note: generated_video_note,
         speech_paths: generated_speech,
         speech_note,
         speech_text,
@@ -1465,8 +1388,6 @@ struct CallOutcome {
     note: Option<String>,
     image_seed: Option<u64>,
     image_model: Option<String>,
-    /// A video this call attached (recalled from the agent's media memory).
-    video: Option<String>,
     /// WAVs this call produced, plus the caption and spoken text.
     speech: Vec<String>,
     speech_note: Option<String>,
@@ -1481,7 +1402,6 @@ impl CallOutcome {
             note: None,
             image_seed: None,
             image_model: None,
-            video: None,
             speech: Vec::new(),
             speech_note: None,
             speech_text: None,
@@ -1494,7 +1414,6 @@ async fn execute_call(
     state: &Arc<crate::state::AppState>,
     thread_id: &str,
     turn_id: &str,
-    workspace: Option<&str>,
     turn_images: &[String],
     image_allowance: usize,
     speech_allowance: usize,
@@ -1520,8 +1439,6 @@ async fn execute_call(
             Ok(generated) => {
                 let extra_identity = if generated.auto_saved_identity {
                     "已同时把第一张成图与该 seed/模型锁定为你的官方形象照证据。"
-                } else if generated.auto_saved_user_identity {
-                    "已同时把第一张成图与该 seed/模型锁定为用户本人的形象照证据。"
                 } else {
                     ""
                 };
@@ -1538,7 +1455,6 @@ async fn execute_call(
                     note: Some(generated.note),
                     image_seed: Some(generated.seed),
                     image_model: Some(generated.model),
-                    video: None,
                     speech: Vec::new(),
                     speech_note: None,
                     speech_text: None,
@@ -1579,37 +1495,12 @@ async fn execute_call(
                 note: None,
                 image_seed: None,
                 image_model: None,
-                video: None,
                 speech: generated.paths,
                 speech_note: Some(generated.note),
                 speech_text: Some(generated.text),
             },
             Err(error) => CallOutcome::text(format!("语音生成失败：{error}")),
         };
-    }
-    if call.name == crate::skills::TOOL_NAME {
-        let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
-        return CallOutcome::text(match state.skills.read_tool(workspace, &args) {
-            Ok(text) => text,
-            Err(error) => format!("错误：{error}"),
-        });
-    }
-    if crate::learning::is_tool(&call.name) {
-        let outcome = crate::learning::execute_tool(state, thread_id, call, cancel).await;
-        return CallOutcome {
-            content: outcome.content,
-            images: outcome.images,
-            note: outcome.note,
-            image_seed: None,
-            image_model: None,
-            video: outcome.videos.first().cloned(),
-            speech: Vec::new(),
-            speech_note: None,
-            speech_text: None,
-        };
-    }
-    if crate::memory::is_memory_tool(&call.name) {
-        return CallOutcome::text(crate::memory::execute_tool(state, thread_id, call));
     }
     if crate::personas::is_persona_tool(&call.name) {
         return CallOutcome::text(crate::personas::execute_tool(state, thread_id, call));
@@ -1631,7 +1522,6 @@ async fn execute_call(
             note: None,
             image_seed: None,
             image_model: None,
-            video: None,
             speech: outcome.speech,
             speech_note: outcome.speech_note,
             speech_text: outcome.speech_text,
@@ -1645,23 +1535,9 @@ async fn execute_call(
             call,
         ));
     }
-    if crate::personas::is_user_identity_tool(&call.name) {
-        return CallOutcome::text(crate::personas::execute_user_identity_tool(
-            state,
-            turn_images,
-            call,
-        ));
-    }
-    if crate::browser::is_tool(&call.name) {
-        let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
-        return CallOutcome::text(
-            crate::browser::run_tool(state, &call.name, &args, thread_id, turn_id, cancel, false)
-                .await,
-        );
-    }
-    CallOutcome::text(
-        crate::tools::execute(state, thread_id, turn_id, workspace, call, cancel).await,
-    )
+    // 工具箱配方是之前唯一的兜底分支；它随插件能力一起移除了。没有工具认领的
+    // 调用要说清楚，不能让模型以为调用成功了。
+    CallOutcome::text(format!("没有名为 {} 的工具。", call.name))
 }
 
 pub(crate) fn merge_prompt(base: &str, blocks: &[String]) -> String {
@@ -1767,23 +1643,7 @@ pub(crate) fn build_request(
         if message.content.is_empty() && message.user_image_paths.is_empty() {
             continue;
         }
-        // A `/skill-name` command is for the transcript and the system prompt;
-        // the model receives the rest of the sentence without the token.
-        let content = match message
-            .skill
-            .as_deref()
-            .filter(|skill| !skill.is_empty() && message.role == "user")
-        {
-            Some(skill) => {
-                let stripped = crate::skills::strip_invocation(&message.content);
-                if stripped.is_empty() && message.user_image_paths.is_empty() {
-                    format!("使用技能 {skill}。")
-                } else {
-                    stripped
-                }
-            }
-            None => message.content.clone(),
-        };
+        let content = message.content.clone();
         if content.is_empty() && message.user_image_paths.is_empty() {
             continue;
         }
@@ -1992,8 +1852,6 @@ impl Default for StreamOutcome {
             image_note: None,
             image_seed: None,
             image_model: None,
-            video_path: None,
-            video_note: None,
             speech_paths: Vec::new(),
             speech_note: None,
             speech_text: None,
@@ -2085,69 +1943,6 @@ mod tests {
     }
 
     #[test]
-    fn memory_switch_defaults_on_and_survives_a_reload() {
-        // History written before the switch existed must read back as "on".
-        let legacy: ChatThread =
-            serde_json::from_str(r#"{"id":"t1","title":"旧对话","updatedAt":1.0,"messages":[]}"#)
-                .unwrap();
-        assert!(legacy.memory_enabled);
-
-        let paths = temp_paths();
-        let store = ChatStore::load(&paths);
-        let saved = store.new_thread(None);
-        store.append(
-            &saved.id,
-            ChatMessage::user("你好".into(), None, Vec::new()),
-        );
-        store.set_memory_enabled(&saved.id, false);
-        let rows: Vec<ChatThread> =
-            serde_json::from_str(&std::fs::read_to_string(paths.history_file()).unwrap()).unwrap();
-        assert_eq!(rows.len(), 1);
-        assert!(!rows[0].memory_enabled);
-        let _ = std::fs::remove_dir_all(&paths.support);
-    }
-
-    #[test]
-    fn permission_mode_defaults_to_asking_and_stays_per_thread() {
-        // History written before the modes existed must read back as "default":
-        // an old conversation never wakes up with relaxed approvals.
-        let legacy: ChatThread =
-            serde_json::from_str(r#"{"id":"t1","title":"旧对话","updatedAt":1.0,"messages":[]}"#)
-                .unwrap();
-        assert_eq!(
-            legacy.permission_mode,
-            crate::permissions::PermissionMode::Default
-        );
-
-        let paths = temp_paths();
-        let store = ChatStore::load(&paths);
-        let relaxed = store.new_thread(None);
-        store.append(
-            &relaxed.id,
-            ChatMessage::user("你好".into(), None, Vec::new()),
-        );
-        store.set_permission_mode(&relaxed.id, crate::permissions::PermissionMode::Autonomous);
-        // A conversation the picker never touched, and an id that does not
-        // exist, both keep asking.
-        let fresh = store.new_thread(None);
-        assert_eq!(
-            store.thread_permission(&fresh.id),
-            crate::permissions::PermissionMode::Default
-        );
-        assert_eq!(
-            store.thread_permission("missing"),
-            crate::permissions::PermissionMode::Default
-        );
-
-        let reloaded = ChatStore::load(&paths);
-        assert_eq!(
-            reloaded.thread_permission(&relaxed.id),
-            crate::permissions::PermissionMode::Autonomous
-        );
-        let _ = std::fs::remove_dir_all(&paths.support);
-    }
-
-    #[test]
     fn blank_conversations_never_reach_history() {
         let paths = temp_paths();
         let store = ChatStore::load(&paths);
@@ -2212,29 +2007,6 @@ mod tests {
     }
 
     #[test]
-    fn tools_are_only_added_when_enabled() {
-        let settings = crate::settings::Settings::default();
-        let plain = build_request(&settings, "m", &[message("user", "hi")], &[], &[]).unwrap();
-        assert!(plain.get("tools").is_none());
-        let manifest: serde_json::Value = serde_json::from_str(include_str!(
-            "../../plugins/com.flashcat.toolbox/plugin.json"
-        ))
-        .unwrap();
-        let seeds = crate::toolbox::from_manifest_values(
-            manifest
-                .get("tools")
-                .and_then(|tools| tools.as_array())
-                .map(Vec::as_slice)
-                .unwrap_or(&[]),
-        );
-        let definitions = crate::tools::definitions_for(&seeds);
-        let tooled =
-            build_request(&settings, "m", &[message("user", "hi")], &[], &definitions).unwrap();
-        assert!(tooled["tools"].as_array().unwrap().len() >= 8);
-        assert_eq!(tooled["tool_choice"], "auto");
-    }
-
-    #[test]
     fn historical_tool_calls_are_replayed_with_results() {
         let settings = crate::settings::Settings::default();
         let mut assistant = message("assistant", "");
@@ -2261,20 +2033,6 @@ mod tests {
         assert_eq!(rows[2]["role"], "tool");
         assert_eq!(rows[2]["tool_call_id"], "call_1");
         assert_eq!(rows[2]["content"], "a.txt");
-    }
-
-    #[test]
-    fn skill_invocations_reach_the_model_without_the_slash_token() {
-        let settings = crate::settings::Settings::default();
-        let mut user = message("user", "/review 看看这个 diff");
-        user.skill = Some("review".into());
-        let body = build_request(&settings, "m", &[user], &[], &[]).unwrap();
-        assert_eq!(body["messages"][0]["content"], "看看这个 diff");
-
-        let mut empty = message("user", "/review");
-        empty.skill = Some("review".into());
-        let body = build_request(&settings, "m", &[empty], &[], &[]).unwrap();
-        assert_eq!(body["messages"][0]["content"], "使用技能 review。");
     }
 
     #[test]

@@ -838,57 +838,6 @@ export function Modal({
   );
 }
 
-export function Drawer({
-  open,
-  onClose,
-  title,
-  children,
-  width = 460,
-  footer,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title?: ReactNode;
-  children: ReactNode;
-  width?: number;
-  footer?: ReactNode;
-}) {
-  useEscape(open, onClose);
-  const { mounted, state } = usePresence(open, 210);
-  if (!mounted) return null;
-  const closing = state === "closing";
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div
-        className={cx(
-          "glass-scrim absolute inset-0",
-          closing ? "animate-backdrop-out" : "animate-backdrop-in",
-        )}
-        onClick={closing ? undefined : onClose}
-      />
-      <div
-        className={cx(
-          "relative flex h-full flex-col border-l border-line bg-surface shadow-[var(--shadow-float)]",
-          closing ? "animate-drawer-out pointer-events-none" : "animate-drawer-in",
-        )}
-        style={{ width }}
-        role="dialog"
-        aria-modal="true"
-      >
-        <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-line px-5">
-          <div className="text-[14px] font-semibold tracking-[-0.01em] text-ink">{title}</div>
-          <IconButton icon="close" label="关闭" onClick={onClose} />
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto p-5">{children}</div>
-        {footer ? (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-well/45 px-5 py-3.5">
-            {footer}
-          </div>
-        ) : null}
-      </div>
-    </div>
-  );
-}
 
 function useEscape(open: boolean, onClose: () => void) {
   useEffect(() => {

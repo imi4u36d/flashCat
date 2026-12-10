@@ -21,15 +21,12 @@ use crate::paths::Paths;
 use crate::settings::Settings;
 use crate::state::AppState;
 
-pub const SKILL_ID: &str = "persona-craft";
 pub const TOOL_LIST: &str = "persona.list";
 pub const TOOL_CREATE: &str = "persona.create";
 pub const TOOL_UPDATE: &str = "persona.update";
 pub const TOOL_SWITCH: &str = "persona.switch";
 pub const TOOL_IDENTITY_GET: &str = "identity.get";
 pub const TOOL_IDENTITY_UPDATE: &str = "identity.update";
-pub const TOOL_USER_GET: &str = "user.get";
-pub const TOOL_USER_UPDATE: &str = "user.update";
 
 pub const MAX_REFERENCE_IMAGES: usize = 4;
 
@@ -234,85 +231,6 @@ impl SelfIdentity {
         Some(lines.join("\n"))
     }
 
-    /// Prompt block describing the person on the other side of the
-    /// conversation. Kept separate from [`Self::prompt_block`] because the
-    /// rules point at `user.*` tools and `useUserReference` instead of the
-    /// assistant's own identity tools.
-    pub fn user_prompt_block(&self, has_image_capability: bool) -> Option<String> {
-        if self.is_empty() {
-            return None;
-        }
-        let mut lines = vec!["【用户的个人画像（正在和你聊天的人）】".to_string()];
-        if !self.name.trim().is_empty() {
-            lines.push(format!("- 名字/称呼：{}", self.name.trim()));
-        }
-        if !self.gender_age.trim().is_empty() {
-            lines.push(format!("- 性别与年龄：{}", self.gender_age.trim()));
-        }
-        if !self.body.trim().is_empty() {
-            lines.push(format!("- 身高与身材：{}", self.body.trim()));
-        }
-        if !self.appearance.trim().is_empty() {
-            lines.push(format!("- 长相与特征：{}", self.appearance.trim()));
-        }
-        if !self.style.trim().is_empty() {
-            lines.push(format!("- 穿搭与气质：{}", self.style.trim()));
-        }
-        if !self.image_prompt.trim().is_empty() {
-            lines.push(format!("- 固定外貌生图锚点：{}", self.image_prompt.trim()));
-        }
-        match (self.image_seed, self.image_model.as_deref()) {
-            (Some(seed), Some(model)) => {
-                lines.push(format!("- 固定画图种子：{seed}（锁定模型：{model}）"));
-            }
-            (Some(seed), None) => {
-                lines.push(format!("- 固定画图种子：{seed}"));
-            }
-            (None, Some(model)) => {
-                lines.push(format!("- 固定画图种子：尚未锁定（锁定模型：{model}）"));
-            }
-            (None, None) => {
-                lines.push("- 固定画图种子：尚未锁定".to_string());
-            }
-        }
-        let existing = self.existing_reference_images();
-        if existing.is_empty() {
-            lines.push("- 已存档本人照片 / 图片证据：尚未存档".to_string());
-        } else {
-            lines.push(format!(
-                "- 已存档本人照片 / 图片证据（{} 张）：{}",
-                existing.len(),
-                existing.join("；")
-            ));
-        }
-        lines.push("一致性格言与规则：".to_string());
-        lines.push(
-            "1. 以上是用户本人主动填写或确认的画像。聊天中谈到对方的外貌、年龄、穿搭或生活背景时自然采用，不要装作不知道，也不要反复复述档案。"
-                .to_string(),
-        );
-        if has_image_capability {
-            lines.push(
-                "2. 用户让你画他/她本人（自拍、头像、日常照、全身照、换装或特定场景中的他/她）时：调用 generate_images 并务必传入 `useUserReference: true`（系统会自动附上已存档的本人照片作为参考并复用固定 seed 与锁定模型），提示词保留画像中的五官、发型与身材特征，只改动作、穿搭、场景和光线。"
-                    .to_string(),
-            );
-            if existing.is_empty() {
-                lines.push(
-                    "   当前还没有存档本人照片：首次带 `useUserReference: true` 调用 generate_images 时，系统会自动把第一张成图连同 seed 与模型锁定为用户的官方形象证据。"
-                        .to_string(),
-                );
-            }
-            lines.push(
-                "3. 用户修改自己的名字、身材、长相，或要求把某张刚生成/上传的照片或 seed 固定为自己的形象证据时，调用 user.update 更新画像。"
-                    .to_string(),
-            );
-        } else {
-            lines.push(
-                "2. 用户想修改自己的名字、身材、长相或设定固定外貌描述/seed 时，调用 user.update 更新画像。"
-                    .to_string(),
-            );
-        }
-        Some(lines.join("\n"))
-    }
 }
 
 pub fn default_assistant_identity() -> SelfIdentity {
@@ -1004,10 +922,6 @@ pub fn is_identity_tool(name: &str) -> bool {
     matches!(name, TOOL_IDENTITY_GET | TOOL_IDENTITY_UPDATE)
 }
 
-pub fn is_user_identity_tool(name: &str) -> bool {
-    matches!(name, TOOL_USER_GET | TOOL_USER_UPDATE)
-}
-
 fn detect_image_extension(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("png")
@@ -1095,66 +1009,6 @@ pub fn resolve_active_identity(
     }
     let identity = state.settings.read().value.assistant_identity.clone();
     (None, identity)
-}
-
-pub fn resolve_user_identity(state: &AppState) -> SelfIdentity {
-    state.settings.read().value.user_identity.clone()
-}
-
-fn apply_reference_patch(
-    identity: &mut SelfIdentity,
-    saved_path: &str,
-    seed: Option<u64>,
-    model: Option<&str>,
-    set_primary: bool,
-) {
-    identity.reference_images.retain(|item| item != saved_path);
-    if set_primary || identity.reference_images.is_empty() {
-        identity.reference_images.insert(0, saved_path.to_string());
-    } else {
-        identity.reference_images.push(saved_path.to_string());
-    }
-    identity.reference_images.truncate(MAX_REFERENCE_IMAGES);
-    if let Some(seed) = seed {
-        identity.image_seed = Some(seed);
-    }
-    if let Some(model) = model.map(str::trim).filter(|value| !value.is_empty()) {
-        identity.image_model = Some(model.to_string());
-    }
-    identity.normalize();
-}
-
-/// Saves the user profile into settings and broadcasts the change. Mirrors
-/// [`lock_reference_image`] but targets the single global user profile.
-#[allow(clippy::too_many_arguments)]
-pub fn lock_user_reference_image(
-    state: &Arc<AppState>,
-    source_path: &str,
-    seed: Option<u64>,
-    model: Option<&str>,
-    set_primary: bool,
-    check_support_fence: bool,
-    allowed_extra: &[String],
-) -> Result<(String, SelfIdentity), String> {
-    let saved_path = if check_support_fence {
-        persist_tool_identity_image(&state.paths, source_path, allowed_extra)?
-    } else {
-        persist_identity_image(&state.paths, source_path)?
-    };
-    let updated_settings = {
-        let mut store = state.settings.write();
-        let mut next = store.value.clone();
-        apply_reference_patch(
-            &mut next.user_identity,
-            &saved_path,
-            seed,
-            model,
-            set_primary,
-        );
-        store.update(next)?
-    };
-    state.emit("settings://changed", &updated_settings);
-    Ok((saved_path, updated_settings.user_identity))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1292,65 +1146,6 @@ pub fn identity_guidance(native: bool) -> String {
     if !native {
         lines.push(
             "需要查看或更新自我档案时输出一个 ```tool 代码块：\n```tool\n{\"name\":\"identity.get\",\"arguments\":{}}\n```"
-                .to_string(),
-        );
-    }
-    lines.join("\n")
-}
-
-pub fn user_identity_tool_definitions() -> Vec<Value> {
-    vec![
-        json!({
-            "type": "function",
-            "function": {
-                "name": TOOL_USER_GET,
-                "description": "查看用户本人的个人画像：名字与称呼、性别年龄、身高身材、长相特征、穿搭风格、固定生图锚点、seed 与已存档的本人照片路径。",
-                "parameters": {
-                    "type": "object",
-                    "properties": {}
-                }
-            }
-        }),
-        json!({
-            "type": "function",
-            "function": {
-                "name": TOOL_USER_UPDATE,
-                "description": "更新用户本人的个人画像：修改名字、身材、长相、生图锚点、固定 seed、锁定图像模型，或把图片路径登记/设为主形象照。用户说「记住我长这样」「把这张设成我的照片」时使用。",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "name": {"type": "string", "description": "用户的名字/称呼"},
-                        "genderAge": {"type": "string", "description": "用户的性别与年龄"},
-                        "body": {"type": "string", "description": "用户的身高与身材描述"},
-                        "appearance": {"type": "string", "description": "用户的长相与外貌特征"},
-                        "style": {"type": "string", "description": "用户的穿搭与风格"},
-                        "imagePrompt": {"type": "string", "description": "固定的用户外貌生图提示词锚点"},
-                        "imageSeed": {"type": ["integer", "null"], "description": "固定画图种子（正整数；传 null 可清除）"},
-                        "imageModel": {"type": ["string", "null"], "description": "锁定的图像模型 id（传 null 可清除）"},
-                        "addReferenceImage": {"type": "string", "description": "将一张生成图或本轮附件图复制存档为本人照片；传 latest 表示本轮最后一张附件"},
-                        "removeReferenceImage": {"type": "string", "description": "从本人照片列表移除指定路径"},
-                        "referenceImages": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "description": "覆盖设置本人照片列表（最多 4 张）"
-                        },
-                        "setPrimary": {"type": "boolean", "description": "addReferenceImage 时是否置顶为主形象照（默认 true）"}
-                    }
-                }
-            }
-        }),
-    ]
-}
-
-pub fn user_identity_guidance(native: bool) -> String {
-    let mut lines = vec![
-        "用户画像管理能力（user.get / user.update）：".to_string(),
-        "- 用户本人的名字、身材、长相、固定 seed 与照片证据保存在【用户的个人画像】里。用户要你记住他/她的样子、上传自己的照片，或要求把某张照片固定为本人形象照时，调用 user.update。".to_string(),
-        "- 不要用用户画像覆盖你自己的自我档案；两者是不同的人。".to_string(),
-    ];
-    if !native {
-        lines.push(
-            "需要查看或更新用户画像时输出一个 ```tool 代码块：\n```tool\n{\"name\":\"user.get\",\"arguments\":{}}\n```"
                 .to_string(),
         );
     }
@@ -1513,7 +1308,7 @@ pub fn tool_definitions() -> Vec<Value> {
 pub fn guidance(native: bool) -> String {
     let mut lines = vec![
         "人格预设管理能力（persona.list / persona.create / persona.update / persona.switch）：".to_string(),
-        "- 当用户想创建、修改、调试或切换聊天人格，或反馈回复太官方 / AI 味重时，可先调用 skill.read 读取 persona-craft 技能的写作规范与参数建议，再通过 persona.* 工具直接创建、更新或切换人格。".to_string(),
+        "- 当用户想创建、修改、调试或切换聊天人格，或反馈回复太官方 / AI 味重时，直接用 persona.* 工具创建、更新或切换人格。".to_string(),
         "- 修改现有人格前，务必先调用 persona.list 查看原有 systemPrompt 与参数，再做针对性修改。".to_string(),
     ];
     if !native {
@@ -2285,43 +2080,6 @@ pub fn execute_identity_tool(
     }
 }
 
-pub fn execute_user_identity_tool(
-    state: &Arc<AppState>,
-    turn_images: &[String],
-    call: &ToolCall,
-) -> String {
-    let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
-    match call.name.as_str() {
-        TOOL_USER_GET => {
-            let identity = resolve_user_identity(state);
-            format_identity_summary(&identity, "用户本人")
-        }
-        TOOL_USER_UPDATE => {
-            let current = resolve_user_identity(state);
-            let next_identity =
-                match patch_identity_from_value(&current, &args, Some(&state.paths), turn_images) {
-                    Ok(next) => next,
-                    Err(error) => return format!("更新用户画像失败：{error}"),
-                };
-            let saved = {
-                let mut store = state.settings.write();
-                let mut next = store.value.clone();
-                next.user_identity = next_identity;
-                match store.update(next) {
-                    Ok(saved) => saved,
-                    Err(error) => return format!("保存用户画像失败：{error}"),
-                }
-            };
-            state.emit("settings://changed", &saved);
-            format!(
-                "已更新用户的个人画像。\n{}",
-                format_identity_summary(&saved.user_identity, "用户本人")
-            )
-        }
-        other => format!("未知的用户画像工具：{other}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2566,10 +2324,10 @@ mod tests {
         assert!(is_persona_tool(TOOL_CREATE));
         assert!(is_persona_tool(TOOL_UPDATE));
         assert!(is_persona_tool(TOOL_SWITCH));
-        assert!(!is_persona_tool("memory.save"));
+        assert!(!is_persona_tool("fs.read"));
 
         let native_guide = guidance(true);
-        assert!(native_guide.contains("persona-craft"));
+        assert!(native_guide.contains("persona.list"));
         assert!(!native_guide.contains("```tool"));
 
         let text_guide = guidance(false);
@@ -2832,40 +2590,4 @@ mod tests {
         assert!(text_guide.contains("identity.get"));
     }
 
-    #[test]
-    fn user_identity_prompt_block_and_tools_are_separate_from_assistant() {
-        let identity = SelfIdentity {
-            name: "阿哲".into(),
-            gender_age: "30岁男生".into(),
-            appearance: "短发戴眼镜".into(),
-            image_seed: Some(42),
-            ..Default::default()
-        };
-        let block = identity.user_prompt_block(true).unwrap();
-        assert!(block.contains("用户的个人画像"));
-        assert!(block.contains("阿哲"));
-        assert!(block.contains("useUserReference: true"));
-        assert!(block.contains("user.update"));
-        assert!(!block.contains("useSelfReference"));
-        assert!(SelfIdentity::default().user_prompt_block(true).is_none());
-
-        let no_img = identity.user_prompt_block(false).unwrap();
-        assert!(!no_img.contains("generate_images"));
-        assert!(no_img.contains("user.update"));
-
-        let defs = user_identity_tool_definitions();
-        let names: Vec<&str> = defs
-            .iter()
-            .filter_map(|item| item["function"]["name"].as_str())
-            .collect();
-        assert_eq!(names, vec![TOOL_USER_GET, TOOL_USER_UPDATE]);
-        assert!(is_user_identity_tool(TOOL_USER_GET));
-        assert!(is_user_identity_tool(TOOL_USER_UPDATE));
-        assert!(!is_identity_tool(TOOL_USER_GET));
-        assert!(!is_user_identity_tool(TOOL_IDENTITY_GET));
-
-        let text_guide = user_identity_guidance(false);
-        assert!(text_guide.contains("```tool"));
-        assert!(text_guide.contains("user.get"));
-    }
 }

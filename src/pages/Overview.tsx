@@ -1,27 +1,25 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { FamilyMark } from "../components/FamilyMark";
+import { isImageModel, isSpeechModel } from "../lib/capabilities";
 import { Icon } from "../components/Icon";
+import { Sparkline, type SparkPoint } from "../components/Sparkline";
 import {
   Button,
   CopyButton,
   EngineMark,
   IconButton,
-  MenuDivider,
-  MenuItem,
   Modal,
-  Popover,
   PulseDot,
   Segmented,
-  useClickOutside,
 } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import {
   bytes,
-  compact,
   copyText,
   cx,
   dateKey,
@@ -30,30 +28,42 @@ import {
   gb,
   memory,
   modelQuant,
+  rate,
+  relativeTime,
   stateLabel,
   tokens,
   tokensShort,
   uptime,
 } from "../lib/format";
 import { resolveFamily } from "../lib/modelFamily";
+import {
+  appendSeriesPoint,
+  buildSevenDayActivity,
+  useAnimatedNumber,
+  useNowTick,
+  useStabilizedLiveRate,
+  type DayActivityPoint,
+} from "../lib/overviewMetrics";
 import type {
   ActiveProgress,
-  ChatMessage,
   ChatThread,
   EngineThroughput,
   MetricsSnapshot,
   RequestRecord,
-  RuntimeView,
 } from "../lib/types";
-import { threadHasContent, useApp } from "../store";
+import { useApp } from "../store";
 
-type Range = "7" | "30" | "all";
 type RequestFilter = "all" | "chat" | "api";
 
-/// How often the overview re-probes the engine for its instant-by-instant
-/// reading while a request is in flight. The poller reports every second; this
-/// keeps the numbers moving between its ticks without hammering the engine.
-const LIVE_TICK_MS = 800;
+const METRICS_POLL_MS = 800;
+const LIVE_TICK_MS = 600;
+
+function tokenPair(done: number, total: number): string {
+  if (total >= 100000) {
+    return `${done > 0 ? tokensShort(done) : "0"} / ${tokensShort(total)} tok`;
+  }
+  return `${tokens(done)} / ${tokens(total)} tok`;
+}
 
 export function OverviewPage() {
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
@@ -64,17 +74,30 @@ export function OverviewPage() {
   const snapshotMetrics = useApp((state) => state.snapshot?.metrics);
   const selectedEngineId = useApp((state) => state.selectedEngine);
   const selectedModel = useApp((state) => state.selectedModel);
+  const liveDecodeTps = useApp((state) => state.liveDecodeTps);
   const setPage = useApp((state) => state.setPage);
+  const openSettingsSection = useApp((state) => state.openSettingsSection);
+  const switchModel = useApp((state) => state.switchModel);
+  const switchingModel = useApp((state) => state.switchingModel);
   const toast = useApp((state) => state.toast);
 
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null);
+  const [metricsAtMs, setMetricsAtMs] = useState<number>(() => Date.now());
   const [throughput, setThroughput] = useState<EngineThroughput | null>(null);
-  const [range, setRange] = useState<Range>("all");
+  const [prefillSeries, setPrefillSeries] = useState<SparkPoint[]>([]);
+  const [decodeSeries, setDecodeSeries] = useState<SparkPoint[]>([]);
   const [filter, setFilter] = useState<RequestFilter>("all");
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [modelMenuAnchor, setModelMenuAnchor] = useState<{
+    top: number;
+    right: number;
+  } | null>(null);
   const [powerBusy, setPowerBusy] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
-  const menuRef = useClickOutside<HTMLDivElement>(() => setMenuOpen(false));
+  const [gatewayLatencyMs, setGatewayLatencyMs] = useState<number | null>(null);
+  const [testingGateway, setTestingGateway] = useState(false);
+  const modelButtonRef = useRef<HTMLDivElement>(null);
+  const modelMenuRef = useRef<HTMLDivElement>(null);
 
   const engine =
     engines.find((row) => row.id === selectedEngineId) ??
@@ -92,15 +115,52 @@ export function OverviewPage() {
     selectedModel ??
     null;
   const selectedRow = engine?.models.find((row) => row.id === model) ?? null;
+  // The switcher spans every engine, not just the selected one: each engine is
+  // a group, and picking a model from another group hands the switch to that
+  // engine the same way the chat page's picker does.
+  const modelGroups = useMemo(
+    () =>
+      engines
+        .map((row) => ({
+          engine: row,
+          models: row.models.filter(
+            (model) => !isImageModel(model) && !isSpeechModel(model),
+          ),
+        }))
+        .filter((group) => group.models.length > 0),
+    [engines],
+  );
+
+  useEffect(() => {
+    if (!modelMenuOpen) return;
+    const close = () => setModelMenuOpen(false);
+    // Capture-phase scroll follows the whole document so the menu closes when
+    // its anchor moves. The menu's own list scrolls too, though, and its scroll
+    // events land in the same capture phase — only outside scrolls should
+    // dismiss it.
+    const closeOnScroll = (event: Event) => {
+      if (modelMenuRef.current?.contains(event.target as Node)) return;
+      close();
+    };
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", closeOnScroll, true);
+    return () => {
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", closeOnScroll, true);
+    };
+  }, [modelMenuOpen]);
 
   useEffect(() => {
     let alive = true;
     const tick = async () => {
       try {
         const next = await api.metrics();
-        if (alive) setMetrics(next);
+        if (alive) {
+          setMetrics(next);
+          setMetricsAtMs(Date.now());
+        }
       } catch {
-        // The first paint can race the meter; next tick recovers.
+        // First paint can race the meter; next tick recovers.
       }
     };
     void tick();
@@ -109,41 +169,12 @@ export function OverviewPage() {
         alive = false;
       };
     }
-    const timer = window.setInterval(tick, 1000);
+    const timer = window.setInterval(tick, METRICS_POLL_MS);
     return () => {
       alive = false;
       window.clearInterval(timer);
     };
   }, [running]);
-
-  // The engine's own status is polled once a second, which is too slow for a
-  // number the user watches move. Probe it directly while something is in
-  // flight, and fall back to the polled snapshot the moment it goes quiet.
-  const activeRequests = runtime?.activeRequests ?? 0;
-  const busy = running && (activeRequests > 0 || (throughput?.waitingRequests ?? 0) > 0);
-  useEffect(() => {
-    if (!engine || !running) {
-      setThroughput(null);
-      return;
-    }
-    if (!busy) return;
-    let alive = true;
-    const tick = async () => {
-      try {
-        const next = await api.engineThroughput(engine.id);
-        if (alive && next) setThroughput(next);
-      } catch {
-        // A probe that loses the race with a relaunch is not an error worth
-        // showing; the next tick asks again.
-      }
-    };
-    void tick();
-    const timer = window.setInterval(tick, LIVE_TICK_MS);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [engine?.id, running, busy]);
 
   const live: MetricsSnapshot = metrics ??
     snapshotMetrics ?? {
@@ -154,144 +185,252 @@ export function OverviewPage() {
       liveTps: 0,
     };
 
-  /// What the masthead still quotes: how long this machine has been talking to
-  /// the model, and the average decode rate over its replies. The per-model
-  /// breakdown is gone from the page, so the token totals that fed it are not
-  /// computed.
-  const usage = useMemo(() => {
-    const threads = (chat?.threads ?? []).filter(threadHasContent);
-    const messages: ChatMessage[] = [];
-    for (const thread of threads) messages.push(...thread.messages);
-    const scoped = messages.filter((message) => {
-      const createdAt = message.createdAt ?? 0;
-      return (
-        range === "all" ||
-        createdAt >= Date.now() / 1000 - (range === "7" ? 7 : 30) * 86400
-      );
-    });
-    const replies = scoped.filter((message) => message.role === "assistant");
-    const rates = replies
-      .map((message) => message.tokensPerSecond)
-      .filter((value): value is number => typeof value === "number" && value > 0);
-    const earliest = messages
-      .map((message) => message.createdAt)
-      .filter((value): value is number => Boolean(value))
-      .sort((left, right) => left - right)[0];
-    return {
-      sessions: threads.length,
-      messageCount: messages.length,
-      replies: replies.length,
-      averageDecode: rates.length
-        ? rates.reduce((sum, value) => sum + value, 0) / rates.length
-        : null,
-      earliest,
+  const activeCount = running
+    ? Math.max(runtime?.activeRequests ?? 0, live.active.length)
+    : 0;
+  const waitingCount = running
+    ? Math.max(
+        throughput?.waitingRequests ?? 0,
+        runtime?.throughput?.waitingRequests ?? 0,
+        runtime?.waitingRequests ?? 0,
+      )
+    : 0;
+  const busy = running && (activeCount > 0 || waitingCount > 0);
+
+  useEffect(() => {
+    if (!engine || !running || !busy) {
+      setThroughput(null);
+      return;
+    }
+    let alive = true;
+    const tick = async () => {
+      try {
+        const next = await api.engineThroughput(engine.id);
+        if (alive && next) setThroughput(next);
+      } catch {
+        // Transient probe failure during relaunch is harmless.
+      }
     };
-  }, [chat?.threads, range]);
+    void tick();
+    const timer = window.setInterval(tick, LIVE_TICK_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [engine?.id, running, busy]);
+
+  const effectiveThroughput = busy ? (throughput ?? runtime?.throughput ?? null) : null;
+
+  // Prefill keeps its last measurement after the request moves on to decode:
+  // the engine's `current_prefill_batch` still holds it, so the card shows the
+  // number without the LIVE badge instead of falling back to "—".
+  const lastPrefillTps =
+    runtime?.state === "ready"
+      ? ((throughput ?? runtime?.throughput)?.lastPrefillTps ?? null)
+      : null;
+
+  const rawPrefillLive = effectiveThroughput?.livePrefillTps ?? null;
+  const rawDecodeLive =
+    (effectiveThroughput?.liveDecodeTps ?? 0) > 0
+      ? effectiveThroughput!.liveDecodeTps
+      : liveDecodeTps !== null && liveDecodeTps > 0.05
+        ? liveDecodeTps
+        : live.liveTps > 0.05
+          ? live.liveTps
+          : null;
+
+  const resetKey = `${engine?.id ?? ""}::${model ?? ""}::${running ? "1" : "0"}`;
+  const prefillLive = useStabilizedLiveRate(rawPrefillLive, busy, resetKey, 1200);
+  const decodeLive = useStabilizedLiveRate(rawDecodeLive, busy, resetKey, 1200);
+
+  // Reset series cleanly when switching engine or model.
+  useEffect(() => {
+    setPrefillSeries([]);
+    setDecodeSeries([]);
+  }, [engine?.id, model]);
+
+  // Seed decode waveform once from backend 60s meter samples when opening mid-stream.
+  const seededRef = useRef(false);
+  useEffect(() => {
+    seededRef.current = false;
+  }, [engine?.id, model]);
+
+  useEffect(() => {
+    if (seededRef.current || decodeSeries.length > 0) return;
+    const activeSamples = live.samples.filter((point) => point.tps > 0.05);
+    if (activeSamples.length >= 2) {
+      seededRef.current = true;
+      setDecodeSeries(activeSamples);
+    }
+  }, [live.samples, decodeSeries.length]);
+
+  // Keep both waveforms progressing steadily without hot-swapping sources.
+  useEffect(() => {
+    const prefillVal = prefillLive.value;
+    const decodeVal = decodeLive.value;
+    const sampleAt =
+      effectiveThroughput?.takenAt && effectiveThroughput.takenAt > 0
+        ? effectiveThroughput.takenAt
+        : Date.now() / 1000;
+
+    if (prefillLive.isLive && prefillVal !== null && prefillVal > 0.05) {
+      setPrefillSeries((prev) => appendSeriesPoint(prev, sampleAt, prefillVal));
+    }
+    if (decodeLive.isLive && decodeVal !== null && decodeVal > 0.05) {
+      setDecodeSeries((prev) => appendSeriesPoint(prev, sampleAt, decodeVal));
+    }
+  }, [
+    effectiveThroughput?.takenAt,
+    prefillLive.isLive,
+    prefillLive.value,
+    decodeLive.isLive,
+    decodeLive.value,
+  ]);
+
+  useEffect(() => {
+    if (!prefillLive.isLive && !decodeLive.isLive) return;
+    const timer = window.setInterval(() => {
+      const nowSec = Date.now() / 1000;
+      if (prefillLive.isLive && prefillLive.value !== null && prefillLive.value > 0.05) {
+        setPrefillSeries((prev) => appendSeriesPoint(prev, nowSec, prefillLive.value!));
+      }
+      if (decodeLive.isLive && decodeLive.value !== null && decodeLive.value > 0.05) {
+        setDecodeSeries((prev) => appendSeriesPoint(prev, nowSec, decodeLive.value!));
+      }
+    }, LIVE_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [prefillLive.isLive, prefillLive.value, decodeLive.isLive, decodeLive.value]);
+
+  const nowMs = useNowTick(
+    running || activeCount > 0,
+    live.active.length > 0 ? 500 : 1000,
+  );
+
+  const earliestCreatedAt = useMemo(() => {
+    let earliest: number | null = null;
+    for (const thread of chat?.threads ?? []) {
+      for (const message of thread.messages) {
+        if (
+          typeof message.createdAt === "number" &&
+          message.createdAt > 0 &&
+          (earliest === null || message.createdAt < earliest)
+        ) {
+          earliest = message.createdAt;
+        }
+      }
+    }
+    return earliest;
+  }, [chat?.threads]);
 
   const recent = live.recent;
   const active = live.active;
-  const conversation = chat?.conversation ?? [];
 
-  const latestDecodeTps = useMemo(() => {
-    const row = recent.find((item) => (item.decodeTps ?? 0) > 0);
-    return row?.decodeTps ?? null;
-  }, [recent]);
-
-  const liveCurrentRate = useMemo(() => {
-    if (!running || !live.samples.length) return 0;
-    const rows = [...live.samples].sort((left, right) => left.at - right.at);
-    return rows[rows.length - 1]?.tps ?? 0;
-  }, [running, live.samples]);
-
-  const latestTtft = useMemo(() => {
-    const row = recent.find((item) => (item.firstTokenMs ?? 0) > 0);
-    return row?.firstTokenMs ?? null;
-  }, [recent]);
-
-  /// Prefill, read three ways: what the engine is doing this instant, what it
-  /// has been doing on average, and what it still owes. The last is the one a
-  /// user waits on — the two rates only explain how long that will take.
   const prefill = useMemo(() => {
-    const liveTps = throughput?.livePrefillTps ?? 0;
-    const avgTps = running ? (runtime?.avgPrefillTps ?? 0) : 0;
-    const pendingTokens = throughput?.pendingPrefillTokens ?? 0;
-    const queued = throughput?.waitingRequests ?? runtime?.waitingRequests ?? 0;
-    const row = recent.find(
-      (item) =>
-        !item.error && (item.firstTokenMs ?? 0) > 0 && item.promptTokens > 0,
-    );
-    const fromRequest =
-      row && row.firstTokenMs
-        ? row.promptTokens / (row.firstTokenMs / 1000)
-        : null;
-    const rate = liveTps > 0 ? liveTps : avgTps > 0 ? avgTps : fromRequest;
-    const source =
-      liveTps > 0 ? "live" : avgTps > 0 ? "engine" : fromRequest ? "last" : null;
-    // Only the instant rate can answer "how long until the first token", and
-    // only when there is work actually queued to be done at it.
-    const eta =
-      liveTps > 0 && pendingTokens > 0 ? pendingTokens / liveTps : null;
-    return { rate, source, pendingTokens, queued, eta };
-  }, [running, runtime?.avgPrefillTps, throughput, recent]);
-
-  /// Decode: the rate right now beside the average over recent requests. Both
-  /// matter — the live one moves, the average says whether this run is
-  /// typical — and neither alone tells the whole story. The average is the one
-  /// number the range selector reaches, so it carries its window.
-  const decode = useMemo(() => {
-    const liveTps = throughput?.liveDecodeTps ?? 0;
-    const metered = liveCurrentRate;
-    const engineAvg = running ? (runtime?.avgDecodeTps ?? 0) : 0;
-    const current = liveTps > 0 ? liveTps : metered;
-    const local = usage.averageDecode;
-    const average = engineAvg > 0 ? engineAvg : (local ?? latestDecodeTps);
+    const val = prefillLive.isLive ? prefillLive.value : null;
+    const isLive = val !== null && val > 0.05;
     return {
-      current,
-      average,
-      // Only the local average is scoped by the window; the engine's own
-      // average covers its whole lifetime and must not be labelled as a range.
-      scoped: engineAvg <= 0 && local !== null,
-      isLive: liveTps > 0 || metered > 0,
+      value: isLive ? val : null,
+      isLive,
+      pendingTokens: effectiveThroughput?.pendingPrefillTokens ?? 0,
     };
   }, [
-    running,
-    runtime?.avgDecodeTps,
-    liveCurrentRate,
-    usage.averageDecode,
-    latestDecodeTps,
-    throughput?.liveDecodeTps,
+    prefillLive.isLive,
+    prefillLive.value,
+    effectiveThroughput?.pendingPrefillTokens,
   ]);
 
-  const cacheHit = useMemo(() => {
+  const decode = useMemo(() => {
+    const val = decodeLive.isLive ? decodeLive.value : null;
+    const isLive = val !== null && val > 0.05;
+    return {
+      value: isLive ? val : null,
+      isLive,
+    };
+  }, [decodeLive.isLive, decodeLive.value]);
+
+  const prefillDisplay =
+    prefill.value ??
+    (lastPrefillTps !== null && lastPrefillTps > 0.05 ? lastPrefillTps : null);
+
+  const oldestElapsed = useMemo(() => {
+    if (!active.length) return null;
+    return active.reduce((oldest, row) => Math.max(oldest, row.elapsed), 0);
+  }, [active]);
+
+  const cacheHitInfo = useMemo<{
+    rate: number | null;
+    source: "engine" | "recent" | null;
+  }>(() => {
+    if (
+      running &&
+      runtime?.cacheHitRate !== null &&
+      runtime?.cacheHitRate !== undefined
+    ) {
+      return {
+        rate: Math.max(0, Math.min(1, runtime.cacheHitRate)),
+        source: "engine",
+      };
+    }
     let cached = 0;
     let prompt = 0;
     for (const row of recent.slice(0, 20)) {
       cached += row.cachedTokens;
       prompt += row.promptTokens;
     }
-    if (prompt <= 0) return null;
-    // A hit rate can never exceed 100%; records written before the per-round
-    // usage fix can still report cached > prompt until they age out.
-    return Math.min(1, cached / prompt);
-  }, [recent]);
+    if (prompt <= 0) return { rate: null, source: null };
+    return { rate: Math.min(1, cached / prompt), source: "recent" };
+  }, [running, runtime?.cacheHitRate, recent]);
 
-  /// Context, in tokens, against the ceiling the engine serves. The engine's
-  /// own count wins when it has one: it is what the KV cache is actually
-  /// holding, including the part a client's history does not know about.
+  const activeExactContext = useMemo(() => {
+    const engineId = engine?.id;
+    const activeExact = active.reduce((best, row) => {
+      if (engineId && row.engine !== engineId) return best;
+      if (
+        model &&
+        row.model !== model &&
+        displayModel(row.model) !== displayModel(model)
+      ) {
+        return best;
+      }
+      if (row.promptEstimated || (row.promptTokens ?? 0) <= 0) return best;
+      return Math.max(best, (row.promptTokens ?? 0) + row.tokens);
+    }, 0);
+    const engineCtx =
+      running && (runtime?.contextTokens ?? 0) > 0
+        ? (runtime?.contextTokens ?? 0)
+        : 0;
+    return Math.max(activeExact, engineCtx);
+  }, [active, engine?.id, model, running, runtime?.contextTokens]);
+
+  const activeEstimatedContext = useMemo(() => {
+    const engineId = engine?.id;
+    return active.reduce((best, row) => {
+      if (engineId && row.engine !== engineId) return best;
+      if ((row.promptTokens ?? 0) <= 0) return best;
+      return Math.max(best, (row.promptTokens ?? 0) + row.tokens);
+    }, 0);
+  }, [active, engine?.id]);
+
   const contextUsed = useMemo(() => {
-    const held = runtime?.contextTokens;
-    if (held !== null && held !== undefined) return held;
-    const gw = recent.find((row) => row.promptTokens > 0 && !row.error);
-    if (gw) return gw.promptTokens + gw.completionTokens;
-    const last = [...conversation]
-      .reverse()
-      .find((message) => message.role === "assistant" && (message.promptTokens ?? 0) > 0);
-    return last ? (last.promptTokens ?? 0) + (last.completionTokens ?? 0) : 0;
-  }, [runtime?.contextTokens, recent, conversation]);
+    // Context occupancy is live state: what the engine reports holding plus
+    // what in-flight requests carry. A stopped or freshly started engine with
+    // no requests holds nothing, no matter what previous sessions or the chat
+    // log used to send.
+    if (!running) return 0;
+    return Math.max(activeExactContext, activeEstimatedContext);
+  }, [running, activeExactContext, activeEstimatedContext]);
 
+  const elapsedDriftSeconds = metrics ? Math.max(0, (nowMs - metricsAtMs) / 1000) : 0;
   const activeRows = useMemo(
-    () => buildActiveRows(active, chat?.threads ?? [], throughput?.livePrefillTps ?? 0),
-    [active, chat?.threads, throughput?.livePrefillTps],
+    () =>
+      buildActiveRows(
+        active,
+        chat?.threads ?? [],
+        prefill.value,
+        decode.value,
+        elapsedDriftSeconds,
+      ),
+    [active, chat?.threads, prefill.value, decode.value, elapsedDriftSeconds],
   );
   const doneRows = useMemo(() => buildDoneRows(recent), [recent]);
   const filteredDone = useMemo(() => {
@@ -301,8 +440,24 @@ export function OverviewPage() {
         : filter === "api"
           ? doneRows.filter((row) => row.dialect !== "chat")
           : doneRows;
-    return list.slice(0, 5);
+    return list.slice(0, 8);
   }, [doneRows, filter]);
+
+  const sevenDays = useMemo(
+    () => buildSevenDayActivity(live.usage.days, nowMs),
+    [live.usage.days, nowMs],
+  );
+  const todayUsage = sevenDays[sevenDays.length - 1];
+
+  const animatedPrefill = useAnimatedNumber(prefillDisplay, 280);
+  const animatedDecode = useAnimatedNumber(decode.value, 280);
+  const ceiling = runtime?.contextWindow ?? null;
+  const ctxShare =
+    ceiling && ceiling > 0 ? Math.min(1, contextUsed / ceiling) : 0;
+  const animatedCtxPct = useAnimatedNumber(
+    ceiling ? ctxShare * 100 : null,
+    320,
+  );
 
   if (!settings || !gateway || !hardware) return null;
 
@@ -328,8 +483,8 @@ export function OverviewPage() {
     chipLabel,
     running && runUptime
       ? `已运行 ${runUptime}`
-      : usage.earliest
-        ? `自 ${dateKey(usage.earliest)} 起`
+      : earliestCreatedAt
+        ? `自 ${dateKey(earliestCreatedAt)} 起`
         : null,
   ].filter(Boolean) as string[];
 
@@ -339,15 +494,30 @@ export function OverviewPage() {
   const isFailed =
     runtime?.state === "failed" || runtime?.state === "unreachable";
 
-  const ceiling = runtime?.contextWindow ?? null;
-  const ctxShare =
-    ceiling && ceiling > 0 ? Math.min(1, contextUsed / ceiling) : 0;
+  const phaseLive: "prefill" | "decode" | "active" | "idle" = prefill.isLive
+    ? "prefill"
+    : decode.isLive
+      ? "decode"
+      : activeCount > 0
+        ? "active"
+        : "idle";
 
-  const rangeLabel = range === "all" ? "全部" : `${range} 天`;
+  const heroColor =
+    phaseLive === "prefill"
+      ? "var(--info)"
+      : phaseLive === "decode"
+        ? "var(--good)"
+        : isStarting
+          ? "var(--warn)"
+          : isFailed
+            ? "var(--bad)"
+            : isReady
+              ? accent
+              : "var(--ink3)";
 
   const handleStart = async () => {
     if (!engine) {
-      setPage("engines");
+      openSettingsSection("engines");
       return;
     }
     setPowerBusy(true);
@@ -361,352 +531,633 @@ export function OverviewPage() {
     }
   };
 
-  const handleStop = async () => {
-    if (!engine) return;
-    setPowerBusy(true);
-    try {
-      await api.stopEngine(engine.id);
-      toast("success", `${engine.name} 已停止`);
-    } catch (error) {
-      toast("error", errorMessage(error));
-    } finally {
-      setPowerBusy(false);
-    }
-  };
-
   const testGateway = async () => {
+    setTestingGateway(true);
+    const started = performance.now();
     try {
       const base = gatewayBase.replace(/\/v1\/?$/, "");
       const response = await fetch(`${base}/v1/models`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const payload = (await response.json()) as { data?: unknown[] };
-      toast("success", `网关可用 · ${payload.data?.length ?? 0} 个模型`);
+      const elapsed = Math.max(1, Math.round(performance.now() - started));
+      setGatewayLatencyMs(elapsed);
+      toast("success", `网关可用 · ${payload.data?.length ?? 0} 个模型 (${elapsed} ms)`);
     } catch (error) {
+      setGatewayLatencyMs(null);
       toast("error", `网关测试失败：${errorMessage(error)}`);
+    } finally {
+      setTestingGateway(false);
     }
   };
 
+  const statusText =
+    phaseLive === "prefill"
+      ? "预填充中"
+      : phaseLive === "decode"
+        ? "解码中"
+        : isReady
+          ? "运行中"
+          : isStarting && runtime
+            ? stateLabel(runtime.state)
+            : isFailed && runtime
+              ? stateLabel(runtime.state)
+              : "未启动";
+
+  const memoryBytes = running ? (runtime?.memoryBytes ?? null) : null;
+  const totalMem = runtime?.unifiedMemoryBytes || hardware.memoryBytes;
+  const memoryFraction =
+    memoryBytes && totalMem > 0 ? Math.min(1, memoryBytes / totalMem) : 0;
+  const peakFraction =
+    running && runtime?.peakMemoryBytes && totalMem > 0
+      ? Math.min(1, runtime.peakMemoryBytes / totalMem)
+      : null;
+
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1120px] px-6 pb-4 pt-4">
-        {/* 1. 顶部 Masthead */}
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
-          <div className="flex min-w-0 items-center gap-3.5">
-            {model ? (
-              <FamilyMark id={model} hint={selectedRow?.family} size={44} />
-            ) : engine ? (
-              <EngineMark
-                engine={engine.id}
-                accent={engine.accent}
-                size={44}
-                className="rounded-[11px]"
-              />
-            ) : (
-              <span className="inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[11px] border border-line text-ink3">
-                <Icon name="chip" size={20} />
-              </span>
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1360px] flex-col gap-3 px-5 pb-4 pt-4">
+        {/* 1. 顶部动态 Hero 舞台 */}
+        <section
+          className="overview-card relative shrink-0 overflow-hidden rounded-[18px] px-5 py-3.5"
+        >
+          {/* 相位响应式环境光晕 */}
+          <div
+            aria-hidden="true"
+            className={cx(
+              "pointer-events-none absolute -top-24 -left-16 h-[240px] w-[420px] rounded-full blur-3xl transition-all duration-700",
+              phaseLive !== "idle" || isReady ? "overview-aura-live" : "opacity-35",
             )}
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1
-                  className={cx(
-                    "truncate text-[22px] leading-tight font-semibold tracking-[-0.025em] sm:text-[24px]",
-                    model ? "text-ink" : "text-ink3",
-                  )}
-                >
-                  {model ? displayModel(model) : engine ? "未选择模型" : "未安装引擎"}
-                </h1>
-                <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-ink2">
-                  {isReady ? (
-                    <>
-                      <PulseDot color="var(--good)" size={5} active />
-                      <span>运行中</span>
-                    </>
-                  ) : isStarting && runtime ? (
-                    <>
-                      <PulseDot color="var(--warn)" size={5} active />
-                      <span>{stateLabel(runtime.state)}</span>
-                    </>
-                  ) : isFailed && runtime ? (
-                    <>
+            style={{
+              background: `radial-gradient(closest-side, color-mix(in oklab, ${heroColor} ${
+                phaseLive !== "idle" ? "18%" : isReady ? "12%" : "6%"
+              }, transparent), transparent 72%)`,
+            }}
+          />
+
+          <div className="relative flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div
+                className="relative flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[12px] transition-shadow duration-500"
+                style={{
+                  boxShadow:
+                    running || phaseLive !== "idle"
+                      ? `0 0 0 1px color-mix(in oklab, ${heroColor} 32%, transparent), 0 8px 22px -10px color-mix(in oklab, ${heroColor} 55%, transparent)`
+                      : "0 0 0 1px var(--line)",
+                  background: "var(--canvas)",
+                }}
+              >
+                {model ? (
+                  <FamilyMark id={model} hint={selectedRow?.family} size={38} />
+                ) : engine ? (
+                  <EngineMark
+                    engine={engine.id}
+                    accent={engine.accent}
+                    size={38}
+                    className="rounded-[10px]"
+                  />
+                ) : (
+                  <Icon name="chip" size={22} className="text-ink3" />
+                )}
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1
+                    className={cx(
+                      "truncate text-[19px] leading-tight font-semibold tracking-[-0.025em] sm:text-[21px]",
+                      model ? "text-ink" : "text-ink3",
+                    )}
+                  >
+                    {model ? displayModel(model) : engine ? "未选择模型" : "未安装引擎"}
+                  </h1>
+                  <span
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium leading-none transition-colors duration-300"
+                    style={{
+                      color: isFailed
+                        ? "var(--bad)"
+                        : phaseLive === "idle" && !isReady && !isStarting
+                          ? "var(--ink3)"
+                          : heroColor,
+                      borderColor: `color-mix(in oklab, ${heroColor} 26%, transparent)`,
+                      background: `color-mix(in oklab, ${heroColor} 10%, transparent)`,
+                    }}
+                  >
+                    {phaseLive !== "idle" || isReady || isStarting ? (
+                      <PulseDot color={heroColor} size={5.5} active />
+                    ) : (
                       <span
                         className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: "var(--bad)" }}
+                        style={{
+                          backgroundColor: isFailed ? "var(--bad)" : "var(--ink3)",
+                          opacity: isFailed ? 1 : 0.45,
+                        }}
                       />
-                      <span>{stateLabel(runtime.state)}</span>
-                    </>
-                  ) : (
+                    )}
+                    <span>{statusText}</span>
+                  </span>
+                </div>
+
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink3">
+                  {engine ? (
+                    <span className="inline-flex items-center gap-1.5 font-medium text-ink2">
+                      <EngineMark
+                        engine={engine.id}
+                        accent={engine.accent}
+                        size={14}
+                        className="rounded-[3px]"
+                      />
+                      <span>{engine.name}</span>
+                    </span>
+                  ) : null}
+                  {metaItems.map((item, index) => (
+                    <span key={`${item}-${index}`} className="inline-flex items-center gap-2">
+                      {engine || index > 0 ? (
+                        <span className="text-ink3/45">·</span>
+                      ) : null}
+                      <span className="num">{item}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {running ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon="chat"
+                  onClick={() => setPage("chat")}
+                >
+                  去对话
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon="play"
+                  loading={powerBusy}
+                  onClick={() => void handleStart()}
+                >
+                  {engine ? "启动引擎" : "配置引擎"}
+                </Button>
+              )}
+              {engine ? (
+                <div ref={modelButtonRef}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon="models"
+                    onClick={() => {
+                      if (!modelMenuOpen) {
+                        const rect = modelButtonRef.current?.getBoundingClientRect();
+                        if (rect) {
+                          setModelMenuAnchor({
+                            top: rect.bottom + 6,
+                            right: Math.max(8, window.innerWidth - rect.right),
+                          });
+                        }
+                      }
+                      setModelMenuOpen((value) => !value);
+                    }}
+                  >
+                    切换模型
+                  </Button>
+                </div>
+              ) : null}
+              {engine && modelMenuOpen && modelMenuAnchor
+                ? createPortal(
                     <>
-                      <span className="h-1.5 w-1.5 rounded-full bg-ink3/45" />
-                      <span>未启动</span>
-                    </>
-                  )}
-                </span>
-              </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink3">
-                {engine ? (
-                  <span className="inline-flex items-center gap-1.5 font-medium text-ink2">
-                    <EngineMark
-                      engine={engine.id}
-                      accent={engine.accent}
-                      size={14}
-                      className="rounded-[3px]"
-                    />
-                    <span>{engine.name}</span>
-                  </span>
-                ) : null}
-                {metaItems.map((item, index) => (
-                  <span key={`${item}-${index}`} className="inline-flex items-center gap-2">
-                    {engine || index > 0 ? <span className="text-ink3/50">·</span> : null}
-                    <span className="num">{item}</span>
-                  </span>
-                ))}
-              </div>
+                      <div
+                        className="fixed inset-0 z-[70]"
+                        onMouseDown={() => setModelMenuOpen(false)}
+                      />
+                      <div
+                        ref={modelMenuRef}
+                        className="glass-panel animate-popover-in fixed z-[71] w-[300px] overflow-hidden rounded-[12px] p-1"
+                        style={{
+                          top: modelMenuAnchor.top,
+                          right: modelMenuAnchor.right,
+                        }}
+                      >
+                        <div className="px-2 pb-1 pt-0.5 text-[10.5px] font-medium tracking-[0.04em] text-ink3">
+                          切换到
+                        </div>
+                        <div className="max-h-[320px] overflow-y-auto">
+                          {modelGroups.length === 0 ? (
+                            <div className="px-2 py-2 text-[11.5px] text-ink3">
+                              所有引擎都还没有可对话的模型
+                            </div>
+                          ) : (
+                            modelGroups.map((group, index) => {
+                              const isCurrentEngine =
+                                group.engine.id === engine?.id;
+                              return (
+                                <div
+                                  key={group.engine.id}
+                                  className={cx(
+                                    "pb-0.5",
+                                    index > 0 &&
+                                      "mt-0.5 border-t border-line/70 pt-0.5",
+                                  )}
+                                >
+                                  <div className="flex items-center gap-1.5 px-2 pb-1 pt-1.5 text-[10.5px] font-medium text-ink3">
+                                    <EngineMark
+                                      engine={group.engine.id}
+                                      accent={group.engine.accent}
+                                      size={12}
+                                    />
+                                    <span className="truncate">
+                                      {group.engine.name}
+                                    </span>
+                                    {isCurrentEngine ? (
+                                      <span className="ml-auto shrink-0 rounded-[5px] bg-well px-1.5 py-px text-[9.5px]">
+                                        当前
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  {group.models.map((row) => {
+                                    const active =
+                                      isCurrentEngine && row.id === model;
+                                    const switching =
+                                      switchingModel?.engineId ===
+                                        group.engine.id &&
+                                      switchingModel.model === row.id;
+                                    return (
+                                      <button
+                                        key={`${group.engine.id}:${row.id}`}
+                                        type="button"
+                                        disabled={Boolean(switchingModel)}
+                                        onClick={() => {
+                                          setModelMenuOpen(false);
+                                          void switchModel(
+                                            group.engine.id,
+                                            row.id,
+                                          );
+                                        }}
+                                        className={cx(
+                                          "flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left text-[12px] transition-colors duration-150",
+                                          active
+                                            ? "bg-accent-soft text-accent"
+                                            : "text-ink2 hover:bg-well/70 hover:text-ink",
+                                        )}
+                                      >
+                                        <span className="min-w-0 flex-1 truncate">
+                                          {displayModel(row.id)}
+                                        </span>
+                                        {row.quantization ? (
+                                          <span className="num shrink-0 text-[10px] text-ink3">
+                                            {row.quantization}
+                                          </span>
+                                        ) : null}
+                                        {switching ? (
+                                          <span className="shrink-0 text-[10px] text-ink3">
+                                            切换中…
+                                          </span>
+                                        ) : active ? (
+                                          <Icon
+                                            name="check"
+                                            size={11}
+                                            className="shrink-0"
+                                          />
+                                        ) : null}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    </>,
+                    document.body,
+                  )
+                : null}
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2 pt-0.5">
-            <Segmented
-              size="sm"
-              variant="surface"
-              value={range}
-              onChange={setRange}
-              options={[
-                { value: "7", label: "7 天" },
-                { value: "30", label: "30 天" },
-                { value: "all", label: "全部" },
-              ]}
-            />
-            {running ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                icon="chat"
-                onClick={() => setPage("chat")}
-              >
-                去对话
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="primary"
-                icon="play"
-                loading={powerBusy}
-                onClick={() => void handleStart()}
-              >
-                {engine ? "启动" : "配置引擎"}
-              </Button>
+          {/* 底部流光能量条：在流式生成或预填充时优雅点亮 */}
+          <div
+            aria-hidden="true"
+            className={cx(
+              "overview-energy-bar pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] transition-opacity duration-500",
+              phaseLive !== "idle" ? "opacity-100" : "opacity-0",
             )}
-            <div className="relative" ref={menuRef}>
-              <IconButton
-                size="iconSm"
-                icon="more"
-                label="更多"
-                onClick={() => setMenuOpen((value) => !value)}
-              />
-              <Popover
-                open={menuOpen}
-                className="absolute right-0 top-[32px] z-30 w-[168px]"
-              >
-                <MenuItem
-                  icon="models"
-                  label="切换模型"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setPage("models");
-                  }}
-                />
-                <MenuItem
-                  icon="engines"
-                  label="引擎管理"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setPage("engines");
-                  }}
-                />
-                <MenuItem
-                  icon="copy"
-                  label="复制运行摘要"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void copyText(
-                      `${engine?.name ?? "引擎"} · ${displayModel(model)} · 解码 ${
-                        decode.current ? `${compact(decode.current)} tok/s` : "—"
-                      }${
-                        decode.average
-                          ? `（均值 ${compact(decode.average)}）`
-                          : ""
-                      } · 预填充 ${
-                        prefill.rate ? `${compact(prefill.rate)} tok/s` : "—"
-                      }${
-                        prefill.pendingTokens > 0
-                          ? ` · 待处理 ${tokens(prefill.pendingTokens)} tok`
-                          : ""
-                      } · 上下文 ${tokens(contextUsed)}/${
-                        ceiling ? tokensShort(ceiling) : "—"
-                      } · ${rangeLabel}`,
-                    ).then((ok) => ok && toast("success", "运行摘要已复制"));
-                  }}
-                />
-                {running && engine ? (
-                  <>
-                    <MenuDivider />
-                    <MenuItem
-                      icon="stop"
-                      danger
-                      label={`停止 ${engine.name}`}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        void handleStop();
-                      }}
-                    />
-                  </>
-                ) : null}
-              </Popover>
-            </div>
-          </div>
-        </header>
+            style={{
+              backgroundImage: `linear-gradient(90deg, transparent 0%, color-mix(in oklab, ${heroColor} 35%, transparent) 25%, ${heroColor} 50%, color-mix(in oklab, ${heroColor} 35%, transparent) 75%, transparent 100%)`,
+            }}
+          />
+        </section>
 
-        {/* 2. 四格横向 KPI 条 */}
-        <div className="grid grid-cols-2 gap-y-4 border-b border-line py-3.5 lg:grid-cols-4 lg:gap-y-0 lg:divide-x lg:divide-line">
-          <KpiCell
-            label="预填充速度"
-            value={prefill.rate ? compact(prefill.rate) : "—"}
-            unit={prefill.rate ? "tok/s" : undefined}
-            live={prefill.source === "live"}
-            sub={
-              prefill.pendingTokens > 0 || prefill.queued > 0 ? (
-                <span className="flex flex-wrap items-center gap-x-1.5">
-                  <span className="num">
-                    待处理 {tokens(prefill.pendingTokens)} tok
-                  </span>
-                  {prefill.queued > 0 ? (
-                    <span className="text-ink3/50">·</span>
-                  ) : null}
-                  {prefill.queued > 0 ? (
-                    <span className="num">{prefill.queued} 个排队</span>
-                  ) : null}
-                  {prefill.eta !== null ? (
-                    <>
-                      <span className="text-ink3/50">·</span>
-                      <span className="num text-accent">
-                        预计等待 {duration(prefill.eta)}
-                      </span>
-                    </>
-                  ) : null}
+        {/* 2. 双主遥测大卡：预填充 & 解码 */}
+        <div className="grid shrink-0 grid-cols-5 gap-3">
+          {/* 预填充速率 */}
+          <section
+            className="overview-card flex min-h-0 flex-col rounded-[14px] px-4 py-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px]"
+                  style={{
+                    color: "var(--info)",
+                    background: "color-mix(in oklab, var(--info) 12%, transparent)",
+                  }}
+                >
+                  <Icon name="bolt" size={13} />
                 </span>
-              ) : (
-                prefill.rate
-                  ? prefill.source === "live"
-                    ? "引擎实时上报"
-                    : prefill.source === "engine"
-                      ? "引擎累计均值"
-                      : "最近一次请求"
-                  : running
-                    ? "暂无预填充记录"
-                    : "引擎未启动"
-              )
-            }
-          />
-          <KpiCell
-            label="解码速度"
-            value={decode.current ? compact(decode.current) : "—"}
-            unit={decode.current ? "tok/s" : undefined}
-            live={decode.isLive}
-            sub={
-              decode.average ? (
-                <span className="flex items-center gap-1.5">
-                  <span className="num">
-                    均值 {compact(decode.average)} tok/s
-                    {decode.scoped ? ` · ${rangeLabel}` : ""}
-                  </span>
-                  <span className="text-ink3/50">·</span>
-                  <span>{decode.isLive ? "正在解码" : "空闲"}</span>
-                </span>
-              ) : decode.current ? (
-                "最近一次请求"
-              ) : running ? (
-                "暂无解码记录"
-              ) : (
-                "引擎未启动"
-              )
-            }
-          />
-          <KpiCell
-            label="上下文占用"
-            value={ceiling ? `${Math.round(ctxShare * 100)}%` : tokens(contextUsed)}
-            unit={ceiling ? `· ${tokens(contextUsed)} / ${tokensShort(ceiling)}` : "tokens"}
-            ring={ceiling ? ctxShare : null}
-            ringColor={accent}
-            sub={
-              ceiling
-                ? `上限 ${tokensShort(ceiling)} tokens`
-                : "启动引擎后显示上限"
-            }
-          />
-          <KpiCell
-            label="请求队列"
-            value={String(activeRequests)}
-            unit="个进行中"
-            live={activeRequests > 0}
-            sub={
-              <span className="flex items-center gap-1.5">
-                <span className="num">{prefill.queued} 个排队</span>
-                <span className="text-ink3/50">·</span>
-                <span className="num">
-                  {latestTtft ? `首字 ${Math.round(latestTtft)} ms` : "暂无首字记录"}
-                </span>
+                <span className="text-[12.5px] font-medium text-ink2">预填充速率</span>
+                {prefill.isLive ? <LiveBadge color="var(--info)" /> : null}
+              </div>
+            </div>
+
+            <div className="mt-2 flex items-baseline gap-2">
+              <span
+                className={cx(
+                  "num shrink-0 text-[28px] leading-none font-semibold tracking-[-0.035em]",
+                  animatedPrefill ? "text-ink" : "text-ink3",
+                )}
+              >
+                {animatedPrefill ? rate(animatedPrefill) : "—"}
               </span>
-            }
-          />
+              {animatedPrefill ? (
+                <span className="shrink-0 text-[12.5px] font-medium text-ink3">tok/s</span>
+              ) : null}
+              {prefill.pendingTokens > 0 ? (
+                // Pending tokens belong beside the value, not in the header:
+                // squeezing the header forced the title and this chip to wrap,
+                // and their width changed every poll, so the card flickered.
+                <span className="num ml-auto min-w-0 truncate text-[10.5px] font-medium text-ink3">
+                  待处理 {tokens(prefill.pendingTokens)} tok
+                </span>
+              ) : null}
+            </div>
+
+            <div className="mt-2">
+              <Sparkline
+                points={prefillSeries}
+                color="var(--info)"
+                height={36}
+                live={prefill.isLive}
+                formatValue={rate}
+              />
+            </div>
+
+          </section>
+
+          {/* 解码速率 */}
+          <section
+            className="overview-card flex min-h-0 flex-col rounded-[14px] px-4 py-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px]"
+                  style={{
+                    color: "var(--good)",
+                    background: "color-mix(in oklab, var(--good) 12%, transparent)",
+                  }}
+                >
+                  <Icon name="pulse" size={13} />
+                </span>
+                <span className="text-[12.5px] font-medium text-ink2">解码速率</span>
+                {decode.isLive ? <LiveBadge color="var(--good)" /> : null}
+              </div>
+            </div>
+
+            <div className="mt-2 flex items-baseline gap-2">
+              <span
+                className={cx(
+                  "num text-[28px] leading-none font-semibold tracking-[-0.035em]",
+                  animatedDecode ? "text-ink" : "text-ink3",
+                )}
+              >
+                {animatedDecode ? rate(animatedDecode) : "—"}
+              </span>
+              {animatedDecode ? (
+                <span className="text-[12.5px] font-medium text-ink3">tok/s</span>
+              ) : null}
+            </div>
+
+            <div className="mt-2">
+              <Sparkline
+                points={decodeSeries}
+                color="var(--good)"
+                height={36}
+                live={decode.isLive}
+                formatValue={rate}
+              />
+            </div>
+
+          </section>
+          {/* 上下文占用 */}
+          <section
+            className="overview-card flex min-h-0 flex-col justify-between rounded-[14px] px-4 py-3"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[12px] font-medium text-ink3">上下文占用</div>
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span
+                    className={cx(
+                      "num text-[24px] leading-none font-semibold tracking-[-0.03em]",
+                      ceiling || contextUsed > 0 ? "text-ink" : "text-ink3",
+                    )}
+                  >
+                    {ceiling
+                      ? `${Math.round(animatedCtxPct ?? ctxShare * 100)}%`
+                      : contextUsed > 0
+                        ? tokens(contextUsed)
+                        : "—"}
+                  </span>
+                  <span className="truncate text-[11.5px] font-medium text-ink3">
+                    {ceiling
+                      ? `${tokens(contextUsed)} / ${tokensShort(ceiling)}`
+                      : contextUsed > 0
+                        ? "tokens"
+                        : "未占用"}
+                  </span>
+                </div>
+              </div>
+              <ShareRing
+                share={ceiling ? ctxShare : 0}
+                color={accent}
+                size={46}
+                label={ceiling ? `${Math.round(ctxShare * 100)}` : "—"}
+              />
+            </div>
+
+          </section>
+
+          {/* 内存占用 */}
+          <section
+            className="overview-card flex min-h-0 flex-col justify-between rounded-[14px] px-4 py-3"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[12px] font-medium text-ink3">内存占用</div>
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span
+                    className={cx(
+                      "num text-[24px] leading-none font-semibold tracking-[-0.03em]",
+                      memoryBytes ? "text-ink" : "text-ink3",
+                    )}
+                  >
+                    {memoryBytes ? memory(memoryBytes) : "—"}
+                  </span>
+                  {totalMem > 0 ? (
+                    <span className="num text-[11.5px] font-medium text-ink3">
+                      / {gb(totalMem)}
+                    </span>
+                  ) : null}
+                </div>
+                {running && runtime?.peakMemoryBytes ? (
+                  <div className="num mt-1 text-[10.5px] text-ink3">
+                    峰值 {memory(runtime.peakMemoryBytes)}
+                  </div>
+                ) : null}
+              </div>
+              <ShareRing
+                share={memoryFraction}
+                color={accent}
+                size={46}
+                label={
+                  memoryBytes && totalMem > 0
+                    ? `${Math.round(memoryFraction * 100)}`
+                    : "—"
+                }
+                marker={
+                  peakFraction !== null && peakFraction > memoryFraction
+                    ? peakFraction
+                    : undefined
+                }
+              />
+            </div>
+          </section>
+
+          {/* KV 缓存 & 实时队列 */}
+          <section
+            className="overview-card flex min-h-0 flex-col justify-between rounded-[14px] px-4 py-3"
+          >
+            <div className="grid grid-cols-2 gap-3">
+              {/* KV 缓存命中 */}
+              <div className="min-w-0">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="pt-0.5 text-[11.5px] font-medium text-ink3">
+                    <span>KV 缓存</span>
+                  </div>
+                  <ShareRing
+                    share={cacheHitInfo.rate ?? 0}
+                    color={accent}
+                    size={38}
+                    label={
+                      cacheHitInfo.rate !== null
+                        ? `${Math.round(cacheHitInfo.rate * 100)}`
+                        : "—"
+                    }
+                  />
+                </div>
+                <div className="mt-1.5 flex items-baseline gap-1">
+                  <span
+                    className={cx(
+                      "num text-[24px] leading-none font-semibold tracking-[-0.03em]",
+                      cacheHitInfo.rate !== null ? "text-ink" : "text-ink3",
+                    )}
+                  >
+                    {cacheHitInfo.rate !== null
+                      ? `${Math.round(cacheHitInfo.rate * 100)}%`
+                      : "—"}
+                  </span>
+                </div>
+              </div>
+
+              {/* 实时队列 */}
+              <div className="min-w-0 border-l border-line/70 pl-3">
+                <div className="flex items-center justify-between gap-1 text-[11.5px] font-medium text-ink3">
+                  <span>请求队列</span>
+                  {activeCount > 0 ? (
+                    <PulseDot color="var(--good)" size={5} active />
+                  ) : null}
+                </div>
+                <div className="mt-1.5 flex items-baseline gap-1">
+                  <span
+                    className={cx(
+                      "num text-[24px] leading-none font-semibold tracking-[-0.03em]",
+                      activeCount > 0 ? "text-ink" : "text-ink3",
+                    )}
+                  >
+                    {activeCount}
+                  </span>
+                  <span className="text-[11px] font-medium text-ink3">进行中</span>
+                </div>
+                <div className="mt-1.5 truncate text-[10.5px] text-ink3">
+                  {running
+                    ? waitingCount > 0
+                      ? `${waitingCount} 个排队中`
+                      : oldestElapsed !== null
+                        ? `最久 ${duration(oldestElapsed)}`
+                        : "队列空闲"
+                    : "未启动"}
+                </div>
+              </div>
+            </div>
+
+          </section>
         </div>
 
-        {/* 3. 下半部分双栏无卡片排布 */}
-        <div className="mt-4 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.52fr)_minmax(0,1fr)] lg:gap-10">
-          <div className="min-w-0 space-y-4">
-            <section>
+        {/* 4. 下半区工作台分栏 */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)]">
+          {/* 左列：活跃会话 + 最近请求 */}
+          <div className="flex min-h-0 min-w-0 flex-col gap-3 lg:contents">
+            {/* 活跃会话 */}
+            <section
+              className="overview-card flex min-h-0 flex-col overflow-hidden rounded-[14px] px-4 py-3 lg:col-start-1 lg:row-start-1"
+            >
               <SectionTitle
                 title="活跃会话"
-                meta={activeRows.length > 0 ? `${activeRows.length} 个进行中` : undefined}
+                meta={
+                  activeRows.length > 0 ? (
+                    <span className="inline-flex items-center gap-1.5 text-good">
+                      <PulseDot color="var(--good)" size={5} active />
+                      <span className="num">{activeRows.length} 个进行中</span>
+                    </span>
+                  ) : (
+                    <span>{running ? "待命" : "空闲"}</span>
+                  )
+                }
               />
 
               {activeRows.length === 0 ? (
-                <div className="mt-3 flex items-center justify-between gap-3 border-t border-line py-5 text-[12px] text-ink3">
-                  <span className="flex items-center gap-2">
-                    <Icon name="transfer" size={13} className="text-ink3/70" />
-                    <span>暂无进行中的请求</span>
+                <div className="mt-2 flex min-h-[64px] flex-1 flex-col items-center justify-center gap-1 rounded-[10px] border border-dashed border-line py-5 text-center">
+                  <span className="text-[12px] text-ink3">
+                    {running ? "暂无进行中的请求，等待对话或接口调用" : "引擎当前未启动"}
                   </span>
-                  <span className="font-mono text-[11px] text-ink3/75">
+                  <span className="num text-[10.5px] text-ink3/70">
+                    今日 {todayUsage?.requests ?? 0} 次请求 ·{" "}
+                    {tokens(todayUsage?.totalTokens ?? 0)} tok ·{" "}
                     127.0.0.1:{gatewayPort}
                   </span>
                 </div>
               ) : (
-                <div className="mt-3 flex flex-col">
-                  <div
-                    className="grid items-center gap-2.5 border-b border-line pb-2 text-[11px] font-medium text-ink3"
-                    style={{
-                      gridTemplateColumns: "56px 64px minmax(0,1fr) 96px 76px 84px",
-                    }}
-                  >
-                    <span>阶段</span>
-                    <span>协议</span>
-                    <span>会话</span>
-                    <span>预填充</span>
-                    <span className="text-right">解码</span>
-                    <span className="text-right">剩余</span>
-                  </div>
-                  <div className="mt-1 flex flex-col">
-                    {activeRows.map((row) => (
-                      <ActiveRequestRow key={row.id} row={row} />
-                    ))}
-                  </div>
+                <div className="mt-2 flex max-h-[110px] min-h-0 flex-1 flex-col divide-y divide-line/60 overflow-hidden">
+                  {activeRows.map((row) => (
+                    <ActiveRequestRow key={row.id} row={row} />
+                  ))}
                 </div>
               )}
             </section>
 
-            <section className="mt-4 border-t border-line pt-4">
+            {/* 最近请求 */}
+            <section
+              className="overview-card flex min-h-0 flex-1 flex-col rounded-[14px] px-4 py-3 lg:col-start-1 lg:row-start-2"
+            >
               <SectionTitle
                 title="最近请求"
+                meta={
+                  doneRows.length > 0 ? (
+                    <span className="num">{doneRows.length} 条记录</span>
+                  ) : undefined
+                }
                 actions={
                   <Segmented
                     size="sm"
@@ -722,50 +1173,46 @@ export function OverviewPage() {
               />
 
               {filteredDone.length === 0 ? (
-                <div className="mt-3 border-t border-line py-4 text-[12px] text-ink3">
-                  暂无最近请求
+                <div className="mt-2 flex flex-1 items-center justify-center rounded-[10px] border border-dashed border-line py-6 text-center text-[12px] text-ink3">
+                  暂无匹配的请求记录
                 </div>
               ) : (
-                <div className="mt-3 flex flex-col">
-                  <div className="mt-1 flex flex-col">
-                    {filteredDone.map((row) => (
-                      <DoneRequestRow key={row.id} row={row} />
-                    ))}
-                  </div>
+                <div className="mt-2 flex min-h-0 flex-1 flex-col divide-y divide-line/60 overflow-hidden">
+                  {filteredDone.map((row) => (
+                    <DoneRequestRow key={row.id} row={row} />
+                  ))}
                 </div>
               )}
             </section>
           </div>
 
-          <aside className="min-w-0">
-            <section>
-              <SectionTitle
-                title="运行状态"
-                meta={
-                  engine
-                    ? runtime?.version
-                      ? `${engine.name} v${runtime.version}`
-                      : engine.name
-                    : "未配置"
-                }
-              />
-              <RuntimeSpecList
-                runtime={runtime}
-                running={running}
-                latestTtft={latestTtft}
-                cacheHit={cacheHit}
-                totalMemory={hardware.memoryBytes}
-                accent={accent}
-              />
-            </section>
-
-            <section className="mt-4 border-t border-line pt-4">
+          {/* 右列：本机接口 + 近 7 日活跃与运行环境 */}
+          <aside className="flex min-h-0 min-w-0 flex-col gap-3 lg:contents">
+            <section
+              className="overview-card flex min-h-0 flex-col rounded-[14px] px-4 py-3 lg:col-start-2 lg:row-start-1"
+            >
               <EndpointSection
                 base={gatewayBase}
                 claude={gatewayClaude}
                 running={gateway.running}
+                latencyMs={gatewayLatencyMs}
+                testing={testingGateway}
                 onTest={gateway.running ? () => void testGateway() : undefined}
                 onSnippets={() => setSnippetsOpen(true)}
+              />
+            </section>
+
+            <section
+              className="overview-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] px-4 py-3 lg:col-start-2 lg:row-start-2"
+            >
+              <ActivityAndEnvCard
+                days={sevenDays}
+                engineName={engine?.name ?? null}
+                engineVersion={runtime?.version ?? null}
+                port={running ? (runtime?.port ?? null) : null}
+                cpuCores={hardware.cpuCores}
+                totalMemory={hardware.memoryBytes}
+                accent={accent}
               />
             </section>
           </aside>
@@ -776,6 +1223,7 @@ export function OverviewPage() {
         open={snippetsOpen}
         onClose={() => setSnippetsOpen(false)}
         base={gatewayBase}
+        claude={gatewayClaude}
         model={model ?? "model"}
       />
     </div>
@@ -796,9 +1244,9 @@ function SectionTitle({
   className?: string;
 }) {
   return (
-    <div className={cx("flex items-baseline justify-between gap-3", className)}>
-      <div className="flex min-w-0 items-baseline gap-2">
-        <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-ink">
+    <div className={cx("flex items-center justify-between gap-3", className)}>
+      <div className="flex min-w-0 items-baseline gap-2.5">
+        <h2 className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-ink">
           {title}
         </h2>
         {meta ? (
@@ -812,95 +1260,87 @@ function SectionTitle({
   );
 }
 
-function KpiCell({
-  label,
-  value,
-  unit,
-  sub,
-  live,
-  ring,
-  ringColor,
-}: {
-  label: ReactNode;
-  value: ReactNode;
-  unit?: ReactNode;
-  sub?: ReactNode;
-  /// Marks a number the engine is producing right now, so a rate that reads
-  /// identically while idle is not mistaken for one that is moving.
-  live?: boolean;
-  /// A 0–1 share drawn as a ring beside the number rather than a bar under it:
-  /// context is a fill level, and a ring reads as one at a glance.
-  ring?: number | null;
-  ringColor?: string;
-}) {
-  const empty = value === "—" || value === null || value === undefined;
+function LiveBadge({ color }: { color: string }) {
   return (
-    <div className="flex min-w-0 flex-col pr-4 lg:px-6 lg:first:pl-0 lg:last:pr-0">
-      <div className="truncate text-[11.5px] font-medium text-ink3">{label}</div>
-      <div className="mt-1.5 flex max-w-full items-center gap-2.5">
-        <div className="flex min-w-0 items-baseline gap-1.5">
-          <span
-            className={cx(
-              "num truncate text-[26px] leading-none font-semibold tracking-[-0.03em] sm:text-[28px]",
-              empty ? "text-ink3" : "text-ink",
-            )}
-          >
-            {value}
-          </span>
-          {unit ? (
-            <span className="shrink-0 text-[12px] font-medium text-ink3">{unit}</span>
-          ) : null}
-        </div>
-        {ring !== null && ring !== undefined ? (
-          <ShareRing share={ring} color={ringColor ?? "var(--accent-fill)"} />
-        ) : live ? (
-          <PulseDot color="var(--good)" size={6} active />
-        ) : null}
-      </div>
-      {sub ? (
-        <div className="mt-auto truncate pt-1.5 text-[11px] text-ink3">{sub}</div>
-      ) : null}
-    </div>
+    <span
+      className="inline-flex shrink-0 items-center gap-1 rounded-full px-[6px] py-[2px] text-[10px] font-medium leading-none"
+      style={{
+        color,
+        background: `color-mix(in oklab, ${color} 12%, transparent)`,
+      }}
+    >
+      <span
+        className="h-1.5 w-1.5 rounded-full breathing-dot"
+        style={{ background: color }}
+      />
+      实时
+    </span>
   );
 }
 
-/// A share of a whole, drawn as an arc. The percentage sits in the middle
-/// because that is the reading a fill level is actually for.
-function ShareRing({ share, color }: { share: number; color: string }) {
+function ShareRing({
+  share,
+  color,
+  size = 46,
+  label,
+  marker,
+}: {
+  share: number;
+  color: string;
+  size?: number;
+  label: string;
+  marker?: number;
+}) {
   const clamped = Math.max(0, Math.min(1, share));
-  const radius = 15;
+  const strokeWidth = 4;
+  const radius = (size - strokeWidth) / 2 - 1;
   const circumference = 2 * Math.PI * radius;
+  const center = size / 2;
+  const markerAngle =
+    marker === undefined ? null : Math.max(0, Math.min(1, marker)) * 2 * Math.PI;
   return (
-    <span className="relative inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center">
+    <span
+      className="relative inline-flex shrink-0 items-center justify-center"
+      style={{ width: size, height: size }}
+    >
       <svg
-        width="34"
-        height="34"
-        viewBox="0 0 34 34"
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
         className="absolute inset-0 -rotate-90"
         aria-hidden="true"
       >
         <circle
-          cx="17"
-          cy="17"
+          cx={center}
+          cy={center}
           r={radius}
           fill="none"
           stroke="var(--well)"
-          strokeWidth="3.5"
+          strokeWidth={strokeWidth}
         />
         <circle
-          cx="17"
-          cy="17"
+          cx={center}
+          cy={center}
           r={radius}
           fill="none"
           stroke={color}
-          strokeWidth="3.5"
+          strokeWidth={strokeWidth}
           strokeLinecap="round"
           strokeDasharray={`${clamped * circumference} ${circumference}`}
           className="transition-[stroke-dasharray] duration-500 ease-[var(--ease-spring)]"
         />
+        {markerAngle !== null ? (
+          <circle
+            cx={center + radius * Math.cos(markerAngle)}
+            cy={center + radius * Math.sin(markerAngle)}
+            r={2.2}
+            fill="var(--ink3)"
+            opacity={0.6}
+          />
+        ) : null}
       </svg>
-      <span className="num relative text-[10px] font-semibold text-ink">
-        {Math.round(clamped * 100)}
+      <span className="num relative text-[11px] font-semibold text-ink">
+        {label}
       </span>
     </span>
   );
@@ -908,80 +1348,83 @@ function ShareRing({ share, color }: { share: number; color: string }) {
 
 /* ——— 活跃会话与最近请求 ——— */
 
-/// One in-flight request as the panel shows it. Everything here is a reading
-/// of work the engine is doing right now: phase, progress, rate, and the wait
-/// each phase still owes. A request that has not reported a prompt total yet
-/// simply has no bar — the panel says so rather than guessing.
 type ActiveRow = {
   id: string;
   phase: "prefill" | "decode";
   protocol: string;
   model: string;
   threadTitle: string | null;
-  /// Share of the prompt prefilled, 0–1; null until the engine or the meter
-  /// knows the prompt total.
+  elapsed: number;
+  firstTokenSeconds: number | null;
   prefillShare: number | null;
-  prefillEstimated: boolean;
+  promptEstimated: boolean;
   promptTokens: number | null;
+  promptProcessed: number | null;
   decodeTps: number | null;
+  prefillTps: number | null;
   tokens: number;
-  /// Seconds until the first token, and until decoding ends when a cap exists.
-  prefillEta: number | null;
-  decodeEta: number | null;
 };
 
 function buildActiveRows(
   active: ActiveProgress[],
   threads: ChatThread[],
-  livePrefillTps: number,
+  livePrefillTps: number | null,
+  liveDecodeTps: number | null,
+  elapsedDriftSeconds: number,
 ): ActiveRow[] {
+  const decodeRows = active.filter(
+    (row) => row.firstTokenSeconds !== null || row.enginePhase === "decode",
+  ).length;
+
   return active.map((row) => {
     const thread = row.threadId
       ? threads.find((item) => item.id === row.threadId)
       : null;
+    const phase: "prefill" | "decode" =
+      row.firstTokenSeconds !== null || row.enginePhase === "decode"
+        ? "decode"
+        : "prefill";
     const total = row.promptTokens ?? 0;
     const processed = row.promptProcessed ?? null;
     const prefillShare =
-      total > 0 && processed !== null
+      phase === "prefill" &&
+      !row.promptEstimated &&
+      total > 0 &&
+      processed !== null
         ? Math.min(1, processed / total)
-        : row.firstTokenSeconds !== null && total > 0
-          ? 1
-          : null;
-    // The prefill wait needs the engine's live rate: before the first token
-    // the meter has no rate of its own, and the engine's status is the only
-    // place the prompt processing speed is reported.
-    const prefillRemaining =
-      total > 0 && processed !== null ? total - processed : null;
-    const prefillEta =
-      row.firstTokenSeconds === null &&
-      prefillRemaining !== null &&
-      prefillRemaining > 0 &&
-      livePrefillTps > 0
-        ? prefillRemaining / livePrefillTps
         : null;
+    const decodeTps =
+      phase === "decode"
+        ? decodeRows === 1 && liveDecodeTps !== null && liveDecodeTps > 0
+          ? liveDecodeTps
+          : row.tps
+        : null;
+
     return {
       id: row.id,
-      phase: row.firstTokenSeconds === null ? "prefill" : "decode",
+      phase,
       protocol: row.protocol,
       model: row.model,
       threadTitle: thread?.title?.trim() || null,
+      elapsed: Math.max(0, row.elapsed + elapsedDriftSeconds),
+      firstTokenSeconds: row.firstTokenSeconds,
       prefillShare,
-      prefillEstimated: row.promptEstimated,
+      promptEstimated: row.promptEstimated,
       promptTokens: row.promptTokens,
-      decodeTps: row.tps,
+      promptProcessed: processed,
+      decodeTps,
+      prefillTps:
+        phase === "prefill" && livePrefillTps !== null && livePrefillTps > 0
+          ? livePrefillTps
+          : null,
       tokens: row.tokens,
-      prefillEta,
-      decodeEta: row.decodeEtaSeconds,
     };
   });
 }
 
-/// A finished request, collapsed to what a list is for: did it work, and what
-/// did it cost. The per-request decode rate and context are gone — they were
-/// the columns that read as missing data on non-streaming requests, and the
-/// live panel above is where rate and progress belong.
 type DoneRow = {
   id: string;
+  at: number;
   failed: boolean;
   dialect: string;
   model: string;
@@ -994,6 +1437,7 @@ type DoneRow = {
 function buildDoneRows(recent: RequestRecord[]): DoneRow[] {
   return recent.map((row) => ({
     id: row.id,
+    at: row.at,
     failed: Boolean(row.error),
     dialect: row.protocol,
     model: row.model,
@@ -1021,75 +1465,118 @@ function dialectTint(dialect: string): string {
 function ActiveRequestRow({ row }: { row: ActiveRow }) {
   const meta = phaseMeta[row.phase];
   const tint = dialectTint(row.protocol);
-  const rateText = row.decodeTps ? `${compact(row.decodeTps)} tok/s` : "—";
-  // The wait the user is actually in: prefill owes a first token, decode owes
-  // the rest of a capped answer. Neither is invented when the data is absent.
-  const waitText =
+  const rawSpeed = row.phase === "prefill" ? row.prefillTps : row.decodeTps;
+  const animatedSpeed = useAnimatedNumber(rawSpeed, 220);
+  const speedText = animatedSpeed ? `${rate(animatedSpeed)} tok/s` : "—";
+  const elapsedText = duration(row.elapsed);
+
+  const progress =
     row.phase === "prefill"
-      ? row.prefillEta !== null
-        ? `首字约 ${duration(row.prefillEta)}`
-        : null
-      : row.decodeEta !== null
-        ? `剩余约 ${duration(row.decodeEta)}`
-        : null;
-  const progressText =
-    row.prefillShare !== null
-      ? `${Math.round(row.prefillShare * 100)}%${row.prefillEstimated ? "（估算）" : ""}`
-      : row.promptTokens !== null
-        ? "—"
-        : "未知";
+      ? row.prefillShare !== null &&
+        row.promptProcessed !== null &&
+        row.promptTokens !== null
+        ? {
+            left: `预填充 ${tokenPair(row.promptProcessed, row.promptTokens)}`,
+            right: `${Math.round(row.prefillShare * 100)}%`,
+            share: row.prefillShare,
+            color: "var(--info)",
+            drifting: false,
+          }
+        : {
+            left:
+              row.promptTokens !== null && row.promptTokens > 0
+                ? `预填充中 · ${row.promptEstimated ? "约 " : ""}${tokens(row.promptTokens)} tok`
+                : "预填充中",
+            right: "等待首字",
+            share: null,
+            color: "var(--info)",
+            drifting: true,
+          }
+      : {
+          left:
+            !row.promptEstimated &&
+            row.promptTokens !== null &&
+            row.promptTokens > 0
+              ? `输入 ${tokens(row.promptTokens)} · 已生成 ${tokens(row.tokens)} tok`
+              : `已生成 ${tokens(row.tokens)} tok`,
+          right:
+            row.firstTokenSeconds !== null
+              ? `首字 ${duration(row.firstTokenSeconds)}`
+              : "生成中",
+          share: null,
+          color: "var(--good)",
+          drifting: true,
+        };
 
   return (
-    <div className="-mx-2 grid items-center gap-2.5 rounded-[9px] px-2 py-1.5"
-      style={{ gridTemplateColumns: "56px 64px minmax(0,1fr) 96px 76px 84px" }}
+    // 与「最近请求」同一套行样式：纯行 + 分隔线，不再给每条请求套彩色卡片；
+    // 进度压成行底一条 2px 细线，细节挪进 title。
+    <div
+      className="group relative -mx-2 grid h-[34px] items-center gap-2.5 rounded-[8px] px-2 transition-colors hover:bg-well/65"
+      style={{
+        gridTemplateColumns: "12px 40px 44px minmax(0,1fr) 84px 64px",
+      }}
+      title={`${progress.left} · ${progress.right} · 已耗时 ${elapsedText}`}
     >
-      <span className="flex items-center gap-1.5">
+      <span className="flex items-center justify-center">
         <span
           className="h-1.5 w-1.5 shrink-0 rounded-full breathing-dot"
           style={{ background: meta.color }}
         />
-        <span className="truncate text-[12px] font-medium text-ink">{meta.label}</span>
+      </span>
+      <span>
+        <span
+          className="inline-flex h-[18px] items-center rounded-[5px] px-[5px] text-[9.5px] font-medium"
+          style={{
+            color: meta.color,
+            background: `color-mix(in oklab, ${meta.color} 10%, transparent)`,
+          }}
+        >
+          {meta.label}
+        </span>
       </span>
       <span>
         <span
           className="inline-flex h-[18px] items-center rounded-[5px] px-[5px] font-mono text-[9.5px] font-medium"
-          style={{ color: tint, background: `color-mix(in oklab, ${tint} 10%, transparent)` }}
+          style={{
+            color: tint,
+            background: `color-mix(in oklab, ${tint} 10%, transparent)`,
+          }}
         >
           {row.protocol || "API"}
         </span>
       </span>
-      <span className="min-w-0">
-        <span className="block truncate text-[12.5px] text-ink">
-          {row.threadTitle ?? displayModel(row.model)}
-        </span>
-        {row.threadTitle ? (
-          <span className="block truncate text-[10.5px] text-ink3">
-            {displayModel(row.model)}
-          </span>
-        ) : null}
+      <span className="truncate text-[12px] text-ink2 group-hover:text-ink">
+        {row.threadTitle ?? displayModel(row.model)}
       </span>
-      <span className="min-w-0">
-        <span className="flex items-baseline justify-between gap-1.5">
-          <span className="num text-[10.5px] text-ink3">
-            {row.promptTokens ? `${tokensShort(row.promptTokens)} tok` : progressText}
-          </span>
-          <span className="num text-[10.5px] text-ink2">{progressText}</span>
-        </span>
-        <span className="mt-1 block h-[3px] w-full overflow-hidden rounded-full bg-well">
+      <span
+        className={cx(
+          "num truncate text-right text-[10.5px]",
+          animatedSpeed ? "text-ink2" : "text-ink3/60",
+        )}
+      >
+        {speedText}
+      </span>
+      <span className="num truncate text-right text-[10.5px] text-ink3/75">
+        {elapsedText}
+      </span>
+      <span className="absolute inset-x-2 bottom-0 h-[2px] overflow-hidden rounded-full bg-well">
+        {progress.drifting ? (
+          <span
+            className="progress-drift absolute inset-y-0 left-0 w-[28%] rounded-full"
+            style={{
+              background: `color-mix(in oklab, ${progress.color} 52%, transparent)`,
+            }}
+          />
+        ) : (
           <span
             className="block h-full rounded-full transition-[width] duration-300"
             style={{
-              width: `${row.prefillShare !== null ? Math.max(2, row.prefillShare * 100) : 0}%`,
-              background: row.phase === "prefill" ? "var(--info)" : "var(--good)",
+              width: `${progress.share !== null ? Math.max(2, progress.share * 100) : 0}%`,
+              background: progress.color,
             }}
           />
-        </span>
-      </span>
-      <span className="num truncate text-right text-[11.5px] font-semibold text-ink">
-        {rateText}
-      </span>
-      <span className="num truncate text-right text-[11px] text-ink3">
-        {waitText ?? (row.phase === "decode" ? `${tokens(row.tokens)} tok` : "—")}
+        )}
       </span>
     </div>
   );
@@ -1097,10 +1584,14 @@ function ActiveRequestRow({ row }: { row: ActiveRow }) {
 
 function DoneRequestRow({ row }: { row: DoneRow }) {
   const toast = useApp((state) => state.toast);
+  const [copied, setCopied] = useState(false);
   const tint = dialectTint(row.dialect);
   const ttftText = row.ttftMs ? `${Math.round(row.ttftMs)} ms` : "—";
+  const tpsText = row.decodeTps ? `${rate(row.decodeTps)} t/s` : "—";
   const summary = `${row.dialect} · ${row.model} · ${
-    row.failed ? "失败" : `首字 ${ttftText} · 上下文 ${tokens(row.ctxTokens)}`
+    row.failed
+      ? "失败"
+      : `首字 ${ttftText} · 解码 ${tpsText} · 上下文 ${tokens(row.ctxTokens)}`
   }`;
 
   return (
@@ -1108,181 +1599,56 @@ function DoneRequestRow({ row }: { row: DoneRow }) {
       type="button"
       onClick={() => {
         void copyText(summary).then((ok) => {
-          if (ok) toast("success", "请求摘要已复制");
+          if (ok) {
+            setCopied(true);
+            toast("success", "请求摘要已复制");
+            window.setTimeout(() => setCopied(false), 1400);
+          }
         });
       }}
-      className="group -mx-2 grid h-[28px] items-center gap-2.5 rounded-[9px] px-2 text-left transition-colors hover:bg-well/45 tactile"
-      style={{ gridTemplateColumns: "14px 64px minmax(0,1fr) 62px 60px" }}
+      className="group -mx-2 grid h-[34px] items-center gap-2.5 rounded-[8px] px-2 text-left transition-colors hover:bg-well/65 tactile"
+      style={{
+        gridTemplateColumns: "12px 58px minmax(0,1fr) 54px 56px 52px 44px",
+      }}
       title="点击复制请求摘要"
     >
-      <span
-        className="h-1.5 w-1.5 shrink-0 rounded-full"
-        style={{ background: row.failed ? "var(--bad)" : "var(--ink3)" }}
-      />
+      <span className="flex items-center justify-center">
+        {copied ? (
+          <Icon name="check" size={11} className="text-good" />
+        ) : (
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
+            style={{ background: row.failed ? "var(--bad)" : "var(--ink3)" }}
+          />
+        )}
+      </span>
       <span>
         <span
           className="inline-flex h-[18px] items-center rounded-[5px] px-[5px] font-mono text-[9.5px] font-medium"
-          style={{ color: tint, background: `color-mix(in oklab, ${tint} 10%, transparent)` }}
+          style={{
+            color: tint,
+            background: `color-mix(in oklab, ${tint} 10%, transparent)`,
+          }}
         >
           {row.dialect || "API"}
         </span>
       </span>
-      <span className="truncate text-[12px] text-ink2">{displayModel(row.model)}</span>
-      <span className="num truncate text-right text-[11px] text-ink3">{ttftText}</span>
-      <span className="num truncate text-right text-[11px] text-ink3">
-        {row.failed ? "失败" : tokens(row.ctxTokens)}
+      <span className="truncate text-[12px] text-ink2 group-hover:text-ink">
+        {displayModel(row.model)}
+      </span>
+      <span className="num truncate text-right text-[10.5px] text-ink3">
+        {ttftText}
+      </span>
+      <span className="num truncate text-right text-[10.5px] text-ink2">
+        {row.failed ? "失败" : tpsText}
+      </span>
+      <span className="num truncate text-right text-[10.5px] text-ink3">
+        {row.failed ? "—" : tokens(row.ctxTokens)}
+      </span>
+      <span className="num truncate text-right text-[10.5px] text-ink3/75">
+        {relativeTime(row.at)}
       </span>
     </button>
-  );
-}
-
-/* ——— 运行状态规格清单 ——— */
-
-function RuntimeSpecList({
-  runtime,
-  running,
-  latestTtft,
-  cacheHit,
-  totalMemory,
-  accent,
-}: {
-  runtime: RuntimeView | undefined;
-  running: boolean;
-  latestTtft: number | null;
-  cacheHit: number | null;
-  totalMemory: number;
-  accent: string;
-}) {
-  const toast = useApp((state) => state.toast);
-  const port = running ? (runtime?.port ?? null) : null;
-  const memoryBytes = running ? (runtime?.memoryBytes ?? null) : null;
-  const totalMem = runtime?.unifiedMemoryBytes || totalMemory;
-  const memoryFraction =
-    memoryBytes && totalMem > 0 ? Math.min(1, memoryBytes / totalMem) : 0;
-  const activeReqs = runtime?.activeRequests ?? 0;
-  const waitingReqs = runtime?.waitingRequests ?? 0;
-  const draftAcceptance = runtime?.draftAcceptance;
-
-  return (
-    <div className="mt-3 flex flex-col divide-y divide-line/70">
-      <div className="py-2">
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="text-[12px] text-ink3">内存占用</span>
-          <span
-            className={cx(
-              "num text-[12.5px] font-semibold",
-              memoryBytes ? "text-ink" : "text-ink3/60",
-            )}
-          >
-            {memoryBytes ? memory(memoryBytes) : "—"}
-            {totalMem > 0 ? (
-              <span className="ml-1 font-normal text-ink3">/ {gb(totalMem)}</span>
-            ) : null}
-          </span>
-        </div>
-        <div className="mt-2 h-[4px] w-full overflow-hidden rounded-full bg-well shadow-[var(--shadow-inset)]">
-          <div
-            className="h-full rounded-full transition-[width] duration-500 ease-[var(--ease-spring)]"
-            style={{
-              width: `${memoryFraction > 0 ? Math.max(2, memoryFraction * 100) : 0}%`,
-              background: accent,
-            }}
-          />
-        </div>
-        {running && runtime?.peakMemoryBytes ? (
-          <div className="mt-1.5 text-right text-[10.5px] text-ink3">
-            峰值 {memory(runtime.peakMemoryBytes)}
-          </div>
-        ) : null}
-      </div>
-
-      <div className="py-2">
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="text-[12px] text-ink3">KV 缓存命中</span>
-          <span
-            className={cx(
-              "num text-[12.5px] font-semibold",
-              cacheHit === null ? "text-ink3/60" : "text-ink",
-            )}
-          >
-            {cacheHit === null ? "—" : `${Math.round(cacheHit * 100)}%`}
-          </span>
-        </div>
-        <div className="mt-2 h-[4px] w-full overflow-hidden rounded-full bg-well shadow-[var(--shadow-inset)]">
-          <div
-            className="h-full rounded-full bg-accent-fill transition-[width] duration-500 ease-[var(--ease-spring)]"
-            style={{
-              width: `${cacheHit && cacheHit > 0 ? Math.max(2, Math.min(1, cacheHit) * 100) : 0}%`,
-            }}
-          />
-        </div>
-      </div>
-
-      <SpecRow label="首字延迟">
-        <span
-          className={cx(
-            "num text-[12.5px] font-medium",
-            latestTtft ? "text-ink" : "text-ink3/60",
-          )}
-        >
-          {latestTtft ? `${Math.round(latestTtft)} ms` : "—"}
-        </span>
-      </SpecRow>
-
-      <SpecRow label="引擎端口">
-        {port ? (
-          <button
-            type="button"
-            onClick={() => {
-              void copyText(`127.0.0.1:${port}`).then((ok) => {
-                if (ok) toast("success", "引擎端口已复制");
-              });
-            }}
-            className="group inline-flex items-center gap-1.5 rounded-[6px] px-1.5 py-0.5 font-mono text-[12px] font-medium text-ink transition-colors hover:bg-surface/80 tactile"
-            title="点击复制引擎端口"
-          >
-            <span className="num">127.0.0.1:{port}</span>
-            <Icon
-              name="copy"
-              size={10.5}
-              className="text-ink3 opacity-50 transition-opacity group-hover:opacity-100"
-            />
-          </button>
-        ) : (
-          <span className="text-[12px] text-ink3/60">—</span>
-        )}
-      </SpecRow>
-
-      <SpecRow label="请求队列">
-        {running ? (
-          <span className="num text-[12.5px] font-medium text-ink">
-            {activeReqs} 活跃
-            {waitingReqs > 0 ? (
-              <span className="text-ink3"> · {waitingReqs} 排队</span>
-            ) : null}
-          </span>
-        ) : (
-          <span className="text-[12px] text-ink3/60">未启动</span>
-        )}
-      </SpecRow>
-
-      {running && draftAcceptance !== null && draftAcceptance !== undefined ? (
-        <SpecRow label="草稿接受率">
-          <span className="num text-[12.5px] font-semibold text-ink">
-            {Math.round(draftAcceptance * 100)}%
-          </span>
-        </SpecRow>
-      ) : null}
-    </div>
-  );
-}
-
-function SpecRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex h-9 items-center justify-between gap-3">
-      <span className="text-[12px] text-ink3">{label}</span>
-      <div className="min-w-0 text-right">{children}</div>
-    </div>
   );
 }
 
@@ -1292,12 +1658,16 @@ function EndpointSection({
   base,
   claude,
   running,
+  latencyMs,
+  testing,
   onTest,
   onSnippets,
 }: {
   base: string;
   claude: string;
   running: boolean;
+  latencyMs: number | null;
+  testing: boolean;
   onTest?: () => void;
   onSnippets: () => void;
 }) {
@@ -1313,22 +1683,32 @@ function EndpointSection({
               <span className="h-1.5 w-1.5 rounded-full bg-ink3/45" />
             )}
             <span>{running ? "运行中" : "未启动"}</span>
+            {latencyMs !== null ? (
+              <span className="num rounded-full bg-[color-mix(in_oklab,var(--good)_12%,transparent)] px-1.5 py-0.5 text-[10px] font-medium text-good">
+                {latencyMs} ms
+              </span>
+            ) : null}
           </span>
         }
         actions={
           <>
             <IconButton icon="terminal" label="调用片段" onClick={onSnippets} />
             {onTest ? (
-              <IconButton icon="pulse" label="发送测试请求" onClick={onTest} />
+              <IconButton
+                icon="pulse"
+                label="发送测试请求"
+                loading={testing}
+                onClick={onTest}
+              />
             ) : null}
           </>
         }
       />
-      <div className="mt-3 flex flex-col divide-y divide-line">
+      <div className="mt-2 flex flex-col divide-y divide-line/65">
         <EndpointRow name="OpenAI" url={base} />
         <EndpointRow name="Claude" url={claude} />
       </div>
-      <p className="mt-2.5 text-[11px] leading-relaxed text-ink3">
+      <p className="overview-compact-hide mt-2 text-[11px] leading-relaxed text-ink3">
         同一端口兼容 OpenAI 与 Anthropic 协议，无需 API Key
       </p>
     </div>
@@ -1337,25 +1717,204 @@ function EndpointSection({
 
 function EndpointRow({ name, url }: { name: string; url: string }) {
   const toast = useApp((state) => state.toast);
+  const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
       onClick={() => {
         void copyText(url).then((ok) => {
-          if (ok) toast("success", "接口地址已复制");
+          if (ok) {
+            setCopied(true);
+            toast("success", "接口地址已复制");
+            window.setTimeout(() => setCopied(false), 1400);
+          }
         });
       }}
-      className="group -mx-2 flex h-9 w-[calc(100%+16px)] items-center gap-2 rounded-[8px] px-2 text-left transition-colors hover:bg-well/60 tactile"
+      className="group -mx-2 flex h-8 w-[calc(100%+16px)] items-center gap-2 rounded-[8px] px-2 text-left transition-colors hover:bg-well/70 tactile"
       title="点击复制接口地址"
     >
       <span className="w-14 shrink-0 text-[12px] font-medium text-ink">{name}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink2">{url}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink2">
+        {url}
+      </span>
       <Icon
-        name="copy"
-        size={11}
-        className="shrink-0 text-ink3 opacity-50 transition-opacity group-hover:opacity-100"
+        name={copied ? "check" : "copy"}
+        size={11.5}
+        className={cx(
+          "shrink-0 transition-opacity",
+          copied
+            ? "text-good opacity-100"
+            : "text-ink3 opacity-50 group-hover:opacity-100",
+        )}
       />
     </button>
+  );
+}
+
+/* ——— 近 7 日活跃与运行环境 ——— */
+
+function ActivityAndEnvCard({
+  days,
+  engineName,
+  engineVersion,
+  port,
+  cpuCores,
+  totalMemory,
+  accent,
+}: {
+  days: DayActivityPoint[];
+  engineName: string | null;
+  engineVersion: string | null;
+  port: number | null;
+  cpuCores: number;
+  totalMemory: number;
+  accent: string;
+}) {
+  const toast = useApp((state) => state.toast);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [copiedPort, setCopiedPort] = useState(false);
+
+  const maxTokens = useMemo(() => {
+    let peak = 0;
+    for (const day of days) {
+      if (day.totalTokens > peak) peak = day.totalTokens;
+    }
+    return peak;
+  }, [days]);
+
+  const total7dRequests = useMemo(
+    () => days.reduce((sum, day) => sum + day.requests, 0),
+    [days],
+  );
+  const total7dTokens = useMemo(
+    () => days.reduce((sum, day) => sum + day.totalTokens, 0),
+    [days],
+  );
+
+  const activeDay = hoverIndex !== null ? days[hoverIndex] ?? null : null;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <SectionTitle
+          title="近 7 日活跃"
+          meta={
+            activeDay ? (
+              <span className="num text-ink2">
+                {activeDay.fullLabel} · {activeDay.requests} 次 ·{" "}
+                {tokens(activeDay.totalTokens)} tok
+              </span>
+            ) : (
+              <span className="num">
+                共 {total7dRequests} 次 · {tokens(total7dTokens)} tok
+              </span>
+            )
+          }
+        />
+
+        <div
+          className="mt-2 grid min-h-[52px] flex-1 grid-cols-7 items-end gap-2"
+          onMouseLeave={() => setHoverIndex(null)}
+        >
+          {days.map((day, index) => {
+            const share =
+              maxTokens > 0 ? Math.max(0.08, day.totalTokens / maxTokens) : 0;
+            const active = hoverIndex === index;
+            const hasActivity = day.totalTokens > 0 || day.requests > 0;
+            const barHeight = hasActivity
+              ? Math.round(8 + share * 42)
+              : 4;
+            return (
+              <div
+                key={day.key}
+                onMouseEnter={() => setHoverIndex(index)}
+                className="group flex h-full cursor-default flex-col items-center justify-end gap-1.5"
+              >
+                <div className="flex w-full flex-1 items-end justify-center">
+                  <div
+                    className="w-full max-w-[22px] rounded-t-[5px] rounded-b-[2px] transition-[height,background-color,opacity,transform] duration-300 ease-[var(--ease-spring)]"
+                    style={{
+                      height: barHeight,
+                      background: hasActivity
+                        ? day.isToday || active
+                          ? accent
+                          : `color-mix(in oklab, ${accent} 45%, var(--well))`
+                        : "var(--well)",
+                      opacity: hoverIndex !== null && !active ? 0.55 : 1,
+                      transform: active ? "scaleY(1.06)" : "none",
+                      transformOrigin: "bottom",
+                    }}
+                  />
+                </div>
+                <span
+                  className={cx(
+                    "num text-[10px] leading-none transition-colors",
+                    day.isToday || active
+                      ? "font-semibold text-ink2"
+                      : "text-ink3",
+                  )}
+                >
+                  {day.shortLabel}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="overview-compact-hide shrink-0 border-t border-line/70 pt-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+          <span className="text-ink3">运行环境</span>
+          <span className="num font-medium text-ink2">
+            {engineName
+              ? engineVersion
+                ? `${engineName} v${engineVersion}`
+                : engineName
+              : "未配置引擎"}
+          </span>
+        </div>
+
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+          <span className="text-ink3">本机硬件</span>
+          <span className="num text-ink2">
+            {cpuCores} 核 · {gb(totalMemory)}
+          </span>
+        </div>
+
+        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11.5px]">
+          <span className="text-ink3">引擎端口</span>
+          {port ? (
+            <button
+              type="button"
+              onClick={() => {
+                void copyText(`127.0.0.1:${port}`).then((ok) => {
+                  if (ok) {
+                    setCopiedPort(true);
+                    toast("success", "引擎端口已复制");
+                    window.setTimeout(() => setCopiedPort(false), 1400);
+                  }
+                });
+              }}
+              className="group inline-flex items-center gap-1.5 rounded-[6px] px-1.5 py-0.5 font-mono text-[11.5px] font-medium text-ink transition-colors hover:bg-well tactile"
+              title="点击复制引擎端口"
+            >
+              <span className="num">127.0.0.1:{port}</span>
+              <Icon
+                name={copiedPort ? "check" : "copy"}
+                size={10.5}
+                className={cx(
+                  copiedPort
+                    ? "text-good opacity-100"
+                    : "text-ink3 opacity-50 group-hover:opacity-100",
+                )}
+              />
+            </button>
+          ) : (
+            <span className="text-ink3/60">—</span>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1363,14 +1922,16 @@ function SnippetModal({
   open,
   onClose,
   base,
+  claude,
   model,
 }: {
   open: boolean;
   onClose: () => void;
   base: string;
+  claude: string;
   model: string;
 }) {
-  const [tab, setTab] = useState<"curl" | "python">("curl");
+  const [tab, setTab] = useState<"curl" | "python" | "claude">("curl");
   const curl = `curl ${base}/chat/completions \\
   -H 'Content-Type: application/json' \\
   -d '{
@@ -1388,7 +1949,10 @@ stream = client.chat.completions.create(
 )
 for chunk in stream:
     print(chunk.choices[0].delta.content or "", end="", flush=True)`;
-  const code = tab === "curl" ? curl : python;
+  const claudeCode = `export ANTHROPIC_BASE_URL="${claude}"
+export ANTHROPIC_API_KEY="local"
+claude --model "${model}"`;
+  const code = tab === "curl" ? curl : tab === "python" ? python : claudeCode;
   return (
     <Modal open={open} onClose={onClose} title="网关调用片段" width={640}>
       <div className="space-y-3">
@@ -1399,12 +1963,13 @@ for chunk in stream:
           options={[
             { value: "curl", label: "curl" },
             { value: "python", label: "Python · OpenAI SDK" },
+            { value: "claude", label: "Claude Code" },
           ]}
         />
         <div className="relative overflow-hidden rounded-[11px] border border-line bg-well">
           <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
             <span className="font-mono text-[10px] text-ink3">
-              {tab === "curl" ? "shell" : "python"}
+              {tab === "python" ? "python" : "shell"}
             </span>
             <CopyButton text={code} label="复制" size="sm" />
           </div>
@@ -1413,11 +1978,9 @@ for chunk in stream:
           </pre>
         </div>
         <p className="text-[10.5px] leading-4 text-ink3">
-          Anthropic 客户端把 Base URL 指向同一地址，请求 `/v1/messages`；不需要 API Key。
+          Anthropic 客户端把 Base URL 指向 `{claude}`，请求 `/v1/messages`；不需要 API Key。
         </p>
       </div>
     </Modal>
   );
 }
-
-/* ——— 辅助函数 ——— */

@@ -55,7 +55,6 @@ pub struct GeneratedImage {
     pub model: String,
     pub used_reference: bool,
     pub auto_saved_identity: bool,
-    pub auto_saved_user_identity: bool,
 }
 
 pub fn random_seed() -> u64 {
@@ -142,15 +141,11 @@ pub fn tool_definition(models: &[ModelRow], default: Option<&str>) -> Option<Val
                     },
                     "seed": {
                         "type": "integer",
-                        "description": "随机种子（正整数）。同一 seed 配合相同特征描述可保持同一角色与画风；当 useSelfReference 或 useUserReference 为 true 且省略时自动复用对应锁定 seed。"
+                        "description": "随机种子（正整数）。同一 seed 配合相同特征描述可保持同一角色与画风；当 useSelfReference 为 true 且省略时自动复用锁定 seed。"
                     },
                     "useSelfReference": {
                         "type": "boolean",
                         "description": "画你自己（自拍、日常照、全身照、换装、特定场景中的你）时必须设为 true；会自动附带已存档形象照作为参考并复用固定 seed 与模型；若尚无存档形象照，会自动将第一张成图锁定为形象证据。"
-                    },
-                    "useUserReference": {
-                        "type": "boolean",
-                        "description": "画用户本人（用户的自拍、头像、日常照、全身照、换装或特定场景中的他/她）时必须设为 true；会自动附带用户已存档的本人照片作为参考并复用其固定 seed 与模型；若尚无本人照片，会自动将第一张成图锁定为用户形象证据。"
                     },
                     "reference": {
                         "type": "boolean",
@@ -172,10 +167,6 @@ pub fn tool_definition(models: &[ModelRow], default: Option<&str>) -> Option<Val
                     "saveAsSelfReference": {
                         "type": "boolean",
                         "description": "显式将本次生成的第一张图连同 seed 与模型保存为当前角色的主形象照证据。"
-                    },
-                    "saveAsUserReference": {
-                        "type": "boolean",
-                        "description": "显式将本次生成的第一张图连同 seed 与模型保存为用户本人的主形象照证据。"
                     },
                     "model": {
                         "type": "string",
@@ -205,7 +196,6 @@ pub fn guidance(models: &[ModelRow], native: bool) -> String {
             .to_string(),
         format!("可用图像模型：{ids}。"),
         "画你自己的照片（自拍、日常照、穿搭照、换场景）时，请务必传入 `useSelfReference: true`：系统会自动附带你的已存档形象照作为参考，默认以 0.9 强度按提示词重绘（保留脸和发型，姿势/场景/动作跟随 prompt），并复用固定 seed 与锁定模型；如果还没有形象照证据，首次生成也会自动把第一张照片与 seed 锁定存档。".to_string(),
-        "画用户本人（用户要求画他/她的自拍、头像、日常照、全身照或换装场景）时，请传入 `useUserReference: true`：系统会自动附带用户已存档的本人照片作为参考，并复用其固定 seed 与锁定模型；如果用户还没有存档照片，首次生成也会自动把第一张照片与 seed 锁定为用户的形象证据。".to_string(),
         "生图由本机独立的图像引擎完成，不会打断你正在使用的对话模型；第一次调用会加载图像模型，需要更久一些。"
             .to_string(),
         "画一组系列图时，把每一幕写成一条 prompt 一次调用完，整组共用同一随机种子（也可显式传 seed）；生成需要几十秒，画完图片会自动附在你的回复里，不要重复调用。"
@@ -289,31 +279,15 @@ pub async fn run_tool(
 
     let (active_persona, active_identity) =
         crate::personas::resolve_active_identity(state, thread_id);
-    let user_identity = crate::personas::resolve_user_identity(state);
     let persona_id = active_persona.as_ref().map(|persona| persona.id.clone());
     let use_self_reference = args
         .get("useSelfReference")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let use_user_reference = args
-        .get("useUserReference")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
     let existing_self_refs_before = active_identity.existing_reference_images();
-    let existing_user_refs_before = user_identity.existing_reference_images();
-    // Drawing the person in the stored photo is the more specific request, so
-    // the user profile wins if a model sets both flags.
-    let reference_identity = if use_user_reference {
-        &user_identity
-    } else {
-        &active_identity
-    };
-    let existing_refs_before = if use_user_reference {
-        &existing_user_refs_before
-    } else {
-        &existing_self_refs_before
-    };
-    let wants_portrait_reference = use_self_reference || use_user_reference;
+    let reference_identity = &active_identity;
+    let existing_refs_before = &existing_self_refs_before;
+    let wants_portrait_reference = use_self_reference;
 
     let model = match args
         .get("model")
@@ -438,34 +412,11 @@ pub async fn run_tool(
     }
 
     let save_as_self_ref = args.get("saveAsSelfReference").and_then(Value::as_bool);
-    let save_as_user_ref = args.get("saveAsUserReference").and_then(Value::as_bool);
-    // Never invent a face for an empty profile: auto-locking only kicks in once
-    // the user has given us at least a name or appearance to anchor on.
-    let should_save_user = save_as_user_ref.unwrap_or(
-        use_user_reference && !user_identity.is_empty() && existing_user_refs_before.is_empty(),
-    );
-    let should_save_self = !should_save_user
-        && save_as_self_ref.unwrap_or(
-            use_self_reference && !use_user_reference && existing_self_refs_before.is_empty(),
-        );
+    let should_save_self = save_as_self_ref
+        .unwrap_or(use_self_reference && existing_self_refs_before.is_empty());
     let mut auto_saved_identity = false;
-    let mut auto_saved_user_identity = false;
     if let Some(first_path) = paths.first() {
-        if should_save_user {
-            if crate::personas::lock_user_reference_image(
-                state,
-                first_path,
-                Some(resolved_seed),
-                Some(&model.id),
-                true,
-                true,
-                references,
-            )
-            .is_ok()
-            {
-                auto_saved_user_identity = true;
-            }
-        } else if should_save_self
+        if should_save_self
             && crate::personas::lock_reference_image(
                 state,
                 persona_id.as_deref(),
@@ -501,7 +452,6 @@ pub async fn run_tool(
         model: model.id,
         used_reference,
         auto_saved_identity,
-        auto_saved_user_identity,
     })
 }
 
@@ -864,7 +814,6 @@ async fn decode_response(
         model: model.to_string(),
         used_reference,
         auto_saved_identity: false,
-        auto_saved_user_identity: false,
     })
 }
 
@@ -922,12 +871,10 @@ mod tests {
         let props = &tool["function"]["parameters"]["properties"];
         assert!(props.get("seed").is_some());
         assert!(props.get("useSelfReference").is_some());
-        assert!(props.get("useUserReference").is_some());
         assert!(props.get("referenceImage").is_some());
         assert!(props.get("referenceMode").is_some());
         assert!(props.get("strength").is_some());
         assert!(props.get("saveAsSelfReference").is_some());
-        assert!(props.get("saveAsUserReference").is_some());
         assert!(tool["function"]["description"]
             .as_str()
             .unwrap()

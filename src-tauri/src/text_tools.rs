@@ -350,12 +350,12 @@ mod tests {
 
     #[test]
     fn unclosed_qwen_block_still_runs_and_hides_wire_text() {
-        let text = "会难过呀，那我就要蹲在角落里画圈圈了。不过你舍不得删我对不对？<tool_call>\n{\"name\":\"memory.save\",\"arguments\":{\"content\":\"傍晚聊到删除\",\"category\":\"moment\"}}\n```\n\nThe above memory.save tool call is valid.";
+        let text = "会难过呀，那我就要蹲在角落里画圈圈了。不过你舍不得删我对不对？<tool_call>\n{\"name\":\"fs.read\",\"arguments\":{\"path\":\"notes.md\"}}\n```\n\nThe above fs.read tool call is valid.";
         let parsed = parse(text);
         assert_eq!(parsed.calls.len(), 1);
-        assert_eq!(parsed.calls[0].name, "memory.save");
+        assert_eq!(parsed.calls[0].name, "fs.read");
         let args: Value = serde_json::from_str(&parsed.calls[0].arguments).unwrap();
-        assert_eq!(args["category"], "moment");
+        assert_eq!(args["path"], "notes.md");
         assert_eq!(
             parsed.visible,
             "会难过呀，那我就要蹲在角落里画圈圈了。不过你舍不得删我对不对？"

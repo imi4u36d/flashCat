@@ -230,7 +230,6 @@ impl SelfIdentity {
         }
         Some(lines.join("\n"))
     }
-
 }
 
 pub fn default_assistant_identity() -> SelfIdentity {
@@ -2589,5 +2588,4 @@ mod tests {
         assert!(text_guide.contains("```tool"));
         assert!(text_guide.contains("identity.get"));
     }
-
 }

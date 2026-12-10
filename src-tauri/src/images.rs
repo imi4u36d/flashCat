@@ -412,8 +412,8 @@ pub async fn run_tool(
     }
 
     let save_as_self_ref = args.get("saveAsSelfReference").and_then(Value::as_bool);
-    let should_save_self = save_as_self_ref
-        .unwrap_or(use_self_reference && existing_self_refs_before.is_empty());
+    let should_save_self =
+        save_as_self_ref.unwrap_or(use_self_reference && existing_self_refs_before.is_empty());
     let mut auto_saved_identity = false;
     if let Some(first_path) = paths.first() {
         if should_save_self

@@ -237,7 +237,6 @@ pub fn update_engine_config(
         .ok_or_else(|| "引擎不存在".into())
 }
 
-
 /// Record which installed image model the `generate_images` tool should use by
 /// default. This is only a preference for the drawing capability; it never
 /// becomes the chat model and never starts the helper runtime.

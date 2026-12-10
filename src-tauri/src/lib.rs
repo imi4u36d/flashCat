@@ -155,10 +155,9 @@ fn install_tray(app: &mut tauri::App, state: Arc<AppState>) -> Option<tauri::tra
     // "仅 Dock" hides the menu bar item instead of never creating it: the icon
     // stays registered, so toggling the setting later needs no restart.
     if let Some(icon) = &tray {
-        let _ = icon
-            .with_inner_tray_icon(move |inner| {
-                let _ = inner.set_visible(tray_visible);
-            });
+        let _ = icon.with_inner_tray_icon(move |inner| {
+            let _ = inner.set_visible(tray_visible);
+        });
     }
     tray
 }

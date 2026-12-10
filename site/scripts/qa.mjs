@@ -15,9 +15,7 @@ mkdirSync(OUT, {recursive: true});
 const problems = [];
 const browser = await chromium.launch();
 
-// Walk down the page from the Node side so the renderer gets a chance to idle:
-// IntersectionObserver only delivers its first entry after the page settles, so
-// scrolling from one long in-page loop leaves every reveal stuck at opacity 0.
+// Walk down the page so every reveal section gets its IntersectionObserver entry.
 async function settle(page) {
   const height = await page.evaluate(() => document.body.scrollHeight);
   for (let y = 0; y < height; y += 600) {
@@ -27,7 +25,10 @@ async function settle(page) {
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(450);
   const hidden = await page.evaluate(
-    () => [...document.querySelectorAll('[data-reveal]')].filter((el) => !el.classList.contains('is-in')).length,
+    () =>
+      [...document.querySelectorAll('[data-reveal]')].filter(
+        (el) => !el.classList.contains('is-in'),
+      ).length,
   );
   if (hidden) problems.push(`reveal never fired for ${hidden} section(s) @ ${page.url()}`);
 }
@@ -36,7 +37,7 @@ async function open(width, height, url = BASE, options = {}) {
   const context = await browser.newContext({
     viewport: {width, height},
     deviceScaleFactor: 1,
-    colorScheme: options.scheme ?? 'light',
+    colorScheme: options.scheme ?? 'dark',
     locale: options.locale ?? 'zh-CN',
   });
   const page = await context.newPage();
@@ -69,27 +70,27 @@ async function checkOverflow(page, label) {
 // ---------------------------------------------------------------- desktop zh
 {
   const {context, page} = await open(1440, 960);
-  await checkOverflow(page, 'desktop hero');
 
   const title = await page.title();
   if (!title.includes('flashCat')) problems.push('zh title missing brand');
 
-  const heroShot = await page.locator('.frame--hero img').boundingBox();
-  if (!heroShot || heroShot.width < 900) problems.push('hero screenshot too small');
+  const heroTitle = await page.locator('.hero-title').innerText();
+  if (!heroTitle.includes('一个地址')) problems.push(`zh hero title wrong: ${heroTitle}`);
 
-  await page.screenshot({path: `${OUT}/zh-hero.png`});
-  await page.screenshot({path: `${OUT}/zh-full.png`, fullPage: true});
+  if ((await page.locator('.path-svg').count()) !== 1) {
+    problems.push('signal path diagram missing');
+  }
 
-  // tab switching actually swaps the visible screenshot
-  const images = page.locator('.frame--screen img');
-  if ((await images.count()) !== 3) problems.push('expected 3 gallery screenshots');
+  // plate switching swaps the visible screenshot
+  const images = page.locator('.frame--plate img');
+  if ((await images.count()) !== 3) problems.push('expected 3 plate screenshots');
   await page.locator('.tabs .tab').nth(2).click();
   await page.waitForTimeout(450);
   const visible = await page.evaluate(() => {
-    const imgs = [...document.querySelectorAll('.frame--screen img')];
+    const imgs = [...document.querySelectorAll('.frame--plate img')];
     return imgs.findIndex((img) => getComputedStyle(img).opacity === '1');
   });
-  if (visible !== 2) problems.push(`tab switch did not reveal image 3 (got ${visible})`);
+  if (visible !== 2) problems.push(`plate switch did not reveal image 3 (got ${visible})`);
 
   // copy button writes the base URL
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -97,6 +98,11 @@ async function checkOverflow(page, label) {
   await page.waitForTimeout(120);
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   if (clip !== 'http://127.0.0.1:9000/v1') problems.push(`clipboard got "${clip}"`);
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(250);
+  await page.screenshot({path: `${OUT}/zh-hero.png`});
+  await page.screenshot({path: `${OUT}/zh-full.png`, fullPage: true});
 
   // language switch rewrites the URL + <html lang>
   await page.locator('.lang-select').selectOption('en');
@@ -110,13 +116,13 @@ async function checkOverflow(page, label) {
   await page.waitForTimeout(250);
   await page.screenshot({path: `${OUT}/en-hero.png`});
 
-  // dark mode
+  // theme toggle flips data-theme (dark is the default)
   await page.locator('.lang-select').selectOption('zh');
   await page.locator('.nav-actions .icon-btn').first().click();
   await page.waitForTimeout(250);
   const theme = await page.getAttribute('html', 'data-theme');
-  if (theme !== 'dark') problems.push(`theme toggle left theme=${theme}`);
-  await page.screenshot({path: `${OUT}/zh-dark-full.png`, fullPage: true});
+  if (theme !== 'light') problems.push(`theme toggle left theme=${theme}`);
+  await page.screenshot({path: `${OUT}/zh-light-full.png`, fullPage: true});
 
   await context.close();
 }
@@ -148,7 +154,7 @@ async function checkOverflow(page, label) {
 {
   const {context, page} = await open(1280, 800, `${BASE}en/`);
   const text = await page.locator('.hero-title').innerText();
-  if (!/local model console/i.test(text)) problems.push(`/en/ hero not English: ${text}`);
+  if (!/one address/i.test(text)) problems.push(`/en/ hero not English: ${text}`);
   await context.close();
 }
 

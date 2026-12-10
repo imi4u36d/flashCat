@@ -27,14 +27,12 @@ export const PLATFORM = 'macOS 12+ · Apple Silicon';
 export const BASE_URL = 'http://127.0.0.1:9000/v1';
 
 export const ENGINES = [
-  {name: 'Splash', port: '8000', hot: false},
-  {name: 'oMLX', port: '8100', hot: true},
-  {name: 'MTPLX', port: '8200', hot: false},
-  {name: 'MLX-Serve', port: '8300', hot: true},
+  {id: 'splash', name: 'Splash', port: '8000', hot: false},
+  {id: 'omlx', name: 'oMLX', port: '8100', hot: true},
+  {id: 'mtplx', name: 'MTPLX', port: '8200', hot: false},
+  {id: 'mlx-serve', name: 'MLX-Serve', port: '8300', hot: true},
 ];
 
-// The hero already shows the overview screen large, so the gallery tabs only
-// cover what the hero does not: chat and settings.
 export const SHOTS = [
   {id: 'chat', src: asset('/assets/chat.webp'), width: 1800, height: 1133},
   {id: 'overview', src: asset('/assets/overview.webp'), width: 1800, height: 1133},

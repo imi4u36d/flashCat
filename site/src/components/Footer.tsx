@@ -1,6 +1,13 @@
 import {useI18n} from '../i18n';
 import {LINKS} from '../data';
 
+const SECTIONS = [
+  {code: '01', id: 'engines', key: 'engines'},
+  {code: '02', id: 'spec', key: 'spec'},
+  {code: '03', id: 'plates', key: 'plates'},
+  {code: '04', id: 'api', key: 'api'},
+] as const;
+
 export function Footer() {
   const {copy} = useI18n();
 
@@ -13,9 +20,11 @@ export function Footer() {
       </div>
       <div className="footer-col">
         <h4>{copy.footer.product}</h4>
-        <a href="#features">{copy.footer.links.features}</a>
-        <a href="#engines">{copy.footer.links.engines}</a>
-        <a href="#screens">{copy.footer.links.screens}</a>
+        {SECTIONS.map((section) => (
+          <a key={section.id} href={`#${section.id}`}>
+            {copy.footer.links[section.key]}
+          </a>
+        ))}
         <a href="#download">{copy.footer.links.download}</a>
       </div>
       <div className="footer-col">

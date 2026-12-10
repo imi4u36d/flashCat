@@ -4,9 +4,10 @@ import {Download} from './components/Download';
 import {Engines} from './components/Engines';
 import {Footer} from './components/Footer';
 import {Hero} from './components/Hero';
-import {Highlights} from './components/Highlights';
 import {Nav} from './components/Nav';
-import {Screens} from './components/Screens';
+import {Plates} from './components/Plates';
+import {Spec} from './components/Spec';
+import {useReveal} from './components/ui';
 import {I18nProvider} from './i18n';
 import {useLatestRelease} from './release';
 
@@ -14,6 +15,7 @@ type Mode = 'light' | 'dark';
 
 const MODE_KEY = 'flashxlab-mode';
 
+// 暗色是默认：图版与 README 头图都是夜间渲染，暗色下整站一致。
 function initialMode(): Mode {
   try {
     const saved = localStorage.getItem(MODE_KEY);
@@ -21,7 +23,7 @@ function initialMode(): Mode {
   } catch {
     /* storage can be unavailable */
   }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return 'dark';
 }
 
 export function App() {
@@ -35,6 +37,8 @@ export function App() {
 function Site() {
   const [mode, setMode] = useState<Mode>(initialMode);
   const release = useLatestRelease();
+
+  useReveal();
 
   useEffect(() => {
     const root = document.documentElement;
@@ -56,9 +60,9 @@ function Site() {
       />
       <main>
         <Hero release={release} />
-        <Highlights />
         <Engines />
-        <Screens />
+        <Spec />
+        <Plates />
         <Api />
         <Download release={release} />
       </main>

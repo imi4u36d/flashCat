@@ -777,12 +777,10 @@ mod tests {
         let now = now_seconds();
         {
             let mut inner = meter.inner.lock();
-            let points_a: Vec<(f64, f64)> = (0..=8)
-                .map(|i| (now - 0.8 + i as f64 * 0.1, 4.0))
-                .collect();
-            let points_b: Vec<(f64, f64)> = (0..=8)
-                .map(|i| (now - 0.8 + i as f64 * 0.1, 6.0))
-                .collect();
+            let points_a: Vec<(f64, f64)> =
+                (0..=8).map(|i| (now - 0.8 + i as f64 * 0.1, 4.0)).collect();
+            let points_b: Vec<(f64, f64)> =
+                (0..=8).map(|i| (now - 0.8 + i as f64 * 0.1, 6.0)).collect();
             let mut a = sample_active(now - 0.8, &points_a);
             a.id = "turn-a".into();
             let mut b = sample_active(now - 0.8, &points_b);
@@ -793,7 +791,10 @@ mod tests {
 
         meter.sample();
         let first_tps = meter.snapshot().samples.last().expect("sample 1").tps;
-        assert!(first_tps > 50.0, "expected combined rate > 50, got {first_tps}");
+        assert!(
+            first_tps > 50.0,
+            "expected combined rate > 50, got {first_tps}"
+        );
 
         // Finish request A while request B keeps streaming; the sampler must
         // stay smooth and positive rather than dropping to zero.
@@ -885,7 +886,10 @@ mod tests {
             ]
         });
         let estimate = estimate_request_prompt_tokens(&body);
-        assert!(estimate >= 260, "expected image + text + tools, got {estimate}");
+        assert!(
+            estimate >= 260,
+            "expected image + text + tools, got {estimate}"
+        );
         assert!(
             estimate < 600,
             "base64 payload must not inflate estimate, got {estimate}"

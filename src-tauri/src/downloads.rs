@@ -727,22 +727,7 @@ impl DownloadManager {
             )
         };
         self.announce_state(&state, &id, epoch, "downloading", None);
-        let result = if draft {
-            self.download_all(
-                &state,
-                &id,
-                epoch,
-                &engine,
-                &repo,
-                variant.as_deref(),
-                companion.as_deref(),
-                &destination,
-                &cancel,
-                &source,
-                updating,
-            )
-            .await
-        } else if shared.is_some() {
+        let result = if draft || shared.is_some() {
             self.download_all(
                 &state,
                 &id,

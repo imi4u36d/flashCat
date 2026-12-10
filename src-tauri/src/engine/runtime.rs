@@ -1695,9 +1695,8 @@ fn ingest_status(engine: &str, view: &mut EngineRuntimeView, status: &Value, _id
             view.waiting_requests = u64_at(status, &["waiting_requests"]);
             view.avg_decode_tps = f64_at(status, &["avg_generation_tps"]);
             view.avg_prefill_tps = f64_at(status, &["avg_prefill_tps"]);
-            view.cache_hit_rate =
-                f64_at(status, &["cache_hit_rate", "prefix_cache_hit_rate"])
-                    .map(|v| v.clamp(0.0, 1.0));
+            view.cache_hit_rate = f64_at(status, &["cache_hit_rate", "prefix_cache_hit_rate"])
+                .map(|v| v.clamp(0.0, 1.0));
             if let Some(models) = status.get("loaded_models").and_then(Value::as_array) {
                 let loaded: Vec<String> = models
                     .iter()
@@ -1773,9 +1772,8 @@ fn ingest_status(engine: &str, view: &mut EngineRuntimeView, status: &Value, _id
                     "prefill_tokens_per_second",
                 ],
             );
-            view.cache_hit_rate =
-                f64_at(status, &["cache.token_hit_rate", "cache.hit_rate"])
-                    .map(|v| v.clamp(0.0, 1.0));
+            view.cache_hit_rate = f64_at(status, &["cache.token_hit_rate", "cache.hit_rate"])
+                .map(|v| v.clamp(0.0, 1.0));
             // Context the engine holds right now across active requests.
             // `kv.pages_active` ramps from 0 during prefill, sums concurrent
             // requests, and drops to 0 on completion, so active request
@@ -2730,7 +2728,8 @@ mod tests {
 
     #[test]
     fn idle_kv_pages_report_an_empty_context_rather_than_a_stale_one() {
-        let status = json!({ "kv": { "pages_active": 0, "block_tokens": 32 }, "active_requests": [] });
+        let status =
+            json!({ "kv": { "pages_active": 0, "block_tokens": 32 }, "active_requests": [] });
         let mut view = EngineRuntimeView {
             context_tokens: Some(4096),
             ..EngineRuntimeView::default()

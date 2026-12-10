@@ -650,7 +650,7 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     while let Some(cause) = source {
         let text = cause.to_string();
         if !text.is_empty() && !message.contains(&text) {
-            message.push_str("：");
+            message.push('：');
             message.push_str(&text);
         }
         source = cause.source();
@@ -714,12 +714,7 @@ struct RoundMeterGuard {
 }
 
 impl RoundMeterGuard {
-    fn new(
-        meter: Arc<crate::metrics::Meter>,
-        engine: &str,
-        model: &str,
-        thread_id: &str,
-    ) -> Self {
+    fn new(meter: Arc<crate::metrics::Meter>, engine: &str, model: &str, thread_id: &str) -> Self {
         let id = meter.start(engine, model, "chat", "flashCat", Some(thread_id));
         Self {
             meter,

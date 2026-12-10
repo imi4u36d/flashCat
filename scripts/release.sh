@@ -1,0 +1,146 @@
+#!/bin/bash
+# 规范化应用发版：bump → CHANGELOG 收口 → 校验 → 构建 → tag → GitHub Release。
+#
+#   scripts/release.sh 2.2.0 --summary "一句总结" [--dry-run] [--no-push] [--skip-build]
+#
+#   --dry-run     只打印将执行的步骤与生成的 release 正文，不写任何东西
+#   --no-push     建 tag 与 release，但不推远端
+#   --skip-build  跳过前端构建 / cargo test / Tauri 打包，只发已构建的产物
+#
+# release 正文的固定格式由 scripts/release-notes.sh 生成（docs/release.md）：
+# 标题「flashCat <版本>：<总结>」，正文 = intro / 重点 / 修复 / 安装 / 校验 / 完整变更。
+# 发版后的站点同步与 README 同步见 docs/release.md。
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+VERSION="${1:?usage: scripts/release.sh <version> --summary \"...\"}"
+shift
+SUMMARY=""
+DRY=0
+PUSH=1
+BUILD=1
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --summary) SUMMARY="${2:?--summary needs text}"; shift 2 ;;
+        --dry-run) DRY=1; shift ;;
+        --no-push) PUSH=0; shift ;;
+        --skip-build) BUILD=0; shift ;;
+        *) echo "unknown argument: $1" >&2; exit 2 ;;
+    esac
+done
+[ -n "$SUMMARY" ] || { echo "error: --summary is required" >&2; exit 2; }
+
+CUR="$(scripts/version.sh)"
+TAG="v$VERSION"
+DATE="$(date +%Y-%m-%d)"
+STAGE=".build/release"
+
+step() { printf '\n== %s\n' "$1"; }
+
+collect_assets() {
+    # 产物按发布命名约定收进 .build/release/，返回「名字 路径」每行一对。
+    mkdir -p "$STAGE"
+    local dmg pkg
+    dmg="$(ls src-tauri/target/release/bundle/dmg/flashCat_*_"$VERSION"*.dmg 2>/dev/null | head -1 || true)"
+    pkg="$(ls src-tauri/target/release/bundle/pkg/*_"$VERSION"*.pkg 2>/dev/null | head -1 || true)"
+    [ -n "$dmg" ] || { echo "error: no dmg for $VERSION under bundle/dmg" >&2; exit 1; }
+    cp "$dmg" "$STAGE/flashCat-$VERSION.dmg"
+    if [ -n "$pkg" ]; then cp "$pkg" "$STAGE/flashCat-$VERSION.pkg"; fi
+}
+
+notes_args() {
+    # --sha NAME=HASH 列表 + --prev
+    local f
+    NOTES_ARGS=(--prev "$PREV")
+    for f in "$STAGE"/flashCat-*; do
+        [ -e "$f" ] || continue
+        NOTES_ARGS+=(--sha "$(basename "$f")=$(shasum -a 256 "$f" | awk '{print $1}')")
+    done
+}
+
+if [ "$DRY" = 1 ]; then
+    step "dry-run：以下步骤都不会执行"
+    if [ "$VERSION" != "$CUR" ]; then echo "bump: VERSION 与清单 -> $VERSION"; else echo "版本已是 $VERSION，无需 bump"; fi
+    echo "CHANGELOG: [Unreleased] -> [$VERSION] - $DATE"
+    echo "commit: chore(release): ${VERSION}（只含 VERSION / CHANGELOG / 四个清单）"
+    echo "check: scripts/check-version.sh"
+    if [ "$BUILD" = 1 ]; then echo "build: npm run build + cargo test + tauri build (app,dmg,pkg)"; fi
+    echo "tag: $TAG"
+    echo "release: gh release create $TAG --title \"flashCat $VERSION: $SUMMARY\""
+    if [ "$PUSH" = 1 ]; then echo "push: origin HEAD + $TAG"; fi
+    step "release 正文预览（取自 [Unreleased] 段）"
+    scripts/release-notes.sh unreleased
+    exit 0
+fi
+
+command -v gh >/dev/null 2>&1 || { echo "error: gh is required" >&2; exit 1; }
+gh auth status >/dev/null 2>&1 || { echo "error: gh 未登录" >&2; exit 1; }
+if git rev-parse --verify "$TAG" >/dev/null 2>&1; then
+    echo "error: tag $TAG 已存在" >&2
+    exit 1
+fi
+
+step "1/6 版本与清单"
+if [ "$VERSION" != "$CUR" ]; then
+    scripts/bump-version.sh "$VERSION"
+else
+    ./scripts/check-version.sh
+fi
+
+step "2/6 CHANGELOG 收口"
+if ! grep -q "^## \[$VERSION\]" CHANGELOG.md; then
+    awk -v v="$VERSION" -v d="$DATE" '
+        !done && /^## \[Unreleased\]$/ {
+            print "## [Unreleased]"; print "";
+            print "## [" v "] - " d;
+            done = 1; next
+        }
+        { print }
+    ' CHANGELOG.md > CHANGELOG.md.tmp && mv CHANGELOG.md.tmp CHANGELOG.md
+    echo "[$VERSION] - $DATE"
+else
+    echo "CHANGELOG 已有 [$VERSION] 段"
+fi
+
+step "3/6 校验"
+./scripts/check-version.sh
+
+step "4/6 提交发版准备"
+git add VERSION CHANGELOG.md package.json package-lock.json src-tauri/Cargo.toml src-tauri/tauri.conf.json
+if ! git diff --cached --quiet; then
+    git commit -m "chore(release): $VERSION"
+else
+    echo "没有需要提交的发版准备改动"
+fi
+
+step "5/6 构建与测试"
+if [ "$BUILD" = 1 ]; then
+    npm run build
+    (cd src-tauri && cargo test)
+fi
+if ! npm run tauri build -- --bundles app,dmg,pkg; then
+    echo "pkg 打包失败，退回 app,dmg"
+    npm run tauri build -- --bundles app,dmg
+fi
+
+step "6/6 tag 与 release"
+collect_assets
+PREV="$(git tag --list 'v*' --sort=-v:refname | grep -v "^$TAG$" | head -1 || true)"
+notes_args
+scripts/release-notes.sh "$VERSION" "${NOTES_ARGS[@]}" > "$STAGE/notes.md"
+
+git tag "$TAG"
+ASSETS=("$STAGE/flashCat-$VERSION.dmg")
+if [ -e "$STAGE/flashCat-$VERSION.pkg" ]; then ASSETS+=("$STAGE/flashCat-$VERSION.pkg"); fi
+gh release create "$TAG" --title "flashCat $VERSION: $SUMMARY" --notes-file "$STAGE/notes.md" "${ASSETS[@]}"
+
+if [ "$PUSH" = 1 ]; then
+    git push origin HEAD
+    git push origin "$TAG"
+else
+    echo "未推送。手动推送：git push origin HEAD && git push origin $TAG"
+fi
+
+printf '\n发版完成：https://github.com/imi4u36d/flashCat/releases/tag/%s\n' "$TAG"
+printf '下一步（见 docs/release.md）：flashXLab 站点改 VERSION_FALLBACK / DATE_FALLBACK / ASSET_VERSION，\n界面有改动就重渲染截图，然后经 workbench 发布到 flashxlab.com。\n'

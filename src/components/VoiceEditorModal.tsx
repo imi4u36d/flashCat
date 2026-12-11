@@ -86,6 +86,8 @@ export function VoiceEditorModal({
   const [auditionBusy, setAuditionBusy] = useState(false);
   const [playing, setPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   const signature = `${form.style}\0${form.voice}\0${form.seed}\0${form.sampleText}`;
   const signatureRef = useRef(signature);
   signatureRef.current = signature;
@@ -144,6 +146,9 @@ export function VoiceEditorModal({
         seed,
       });
       if (signatureRef.current !== requested) return;
+      // The modal may have been closed while synthesis was running; the close
+      // handler had no audio to pause yet, so do not start playback here.
+      if (!openRef.current) return;
       const next = new Audio(convertFileSrc(path));
       next.addEventListener("play", () => setPlaying(true));
       next.addEventListener("pause", () => setPlaying(false));

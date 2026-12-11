@@ -1406,6 +1406,7 @@ function PackSheet({
   );
   const [selected, setSelected] = useState("");
   const [starting, setStarting] = useState(false);
+  const [showMeta, setShowMeta] = useState(false);
   const active = tasks.find(
     (task) =>
       task.engine === engine?.id &&
@@ -1415,6 +1416,11 @@ function PackSheet({
     (task) => task.engine === engine?.id && task.version === selected,
   );
   const noInstallable = releases.every((row) => installed.has(row.version));
+  const hiddenInstalled = (engine?.installedVersions ?? []).filter(
+    (pack) =>
+      pack.version !== engine?.installed?.version &&
+      !releases.some((row) => row.version === pack.version),
+  );
   const upstreamPage = upstream?.latest?.pageUrl ?? null;
   // 打开面板会强制刷新索引；只有版本集合或已安装集合变化时才重置选择，
   // 否则一次异步刷新会把用户刚点中的版本顶回去。
@@ -1476,120 +1482,108 @@ function PackSheet({
         </>
       }
     >
-      <div className="space-y-3">
-        <div className="rounded-[9px] border border-line bg-well/50 px-3 py-2 text-[10px] leading-4 text-ink3">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <Icon name="folder" size={11} />
-            <span>{t("engines.indexSource")}</span>
-            <span className="min-w-0 selectable break-all font-mono">
-              {index?.source ?? t("engines.loadingIndex")}
-            </span>
-            {index?.updatedAt ? (
-              <span className="num ml-auto shrink-0">
-                {new Date(index.updatedAt * 1000).toLocaleString(undefined, {
+      <div className="space-y-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-ink3">
+          <span className="inline-flex items-center gap-1.5">
+            {engine.installed ? (
+              <>
+                <span>{t("engines.installed")}</span>
+                <span className="font-mono text-[11px] text-ink">v{engine.installed.version}</span>
+                <span className="font-mono text-[9px]">{engine.installed.source}</span>
+              </>
+            ) : (
+              <span className="text-ink2">{t("engines.notInstalled")}</span>
+            )}
+          </span>
+
+          {upstream?.latest ? (
+            <button
+              type="button"
+              onClick={() => onOpenExternal(upstream.latest!.pageUrl)}
+              className="inline-flex min-w-0 items-center gap-1 transition-colors hover:text-ink2"
+            >
+              <span>{t("engines.githubUpstream")}</span>
+              <span className="font-mono text-[10.5px] text-ink2">
+                v{upstream.latest.version}
+              </span>
+              {upstream.latest.prerelease ? (
+                <span className="text-warn">{t("engines.prerelease")}</span>
+              ) : null}
+              {upstream.status === "update" ? (
+                <span className="text-accent">{t("engines.newerThanInstalled")}</span>
+              ) : upstream.status === "current" ? (
+                <span>{t("engines.upToDate")}</span>
+              ) : null}
+              {upstream.cached ? <span>{t("engines.cachedResult")}</span> : null}
+              <Icon name="external" size={9} className="shrink-0" />
+            </button>
+          ) : null}
+
+          <span className="num ml-auto inline-flex shrink-0 items-center gap-2">
+            {index?.updatedAt
+              ? `${t("engines.indexUpdated")} ${new Date(
+                  index.updatedAt * 1000,
+                ).toLocaleString(undefined, {
                   month: "2-digit",
                   day: "2-digit",
                   hour: "2-digit",
                   minute: "2-digit",
-                })}
-              </span>
-            ) : null}
-          </div>
-          {index?.sourceNote ? (
-            <p className="mt-1 text-warn">{index.sourceNote}</p>
-          ) : null}
-          <p className="mt-1">
-            {t("engines.archiveNote", { id: engine.id })}
-          </p>
+                })}`
+              : t("engines.loadingIndex")}
+            <button
+              type="button"
+              onClick={() => setShowMeta((value) => !value)}
+              className="underline decoration-dotted underline-offset-2 transition-colors hover:text-ink2"
+            >
+              {showMeta ? t("engines.hideDetails") : t("engines.details")}
+            </button>
+          </span>
         </div>
 
+        {showMeta ? (
+          <div className="rounded-[9px] border border-line bg-well/50 px-3 py-2 text-[10px] leading-4 text-ink3">
+            <div className="flex min-w-0 items-start gap-1.5">
+              <Icon name="folder" size={11} className="mt-0.5 shrink-0" />
+              <span className="min-w-0 selectable break-all font-mono">
+                {index?.source ?? t("engines.loadingIndex")}
+              </span>
+            </div>
+            {index?.sourceNote ? (
+              <p className="mt-1 text-warn">{index.sourceNote}</p>
+            ) : null}
+            <p className="mt-1">{t("engines.archiveNote", { id: engine.id })}</p>
+          </div>
+        ) : null}
+
         {index?.error ? (
-          <div className="rounded-[9px] border border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_8%,transparent)] px-3 py-2 text-[10.5px] leading-4 text-warn">
-            {index.error}
+          <div className="flex items-start gap-1.5 rounded-[9px] border border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_8%,transparent)] px-3 py-2 text-[10.5px] leading-4 text-warn">
+            <Icon name="warning" size={11} className="mt-0.5 shrink-0" />
+            <span className="min-w-0 break-all">{index.error}</span>
           </div>
         ) : null}
 
-        {upstream ? (
-          <div className="rounded-[9px] border border-line bg-well/40 px-3 py-2.5">
-            <div className="flex items-start gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10.5px] font-semibold text-ink">{t("engines.githubUpstream")}</span>
-                  {upstream.latest ? (
-                    <>
-                      <span className="font-mono text-[11px] text-ink">
-                        v{upstream.latest.version}
-                      </span>
-                      {upstream.latest.prerelease ? (
-                        <Pill tone="warn" className="h-[17px] px-1.5 text-[8.5px]">
-                          {t("engines.prerelease")}
-                        </Pill>
-                      ) : null}
-                      {upstream.status === "update" ? (
-                        <Pill tone="accent" className="h-[17px] px-1.5 text-[8.5px]">
-                          {t("engines.newerThanInstalled")}
-                        </Pill>
-                      ) : upstream.status === "current" ? (
-                        <Pill tone="accent" className="h-[17px] px-1.5 text-[8.5px]">
-                          {t("engines.upToDate")}
-                        </Pill>
-                      ) : null}
-                    </>
-                  ) : (
-                    <span className="text-[10px] text-ink3">{t("engines.noReleases")}</span>
-                  )}
-                </div>
-                {upstream.latest?.title ? (
-                  <div className="mt-0.5 truncate text-[10px] text-ink3">
-                    {upstream.latest.title}
-                  </div>
-                ) : null}
-                <div className="mt-0.5 text-[9.5px] leading-4 text-ink3">
-                  {upstreamOnly ? (
-                    <span className="text-warn">
-                      {t("engines.upstreamNoPack", { version: upstream.latest?.version })}
-                    </span>
-                  ) : (
-                    <>
-                      {t("engines.upstreamCompareNote")}
-                      {upstream.cached ? t("engines.cachedResult") : ""}
-                    </>
-                  )}
-                </div>
-                {upstream.error ? (
-                  <div className="mt-1 text-[9.5px] leading-4 text-warn">
-                    {upstream.error}
-                  </div>
-                ) : null}
-              </div>
-              {upstream.latest?.pageUrl ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon="external"
-                  onClick={() => onOpenExternal(upstream.latest!.pageUrl)}
-                >
-                  Release
-                </Button>
-              ) : null}
-            </div>
+        {upstream?.error ? (
+          <div className="text-[9.5px] leading-4 text-warn">{upstream.error}</div>
+        ) : null}
+
+        {hiddenInstalled.length ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] text-ink3">{t("engines.otherInstalled")}</span>
+            {hiddenInstalled.map((pack) => (
+              <span
+                key={`${pack.root}-${pack.version}`}
+                className="inline-flex h-[22px] items-center gap-1 rounded-full border border-line bg-well px-2 font-mono text-[9.5px] text-ink2"
+              >
+                v{pack.version}
+                <span className="text-ink3">{pack.source}</span>
+              </span>
+            ))}
           </div>
         ) : null}
 
-        {engine.installedVersions.length ? (
-          <div>
-            <div className="mb-1 text-[10.5px] font-medium text-ink3">{t("engines.installed")}</div>
-            <div className="flex flex-wrap gap-1">
-              {engine.installedVersions.map((pack) => (
-                <span
-                  key={`${pack.root}-${pack.version}`}
-                  className="inline-flex h-[22px] items-center gap-1 rounded-full border border-line bg-well px-2 font-mono text-[9.5px] text-ink2"
-                >
-                  v{pack.version}
-                  <span className="text-ink3">{pack.source}</span>
-                </span>
-              ))}
-            </div>
+        {upstreamOnly && upstream?.latest ? (
+          <div className="text-[10px] leading-4 text-warn">
+            {t("engines.upstreamNoPack", { version: upstream.latest.version })}
           </div>
         ) : null}
 
@@ -1598,7 +1592,7 @@ function PackSheet({
             <span className="text-[10.5px] font-medium text-ink3">{t("engines.installableVersions")}</span>
             <span className="font-mono text-[9.5px] text-ink3">{t("engines.releaseCount", { count: releases.length })}</span>
           </div>
-          <div className="max-h-[300px] space-y-1 overflow-y-auto pr-1">
+          <div className="max-h-[320px] space-y-1 overflow-y-auto pr-1">
             {releases.length === 0 ? (
               <div className="rounded-[9px] border border-dashed border-line px-3 py-6 text-center text-[10.5px] text-ink3">
                 {t("engines.noArchives")}
@@ -1606,92 +1600,93 @@ function PackSheet({
             ) : (
               releases.map((release) => {
                 const isInstalled = installed.has(release.version);
+                const task = selectedTask?.version === release.version ? selectedTask : null;
                 return (
-                  <button
-                    key={release.version}
-                    type="button"
-                    onClick={() => setSelected(release.version)}
-                    className={[
-                      "flex w-full items-center gap-3 rounded-[9px] border px-3 py-2 text-left transition-colors",
-                      selected === release.version
-                        ? "border-accent-line bg-accent-soft"
-                        : "border-line hover:border-line-strong",
-                    ].join(" ")}
-                  >
-                    <span
+                  <div key={release.version}>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(release.version)}
                       className={[
-                        "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+                        "flex w-full items-center gap-2.5 rounded-[9px] border px-3 py-2 text-left transition-colors",
                         selected === release.version
-                          ? "border-accent bg-accent text-on-accent"
-                          : "border-line-strong",
+                          ? "border-accent-line bg-accent-soft"
+                          : "border-line hover:border-line-strong",
                       ].join(" ")}
                     >
-                      {selected === release.version ? (
-                        <Icon name="check" size={8} strokeWidth={3} />
+                      <span
+                        className={[
+                          "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+                          selected === release.version
+                            ? "border-accent bg-accent text-on-accent"
+                            : "border-line-strong",
+                        ].join(" ")}
+                      >
+                        {selected === release.version ? (
+                          <Icon name="check" size={8} strokeWidth={3} />
+                        ) : null}
+                      </span>
+                      <span className="font-mono text-[11.5px] font-medium text-ink">
+                        v{release.version}
+                      </span>
+                      {isInstalled ? (
+                        <Pill tone="neutral" className="h-[17px] px-1.5 text-[8.5px]">
+                          {t("engines.installed")}
+                        </Pill>
                       ) : null}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[11.5px] font-medium text-ink">
-                          v{release.version}
+                      {release.version === releases[0]?.version ? (
+                        <Pill tone="accent" className="h-[17px] px-1.5 text-[8.5px]">
+                          {upstreamOnly ? t("engines.indexLatest") : t("engines.latest")}
+                        </Pill>
+                      ) : null}
+                      {release.minMacos ? (
+                        <span className="shrink-0 text-[9px] text-ink3">
+                          macOS {release.minMacos}+
                         </span>
-                        {isInstalled ? (
-                          <Pill tone="neutral" className="h-[17px] px-1.5 text-[8.5px]">
-                            {t("engines.installed")}
-                          </Pill>
-                        ) : null}
-                        {release.version === releases[0]?.version ? (
-                          <Pill tone="accent" className="h-[17px] px-1.5 text-[8.5px]">
-                            {upstreamOnly ? t("engines.indexLatest") : t("engines.latest")}
-                          </Pill>
-                        ) : null}
-                        {release.minMacos ? (
-                          <span className="text-[9px] text-ink3">
-                            macOS {release.minMacos}+
+                      ) : null}
+                      {release.notes ? (
+                        <span className="min-w-0 flex-1 truncate text-[9.5px] text-ink3">
+                          {release.notes}
+                        </span>
+                      ) : (
+                        <span className="flex-1" />
+                      )}
+                      <span className="num shrink-0 font-mono text-[9.5px] text-ink3">
+                        {bytes(release.bytes)}
+                      </span>
+                    </button>
+                    {task ? (
+                      <div className="px-3 pb-1.5 pt-1">
+                        <div className="flex items-center justify-between text-[9.5px] text-ink3">
+                          <span>{task.phase || task.state}</span>
+                          <span className="num">
+                            {task.total > 0
+                              ? `${Math.round((task.received / task.total) * 100)}%`
+                              : ""}
                           </span>
+                        </div>
+                        <div className="mt-1 h-[3px] overflow-hidden rounded-full bg-[color-mix(in_oklab,var(--ink)_9%,transparent)]">
+                          <div
+                            className="h-full rounded-full bg-accent-fill transition-[width] duration-200"
+                            style={{
+                              width: `${
+                                task.total > 0
+                                  ? Math.min(100, (task.received / task.total) * 100)
+                                  : 4
+                              }%`,
+                            }}
+                          />
+                        </div>
+                        {task.error ? (
+                          <div className="mt-1 text-[9.5px] text-bad">{task.error}</div>
                         ) : null}
-                      </span>
-                      <span className="mt-0.5 flex items-center gap-2 text-[9.5px] text-ink3">
-                        <span className="font-mono">{bytes(release.bytes)}</span>
-                        {release.notes ? (
-                          <span className="truncate">{release.notes}</span>
-                        ) : null}
-                      </span>
-                    </span>
-                  </button>
+                      </div>
+                    ) : null}
+                  </div>
                 );
               })
             )}
           </div>
         </div>
-
-        {selectedTask ? (
-          <div className="rounded-[9px] border border-line bg-well/50 px-3 py-2">
-            <div className="flex items-center justify-between text-[10px] text-ink3">
-              <span>{selectedTask.phase || selectedTask.state}</span>
-              <span className="font-mono">
-                {selectedTask.total > 0
-                  ? `${Math.round((selectedTask.received / selectedTask.total) * 100)}%`
-                  : ""}
-              </span>
-            </div>
-            <div className="mt-1 h-1 overflow-hidden rounded-full bg-[color-mix(in_oklab,var(--ink)_9%,transparent)]">
-              <div
-                className="h-full rounded-full bg-accent-fill transition-[width] duration-200"
-                style={{
-                  width: `${
-                    selectedTask.total > 0
-                      ? Math.min(100, (selectedTask.received / selectedTask.total) * 100)
-                      : 4
-                  }%`,
-                }}
-              />
-            </div>
-            {selectedTask.error ? (
-              <div className="mt-1 text-[9.5px] text-bad">{selectedTask.error}</div>
-            ) : null}
-          </div>
-        ) : null}
       </div>
     </Modal>
   );

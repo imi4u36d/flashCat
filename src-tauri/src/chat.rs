@@ -553,6 +553,17 @@ impl ChatStore {
             .and_then(|thread| thread.persona_id.clone())
     }
 
+    /// `append` may replace the placeholder title with an auto title, so a
+    /// caller that cloned the thread earlier has to re-read it.
+    pub fn thread_title(&self, thread_id: &str) -> Option<String> {
+        self.state
+            .lock()
+            .threads
+            .iter()
+            .find(|thread| thread.id == thread_id)
+            .map(|thread| thread.title.clone())
+    }
+
     pub fn thread_messages(&self, thread_id: &str) -> Vec<ChatMessage> {
         self.state
             .lock()

@@ -64,6 +64,7 @@ interface Payloads {
     workspaceId?: string | null;
     personaId?: string | null;
     voiceReplies?: boolean;
+    title?: string;
     user: ChatMessage;
     assistant: ChatMessage;
     engine: string;
@@ -386,6 +387,24 @@ function scheduleRefresh(delay: number) {
   }, delay);
 }
 
+let metricsRefreshTimer: number | null = null;
+
+/// 一轮对话结束后真正变化的只有用量米器；为了读它去重建整份 snapshot
+/// （含完整聊天历史）等于每轮都跨 IPC 拷几 MB。只取米器并合并回去。
+function scheduleMetricsRefresh() {
+  if (metricsRefreshTimer !== null) window.clearTimeout(metricsRefreshTimer);
+  metricsRefreshTimer = window.setTimeout(() => {
+    metricsRefreshTimer = null;
+    void api
+      .metrics()
+      .then((metrics) => {
+        const { snapshot } = useApp.getState();
+        if (snapshot) useApp.setState({ snapshot: { ...snapshot, metrics } });
+      })
+      .catch(() => undefined);
+  }, 600);
+}
+
 function clearDecodeHoldTimer() {
   if (decodeHoldTimer !== null) {
     window.clearTimeout(decodeHoldTimer);
@@ -455,6 +474,9 @@ function stepDecodeStabilizer(
 /// 大卡同一套口径：选中/active/installed，活跃数取引擎与网关的较大者。
 async function tickDecodeRate() {
   if (decodeTickInFlight) return;
+  // A hidden window still gets the stream through IPC, but there is nobody to
+  // show the rate to; skip the probe and the engine HTTP call.
+  if (typeof document !== "undefined" && document.hidden) return;
   decodeTickInFlight = true;
   try {
     const state = useApp.getState();
@@ -732,6 +754,7 @@ export const useApp = create<AppStore>((set, get) => ({
               thread.id === payload.threadId
                 ? {
                     ...thread,
+                    title: payload.title || thread.title,
                     messages: appendMessage(
                       appendMessage(thread.messages, payload.user),
                       payload.assistant,
@@ -743,7 +766,9 @@ export const useApp = create<AppStore>((set, get) => ({
               {
                 id: payload.threadId,
                 title:
-                  payload.user.content.trim().slice(0, 28) || i18n.t("app.newChat"),
+                  payload.title ||
+                  payload.user.content.trim().slice(0, 28) ||
+                  i18n.t("app.newChat"),
                 updatedAt: Date.now() / 1000,
                 pinnedAt: null,
                 workspaceId: payload.workspaceId ?? null,
@@ -866,7 +891,7 @@ export const useApp = create<AppStore>((set, get) => ({
         if (payload.interrupted) {
           get().toast("info", i18n.t("app.generationStopped"));
         }
-        scheduleRefresh(600);
+        scheduleMetricsRefresh();
       }),
       on<Payloads["chat://error"]>("chat://error", (payload) => {
         clearPendingDelta(payload.turnId);
@@ -1036,6 +1061,10 @@ export const useApp = create<AppStore>((set, get) => ({
         () => void tickDecodeRate(),
         DECODE_TICK_MS,
       );
+      // 回到前台立刻补一拍，不等到下一个整秒。
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) void tickDecodeRate();
+      });
     }
 
     void api

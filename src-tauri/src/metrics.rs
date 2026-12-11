@@ -455,7 +455,10 @@ impl Meter {
         tauri::async_runtime::spawn(async move {
             let mut last_active = false;
             loop {
-                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                // Fast only while requests are in flight. An idle app does not
+                // need five wakeups a second just to keep sampling zeros.
+                let interval = if last_active { 200 } else { 1000 };
+                tokio::time::sleep(std::time::Duration::from_millis(interval)).await;
                 self.sample();
                 let (live_tps, active_count) = self.live_summary();
                 let is_active = live_tps > 0.05;
@@ -467,8 +470,8 @@ impl Meter {
                             "active": active_count,
                         }),
                     );
-                    last_active = is_active;
                 }
+                last_active = is_active || active_count > 0;
             }
         });
     }

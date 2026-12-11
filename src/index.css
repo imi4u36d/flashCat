@@ -700,6 +700,13 @@ textarea {
   }
 }
 
+/* 日志面板最多渲染 1200 行；滚动区外的行跳过布局与绘制，逐批更新时
+   不必为看不见的内容付出排版成本。 */
+.log-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 20px;
+}
+
 @keyframes request-row-out {
   from {
     opacity: 1;

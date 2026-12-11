@@ -269,7 +269,7 @@ export function LogsPage() {
 function LogRowView({ line, query }: { line: LogLine; query: string }) {
   const color = sourceColors[line.source] ?? "var(--ink3)";
   return (
-    <div className="group flex items-start gap-2.5 rounded-[5px] px-2 py-px hover:bg-well/70">
+    <div className="log-row group flex items-start gap-2.5 rounded-[5px] px-2 py-px hover:bg-well/70">
       <span className="w-[62px] shrink-0 select-text pt-px text-right text-[11px] text-ink3">{clock(line.at)}</span>
       <span className="w-[64px] shrink-0 truncate pt-px font-medium" style={{ color }} title={line.source}>
         {line.source}

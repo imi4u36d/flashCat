@@ -39,6 +39,7 @@ import {
   appendSeriesPoint,
   buildSevenDayActivity,
   useAnimatedNumber,
+  useDocumentVisible,
   useNowTick,
   useStabilizedLiveRate,
   type DayActivityPoint,
@@ -79,6 +80,8 @@ export function OverviewPage() {
   // 解码速率读 store 的共享稳定管线（每秒一拍，EMA + 断流保持）：
   // 顶栏渲染的是同一份，两处数字与节奏始终同步。
   const decodeLive = useApp((state) => state.liveDecodeRate);
+  // 窗口在后台时不轮询：米器、系统内存与图表秒针都等回到前台再走。
+  const visible = useDocumentVisible();
   const setPage = useApp((state) => state.setPage);
   const openSettingsSection = useApp((state) => state.openSettingsSection);
   const switchModel = useApp((state) => state.switchModel);
@@ -171,7 +174,7 @@ export function OverviewPage() {
       }
     };
     void tick();
-    if (!running) {
+    if (!running || !visible) {
       return () => {
         alive = false;
       };
@@ -181,7 +184,7 @@ export function OverviewPage() {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [running]);
+  }, [running, visible]);
 
   // 系统内存占用：内存卡的主数字是整机实际占用 / 总内存，与引擎生命周期
   // 无关，跟米器同一秒一拍独立轮询。
@@ -196,12 +199,17 @@ export function OverviewPage() {
       }
     };
     void tick();
+    if (!visible) {
+      return () => {
+        alive = false;
+      };
+    }
     const timer = window.setInterval(tick, METRICS_POLL_MS);
     return () => {
       alive = false;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [visible]);
 
   const live: MetricsSnapshot = metrics ??
     snapshotMetrics ?? {
@@ -284,7 +292,7 @@ export function OverviewPage() {
   ]);
 
   useEffect(() => {
-    if (!prefillLive.isLive && !decodeLive.isLive) return;
+    if (!visible || (!prefillLive.isLive && !decodeLive.isLive)) return;
     const timer = window.setInterval(() => {
       const nowSec = Date.now() / 1000;
       if (prefillLive.isLive && prefillLive.value !== null && prefillLive.value > 0.05) {
@@ -295,7 +303,7 @@ export function OverviewPage() {
       }
     }, LIVE_TICK_MS);
     return () => window.clearInterval(timer);
-  }, [prefillLive.isLive, prefillLive.value, decodeLive.isLive, decodeLive.value]);
+  }, [visible, prefillLive.isLive, prefillLive.value, decodeLive.isLive, decodeLive.value]);
 
   const nowMs = useNowTick(
     running || activeCount > 0,

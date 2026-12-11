@@ -315,8 +315,12 @@ function useSmoothStream(target: string): string {
 
 // 会话来回切换时同一段正文会被重新解析。React 元素是不可变描述，
 // 按正文缓存渲染结果可以把切回旧会话的 Markdown 解析成本降到零。
+// 条数与字符数双上限：几十条长文或几百条短文都不至于把整棵元素树
+// 一直留在 WebView 堆里。
 const markdownCache = new Map<string, ReactNode>();
 const MARKDOWN_CACHE_LIMIT = 80;
+const MARKDOWN_CACHE_CHARS = 240_000;
+let markdownCacheChars = 0;
 
 function renderMarkdown(text: string): ReactNode {
   return (
@@ -366,9 +370,15 @@ export const MarkdownView = memo(function MarkdownView({
   if (body === undefined) {
     body = renderMarkdown(text);
     markdownCache.set(text, body);
-    if (markdownCache.size > MARKDOWN_CACHE_LIMIT) {
+    markdownCacheChars += text.length;
+    while (
+      markdownCache.size > MARKDOWN_CACHE_LIMIT ||
+      markdownCacheChars > MARKDOWN_CACHE_CHARS
+    ) {
       const oldest = markdownCache.keys().next().value;
-      if (oldest !== undefined) markdownCache.delete(oldest);
+      if (oldest === undefined) break;
+      markdownCache.delete(oldest);
+      markdownCacheChars -= oldest.length;
     }
   }
   return <div className="md">{body}</div>;

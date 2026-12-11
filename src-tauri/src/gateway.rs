@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 use std::convert::Infallible;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,12 +31,20 @@ pub struct GatewayView {
     pub failure: Option<String>,
 }
 
+/// Identifies the current gateway task. A restart cancels the previous task,
+/// but its graceful shutdown waits for in-flight streams (up to 900s), so the
+/// old task must never write the state the new one already published.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
 pub fn spawn(state: Arc<AppState>, preferred_port: u16) {
     let cancel = CancellationToken::new();
+    // Bumped before the task starts so a stale task can tell it was replaced.
+    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(previous) = state.gateway_cancel.lock().replace(cancel.clone()) {
         previous.cancel();
     }
     tauri::async_runtime::spawn(async move {
+        let current = || GENERATION.load(Ordering::SeqCst) == generation;
         let preferred = preferred_port.max(1024);
         let mut port = preferred;
         let mut listener = None;
@@ -50,8 +59,11 @@ pub fn spawn(state: Arc<AppState>, preferred_port: u16) {
             }
         }
         let Some(listener) = listener else {
-            let mut view = state.gateway.write();
-            view.failure = Some(format!("端口 {preferred_port} 附近没有可用端口"));
+            if current() {
+                let mut view = state.gateway.write();
+                view.running = false;
+                view.failure = Some(format!("端口 {preferred_port} 附近没有可用端口"));
+            }
             state.log_line(
                 "gateway",
                 "error",
@@ -61,10 +73,12 @@ pub fn spawn(state: Arc<AppState>, preferred_port: u16) {
         };
         {
             let mut view = state.gateway.write();
-            view.running = true;
-            view.port = port;
-            view.base_url = format!("http://127.0.0.1:{port}/v1");
-            view.failure = None;
+            if current() {
+                view.running = true;
+                view.port = port;
+                view.base_url = format!("http://127.0.0.1:{port}/v1");
+                view.failure = None;
+            }
         }
         state.log_line("gateway", "info", &format!("网关监听 127.0.0.1:{port}"));
         let app = Router::new()
@@ -88,11 +102,15 @@ pub fn spawn(state: Arc<AppState>, preferred_port: u16) {
             .with_graceful_shutdown(async move { shutdown.cancelled().await })
             .await
         {
-            let mut view = state.gateway.write();
-            view.running = false;
-            view.failure = Some(error.to_string());
             state.log_line("gateway", "error", &format!("网关退出：{error}"));
-        } else {
+            // Only the live instance may report itself stopped; a restart's
+            // old task keeps draining here after the new one said running.
+            if current() {
+                let mut view = state.gateway.write();
+                view.running = false;
+                view.failure = Some(error.to_string());
+            }
+        } else if current() {
             let mut view = state.gateway.write();
             view.running = false;
         }
@@ -613,17 +631,22 @@ fn tee_stream(
     walk: MeterWalk,
     anthropic: bool,
 ) -> impl futures_util::Stream<Item = Result<Bytes, Infallible>> + Send + 'static {
-    let buffer = String::new();
+    let buffer: Vec<u8> = Vec::new();
     let pending_reason: Option<String> = None;
     stream::unfold(
         (Box::pin(upstream), buffer, walk, anthropic, pending_reason),
         |(mut upstream, mut buffer, mut walk, anthropic, mut pending_reason)| async move {
             match upstream.next().await {
                 Some(Ok(bytes)) => {
-                    buffer.push_str(&String::from_utf8_lossy(&bytes));
+                    // Chunk boundaries are arbitrary: buffer bytes and decode
+                    // only whole lines, or a split CJK/emoji character becomes
+                    // U+FFFD and its line fails to parse.
+                    buffer.extend_from_slice(&bytes);
                     let mut done = false;
-                    while let Some(index) = buffer.find('\n') {
-                        let line = buffer[..index].trim_end_matches('\r').to_string();
+                    while let Some(index) = buffer.iter().position(|byte| *byte == b'\n') {
+                        let line = String::from_utf8_lossy(&buffer[..index])
+                            .trim_end_matches('\r')
+                            .to_string();
                         buffer.drain(..=index);
                         let Some(payload) = line.strip_prefix("data:") else {
                             continue;
@@ -663,7 +686,8 @@ fn tee_stream(
                     None
                 }
                 None => {
-                    if let Some(payload) = buffer.trim().strip_prefix("data:") {
+                    let tail = String::from_utf8_lossy(&buffer);
+                    if let Some(payload) = tail.trim().strip_prefix("data:") {
                         let payload = payload.trim();
                         if !payload.is_empty() && payload != "[DONE]" {
                             if let Ok(value) = serde_json::from_str::<Value>(payload) {
@@ -839,15 +863,25 @@ async fn anthropic_messages(
         request.thinking.is_some(),
     );
     let stream = stream::unfold(
-        (Box::pin(response.bytes_stream()), String::new(), converter),
+        (
+            Box::pin(response.bytes_stream()),
+            Vec::<u8>::new(),
+            converter,
+        ),
         |(mut upstream, mut buffer, mut converter)| async move {
             loop {
                 match upstream.next().await {
                     Some(Ok(bytes)) => {
-                        buffer.push_str(&String::from_utf8_lossy(&bytes));
+                        // Chunk boundaries are arbitrary: buffer bytes and
+                        // decode only whole lines, or a split CJK/emoji
+                        // character becomes U+FFFD and its line fails to
+                        // parse, leaving a hole in the client-visible stream.
+                        buffer.extend_from_slice(&bytes);
                         let mut out: Vec<u8> = Vec::new();
-                        while let Some(index) = buffer.find('\n') {
-                            let line = buffer[..index].trim_end_matches('\r').to_string();
+                        while let Some(index) = buffer.iter().position(|byte| *byte == b'\n') {
+                            let line = String::from_utf8_lossy(&buffer[..index])
+                                .trim_end_matches('\r')
+                                .to_string();
                             buffer.drain(..=index);
                             let Some(payload) = line.strip_prefix("data:") else {
                                 continue;

@@ -33,7 +33,7 @@
   传了 `--skip-build` 仍会重新 bundle；现在整段受开关控制。
 - **发版先清空 `.build/release/`。** 旧版本 dmg 残留在阶段目录里，会被 `--sha`
   一起算进正文，多行值让 macOS awk 报 `newline in string`；现在每次发布先删掉
-  旧的 `flashCat-*.dmg`。
+  旧的 `MIMI-*.dmg`。
 - **打包目标去掉 `pkg`。** Tauri 2 的 `--bundles` 只有 `ios`、`app`、`dmg`，
    之前的 `app,dmg,pkg` 每次都会失败再退回；现在直接构建 `app,dmg`。
 

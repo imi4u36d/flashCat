@@ -103,16 +103,3 @@ make release-packs     # 归档 + 索引上传 GitHub `packs`
 ```
 
 单独跑一次 CI 计划（不构建，只打印缺哪些版本）：`scripts/engines/plan-pack-builds.py`。要强制重建最新版：在 Actions 里手动 dispatch 并勾选 `force`。
-
-### 站点镜像（可选）
-
-如果要从 flashxlab.com 下载而不是 GitHub，把下面两件事做了：
-
-1. 在站点上部署 `scripts/engines/site-refresh.sh` 和 `scripts/engines/deploy/systemd/` 里的 timer。它每 20 分钟读一次站点现有索引 + GitHub 索引，合并缺失版本，下载并校验新归档，原子替换 `pack-index.json`；已有归档不重复下载。
-2. 把 `src-tauri/src/packs.rs` 的 `REMOTE_INDEX_URLS` 里 flashxlab.com 那一行取消注释并重新构建。应用会并行读两份索引，按版本合并。
-
-首次部署可以先上传 `vendor/site/packs/`（`make pack-site-local` 生成，索引 + 归档 + 校验），也可以直接让 `site-refresh.sh` 从 GitHub 把现有归档拉下来。站点侧只需要一个真实静态文件 `/flashcat/packs/pack-index.json`；SPA 回退返回的 `index.html` 会被应用识别为「网页而不是 JSON」。
-
-- 索引里的 `generatedAt` 是 Unix 秒；两个主机都有同一版本时，新生成的覆盖旧的。改了 sha256 或归档地址后重新生成并上传即可。
-- `make pack-site` 生成站点索引时默认仍指向 GitHub 归档，并会先校验每个地址可下载；`make pack-site-local` 改写相对地址并把归档 hardlink 到同一目录，适合整目录上传。
-- 本机预检：`scripts/engines/check-pack-site.sh vendor/site/packs/pack-index.json` 直接按文件检查相对地址，不需要先起服务器。

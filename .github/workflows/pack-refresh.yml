@@ -3,8 +3,7 @@ name: Engine packs
 # The app installs runtime packs, not upstream engine builds. This workflow is
 # the missing "build" half of the update chain: every 20 minutes it asks each
 # upstream for its latest stable release, builds only the versions that are not
-# in the published index yet, and republishes the index. The site mirror
-# (scripts/engines/site-refresh.sh) picks the new archives up on its own timer.
+# in the published index yet, and republishes the index.
 #
 # It runs on macOS arm64 because oMLX/MTPLX compile native kernels; Splash and
 # MLX-Serve mostly repack upstream artifacts, but they still need a macOS host.

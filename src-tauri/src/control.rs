@@ -225,17 +225,6 @@ fn engine_rows(state: &AppState) -> Vec<Value> {
         .collect()
 }
 
-/// Machine-wide memory for the overview's memory card. Refreshing one counter
-/// is cheap enough for the one-second cadence the app and `flashcat top` share.
-fn system_memory_value() -> Value {
-    let mut system = sysinfo::System::new();
-    system.refresh_memory();
-    json!({
-        "usedBytes": system.used_memory(),
-        "totalBytes": system.total_memory(),
-    })
-}
-
 fn status_document(state: &AppState, control_port: u16) -> Value {
     let rows = engine_rows(state);
     let active = rows
@@ -247,7 +236,7 @@ fn status_document(state: &AppState, control_port: u16) -> Value {
         })
         .cloned();
     let gateway = state.gateway.read().clone();
-    let system_memory = system_memory_value();
+    let system_memory = crate::models::system_memory_usage();
     let downloads: Vec<Value> = state
         .downloads
         .list()

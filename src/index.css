@@ -1356,20 +1356,38 @@ html.glass-repaint .glass-scrim-soft {
 }
 
 /* ——— 概览页 Bento 卡片与灵动流光 ——— */
+/* 卡片不再靠描边勾形：日间纯白卡用柔和投影托起；夜间去描边，
+   靠顶部高光与深投影制造浮起感。悬停只加深投影（夜间同时提亮高光）。 */
 .overview-card {
-  background: color-mix(in oklab, var(--surface) 92%, var(--well));
-  border: 1px solid var(--line);
+  background: var(--surface);
+  border: none;
+  box-shadow:
+    0 1px 3px rgba(46, 38, 29, 0.05),
+    0 8px 24px -10px rgba(46, 38, 29, 0.13);
   transition:
-    border-color 200ms var(--ease-spring),
+    box-shadow 200ms var(--ease-spring),
     background-color 200ms var(--ease-spring);
+}
+
+.overview-card:hover {
+  box-shadow:
+    0 2px 5px rgba(46, 38, 29, 0.06),
+    0 12px 30px -10px rgba(46, 38, 29, 0.17);
 }
 
 .dark .overview-card {
   background: var(--surface);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.40),
+    0 10px 26px -12px rgba(0, 0, 0, 0.60),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
-.overview-card:hover {
-  border-color: var(--line-strong);
+.dark .overview-card:hover {
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.45),
+    0 14px 32px -12px rgba(0, 0, 0, 0.70),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 @keyframes overview-aura-breathe {

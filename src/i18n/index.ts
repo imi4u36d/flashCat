@@ -35,12 +35,10 @@ export const LANGUAGES = [
 export type LanguageId = (typeof LANGUAGES)[number]["id"];
 
 const STORAGE_KEY = "mimi.language";
-/// The pre-rename key; read once so an existing user keeps their language.
-const LEGACY_STORAGE_KEY = "flashcat.language";
 
 function storedLanguage(): LanguageId {
   try {
-    const value = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
+    const value = localStorage.getItem(STORAGE_KEY);
     if (value === "zh" || value === "en") return value;
   } catch {
     // localStorage can throw in restricted contexts; fall back to Chinese.

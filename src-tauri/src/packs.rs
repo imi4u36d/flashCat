@@ -408,8 +408,7 @@ struct FetchedIndex {
 }
 
 async fn load_index(support: &Path, force: bool) -> Result<LoadedIndex, String> {
-    let env_url =
-        crate::paths::env_compat_string("PACK_INDEX_URL").filter(|value| !value.is_empty());
+    let env_url = crate::paths::env_var_string("PACK_INDEX_URL").filter(|value| !value.is_empty());
     if let Some(value) = env_url {
         if value.starts_with("http://") || value.starts_with("https://") {
             if value.starts_with("http://") && !is_loopback(&value) {
@@ -695,7 +694,7 @@ fn parse_index(text: &str, base: Option<String>, source: String) -> Result<Loade
 }
 
 fn pack_archive_base() -> Option<PathBuf> {
-    if let Some(value) = crate::paths::env_compat("PACK_ARCHIVE_DIR") {
+    if let Some(value) = crate::paths::env_var("PACK_ARCHIVE_DIR") {
         let path = PathBuf::from(value);
         if path.exists() {
             return Some(path);

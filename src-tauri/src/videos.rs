@@ -479,7 +479,7 @@ fn save_mp4(state: &Arc<AppState>, bytes: Vec<u8>, note: &str) -> Result<Generat
 }
 
 fn muxer_path() -> Option<PathBuf> {
-    if let Some(value) = crate::paths::env_compat("VIDEO_MUX") {
+    if let Some(value) = crate::paths::env_var("VIDEO_MUX") {
         let path = PathBuf::from(value);
         if path.exists() {
             return Some(path);
@@ -507,7 +507,7 @@ fn muxer_path() -> Option<PathBuf> {
 }
 
 fn ffmpeg_path() -> Option<PathBuf> {
-    if let Some(value) = crate::paths::env_compat("FFMPEG") {
+    if let Some(value) = crate::paths::env_var("FFMPEG") {
         let path = PathBuf::from(value);
         if path.exists() {
             return Some(path);

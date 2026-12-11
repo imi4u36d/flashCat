@@ -576,24 +576,19 @@ pub fn is_prerelease_version(version: &str) -> bool {
 }
 
 fn github_token() -> Option<String> {
-    [
-        "MIMI_GITHUB_TOKEN",
-        "FLASHCAT_GITHUB_TOKEN",
-        "GITHUB_TOKEN",
-        "GH_TOKEN",
-    ]
-    .iter()
-    .find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()))
+    ["MIMI_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]
+        .iter()
+        .find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()))
 }
 
 fn web_base() -> String {
-    crate::paths::env_compat_string("GITHUB_WEB")
+    crate::paths::env_var_string("GITHUB_WEB")
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "https://github.com".into())
 }
 
 fn api_base() -> String {
-    crate::paths::env_compat_string("GITHUB_API")
+    crate::paths::env_var_string("GITHUB_API")
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "https://api.github.com".into())
 }

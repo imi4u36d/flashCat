@@ -82,7 +82,7 @@ mimi — 咪咪 的终端客户端
   claude mcp add mimi -- mimi mcp
 
 控制接口凭据取自 {control}；
-可用 FLASHCAT_CONTROL_URL / FLASHCAT_CONTROL_TOKEN 覆盖。",
+可用 MIMI_CONTROL_URL / MIMI_CONTROL_TOKEN 覆盖。",
         control = control::support_dir().join("control.json").display()
     );
 }

@@ -2,18 +2,11 @@
 // Copyright (c) 2026 wangzhuo
 
 //! One source of truth for every path the app, the CLI and the gateway use.
-//!
-//! Users upgrading from flashCat must see their installed packs, weights,
-//! threads and engine preferences without a migration step: the pre-rename
-//! `flashCat` folders are renamed in place on first launch (see
-//! [`migrate_legacy_dirs`]) and kept as a fallback if that rename cannot run.
 
 use std::path::{Path, PathBuf};
 
 /// Folder name under `~/Library/`. Every other on-disk name hangs off this.
 const APP_DIR: &str = "MIMI";
-/// Folder name shipped before the rename. Only a migration source.
-const LEGACY_APP_DIR: &str = "flashCat";
 
 #[derive(Debug, Clone)]
 pub struct Paths {
@@ -28,11 +21,9 @@ impl Paths {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/"));
         let support = env_path("MIMI_SUPPORT_DIR")
-            .or_else(|| env_path("FLASHCAT_SUPPORT_DIR"))
-            .unwrap_or_else(|| app_dir(&home, "Library/Application Support"));
-        let logs = env_path("MIMI_LOGS_DIR")
-            .or_else(|| env_path("FLASHCAT_LOGS_DIR"))
-            .unwrap_or_else(|| app_dir(&home, "Library/Logs"));
+            .unwrap_or_else(|| home.join("Library/Application Support").join(APP_DIR));
+        let logs =
+            env_path("MIMI_LOGS_DIR").unwrap_or_else(|| home.join("Library/Logs").join(APP_DIR));
         Self {
             home,
             support,
@@ -163,54 +154,15 @@ fn env_path(key: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// The post-rename directory, unless it does not exist yet and the pre-rename
-/// one does (the rename failed, or this build never got to run it): reading the
-/// legacy folder is always better than showing an empty library.
-fn app_dir(home: &Path, base: &str) -> PathBuf {
-    let current = home.join(base).join(APP_DIR);
-    if current.exists() {
-        return current;
-    }
-    let legacy = home.join(base).join(LEGACY_APP_DIR);
-    if legacy.exists() {
-        return legacy;
-    }
-    current
-}
-
-/// Moves the `flashCat` data folders to `MIMI` once. Same volume, so this is a
-/// directory rename rather than a copy however many weights it holds. Runs
-/// before [`Paths::discover`]; a failure leaves the legacy path in use.
-pub fn migrate_legacy_dirs() {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
-        return;
-    };
-    migrate_in(&home);
-}
-
-fn migrate_in(home: &Path) {
-    for base in ["Library/Application Support", "Library/Logs"] {
-        let legacy = home.join(base).join(LEGACY_APP_DIR);
-        let current = home.join(base).join(APP_DIR);
-        if legacy.is_dir() && !current.exists() {
-            let _ = std::fs::rename(&legacy, &current);
-        }
-    }
-}
-
-/// Reads `MIMI_<suffix>`, falling back to the pre-rename `FLASHCAT_<suffix>`
-/// spelling so existing shell profiles and CI jobs keep working.
-pub fn env_compat(suffix: &str) -> Option<std::ffi::OsString> {
-    let suffix = suffix.to_ascii_uppercase();
-    ["MIMI_", "FLASHCAT_"]
-        .iter()
-        .filter_map(|prefix| std::env::var_os(format!("{prefix}{suffix}")))
-        .find(|value| !value.is_empty())
+/// Reads `MIMI_<suffix>`; one place decides the prefix every override shares.
+pub fn env_var(suffix: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(format!("MIMI_{}", suffix.to_ascii_uppercase()))
+        .filter(|value| !value.is_empty())
 }
 
 /// Same lookup with a lossy `String`, for endpoints and tokens.
-pub fn env_compat_string(suffix: &str) -> Option<String> {
-    env_compat(suffix).map(|value| value.to_string_lossy().into_owned())
+pub fn env_var_string(suffix: &str) -> Option<String> {
+    env_var(suffix).map(|value| value.to_string_lossy().into_owned())
 }
 
 /// `repo` may arrive as `owner/name:variant`; only the repository part takes
@@ -264,51 +216,6 @@ fn normalize(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn migration_moves_both_directories_once() {
-        let home = std::env::temp_dir().join(format!("mimi-home-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        for base in ["Library/Application Support", "Library/Logs"] {
-            let dir = home.join(base).join(LEGACY_APP_DIR);
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("keep.txt"), base).unwrap();
-        }
-        migrate_in(&home);
-        for base in ["Library/Application Support", "Library/Logs"] {
-            let moved = home.join(base).join(APP_DIR).join("keep.txt");
-            assert!(moved.is_file(), "{base} was not moved");
-            assert!(
-                !home.join(base).join(LEGACY_APP_DIR).exists(),
-                "{base} left behind"
-            );
-        }
-        // Idempotent: a second launch must not clobber the migrated folder.
-        migrate_in(&home);
-        assert!(home
-            .join("Library/Logs")
-            .join(APP_DIR)
-            .join("keep.txt")
-            .is_file());
-        let _ = std::fs::remove_dir_all(&home);
-    }
-
-    #[test]
-    fn legacy_directory_is_used_until_migrated() {
-        let root = std::env::temp_dir().join(format!("mimi-paths-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let base = "Library/Application Support";
-        assert_eq!(app_dir(&root, base), root.join(base).join(APP_DIR));
-        std::fs::create_dir_all(root.join(base).join(LEGACY_APP_DIR)).unwrap();
-        assert_eq!(app_dir(&root, base), root.join(base).join(LEGACY_APP_DIR));
-        std::fs::rename(
-            root.join(base).join(LEGACY_APP_DIR),
-            root.join(base).join(APP_DIR),
-        )
-        .unwrap();
-        assert_eq!(app_dir(&root, base), root.join(base).join(APP_DIR));
-        let _ = std::fs::remove_dir_all(&root);
-    }
 
     #[test]
     fn folder_names_are_flat_and_stable() {

@@ -97,7 +97,7 @@ async function main() {
     page.on("pageerror", (error) => problems.push(`${shot.name}: pageerror ${error.message}`));
     const fixtures = buildFixtures({ theme: shot.theme, page: shot.page, version });
     await page.addInitScript({
-      content: `window.__FLASHCAT_FIXTURES__ = ${JSON.stringify(fixtures)};\n${bridgeSource}`,
+      content: `window.__MIMI_FIXTURES__ = ${JSON.stringify(fixtures)};\n${bridgeSource}`,
     });
     await page.goto("http://127.0.0.1:4823/", { waitUntil: "networkidle" });
     // 等启动完成（loading 消失）+ 数字补间与每秒一拍稳定下来。
@@ -105,7 +105,7 @@ async function main() {
     await page.waitForTimeout(1400);
 
     const unknown = await page.evaluate(() =>
-      window.__FLASHCAT_MOCK__ ? [...window.__FLASHCAT_MOCK__.unknown] : ["bridge missing"],
+      window.__MIMI_MOCK__ ? [...window.__MIMI_MOCK__.unknown] : ["bridge missing"],
     );
     if (unknown.length > 0) problems.push(`${shot.name}: unhandled commands ${unknown.join(", ")}`);
 

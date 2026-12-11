@@ -2,7 +2,7 @@
 // Playwright 浏览器里跑起来。`@tauri-apps/api` 只依赖
 // `window.__TAURI_INTERNALS__` 上的 invoke / transformCallback /
 // convertFileSrc / metadata，这里逐一实现；命令路由到 fixtures.mjs 生成的
-// 数据，未登记的命令记进 `window.__FLASHCAT_MOCK__.unknown` 并返回 null，
+// 数据，未登记的命令记进 `window.__MIMI_MOCK__.unknown` 并返回 null，
 // 渲染脚本会把它们报出来，缺哪个补哪个。
 //
 // 另注入一组 macOS 红绿灯：真实窗口里它们由系统绘制（titleBarStyle
@@ -10,7 +10,7 @@
 // 让渲染图和真机窗口一致。它们只是窗口装饰，不是应用 UI。
 
 (() => {
-  const fixtures = window.__FLASHCAT_FIXTURES__ ?? {};
+  const fixtures = window.__MIMI_FIXTURES__ ?? {};
   const snapshot = fixtures.snapshot ?? {};
 
   const callbacks = new Map();
@@ -73,7 +73,7 @@
     invoke(command, args) {
       const route = routes[command];
       if (route) return Promise.resolve(route(args));
-      window.__FLASHCAT_MOCK__.unknown.add(command);
+      window.__MIMI_MOCK__.unknown.add(command);
       console.warn(`[flashcat-mock] unhandled command: ${command}`);
       return Promise.resolve(null);
     },
@@ -90,22 +90,22 @@
     },
   };
 
-  window.__FLASHCAT_MOCK__ = { unknown: new Set(), commands: Object.keys(routes) };
+  window.__MIMI_MOCK__ = { unknown: new Set(), commands: Object.keys(routes) };
 
   // macOS 红绿灯（系统窗口装饰的替身）。
   const style = document.createElement("style");
   style.textContent = `
-    .flashcat-os-lights {
+    .mimi-os-lights {
       position: fixed; left: 18px; top: 20px; z-index: 9999;
       display: flex; gap: 8px; pointer-events: none;
     }
-    .flashcat-os-lights span {
+    .mimi-os-lights span {
       width: 12px; height: 12px; border-radius: 50%;
       box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);
     }
   `;
   const lights = document.createElement("div");
-  lights.className = "flashcat-os-lights";
+  lights.className = "mimi-os-lights";
   lights.setAttribute("aria-hidden", "true");
   for (const color of ["#ff5f57", "#febc2e", "#28c840"]) {
     const dot = document.createElement("span");

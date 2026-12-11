@@ -6,8 +6,6 @@ SPLASH_VERSION ?= 1.7.5
 
 INSTALLED_APP := /Applications/MIMI.app
 APP_BUNDLE := src-tauri/target/release/bundle/macos/MIMI.app
-# 改名前的旧安装（legacy）；卸载时一并删除。
-LEGACY_INSTALLED_APP := /Applications/flashCat.app
 
 # `cargo` is installed through rustup but is not on PATH in non-login shells.
 RUST_BIN ?= $(shell ls -d $(HOME)/.rustup/toolchains/stable-* 2>/dev/null | head -1)/bin
@@ -65,7 +63,6 @@ run:
 uninstall:
 	@for pid in $$(pgrep -f "$(INSTALLED_APP)/Contents/MacOS/" || true); do kill "$$pid"; done
 	@if [ -e "$(INSTALLED_APP)" ]; then rm -rf "$(INSTALLED_APP)"; echo "removed $(INSTALLED_APP)"; else echo "nothing installed"; fi
-	@if [ -e "$(LEGACY_INSTALLED_APP)" ]; then rm -rf "$(LEGACY_INSTALLED_APP)"; echo "removed legacy $(LEGACY_INSTALLED_APP)"; fi
 	@rm -rf /Applications/.mimi-previous-*.app
 
 ## Unpack the vendored splash release into an installable runtime pack.

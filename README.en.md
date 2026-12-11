@@ -117,7 +117,7 @@ rex split -b "$REX_BLOCK" --split=right --ratio 35 -- mimi top
 claude mcp add mimi -- mimi mcp
 ```
 
-Credentials come from `.../MIMI/control.json`; `MIMI_CONTROL_URL` and `MIMI_CONTROL_TOKEN` override them (the legacy `FLASHCAT_CONTROL_URL` / `FLASHCAT_CONTROL_TOKEN` are still read). The control API still listens on `127.0.0.1` only.
+Credentials come from `.../MIMI/control.json`; `MIMI_CONTROL_URL` and `MIMI_CONTROL_TOKEN` override them. The control API still listens on `127.0.0.1` only.
 
 ## Data and logs
 
@@ -130,8 +130,6 @@ Credentials come from `.../MIMI/control.json`; `MIMI_CONTROL_URL` and `MIMI_CONT
 | Engine pack archives | `.../MIMI/packs` |
 | Control credentials | `.../MIMI/control.json` (0600) |
 | Logs | `~/Library/Logs/MIMI` |
-
-Upgrading from flashCat? On first launch the `flashCat` folders are renamed in place to `MIMI`; models, conversations and installed engines are kept — nothing needs re-downloading.
 
 ## FAQ
 

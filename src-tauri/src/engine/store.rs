@@ -60,14 +60,14 @@ impl InstalledPacks {
         let mut result = Self::default();
         let mut seen: Vec<PathBuf> = Vec::new();
 
-        if let Some(extra) = crate::paths::env_compat("ENGINE_PACKS_DIR") {
+        if let Some(extra) = crate::paths::env_var("ENGINE_PACKS_DIR") {
             result.scan_root(Path::new(&extra), "override", true, &mut seen);
         }
         result.scan_root(&paths.engines_dir(), "user", true, &mut seen);
 
         // Checkout builds can point the scanner at vendor/engines explicitly;
         // the shipped app must not treat build artefacts as installed packs.
-        if let Some(vendor) = crate::paths::env_compat("VENDOR_DIR") {
+        if let Some(vendor) = crate::paths::env_var("VENDOR_DIR") {
             result.scan_root(
                 Path::new(&vendor).join("engines").as_path(),
                 "vendor",

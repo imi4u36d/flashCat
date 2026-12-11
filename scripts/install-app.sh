@@ -11,8 +11,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PREFIX="${PREFIX:-/Applications}"
 TARGET="$PREFIX/MIMI.app"
-# 改名前的旧安装（legacy）；安装结束时一并删除。
-LEGACY="$PREFIX/flashCat.app"
 
 # LaunchServices keeps an entry per bundle path, not per identifier. Two copies
 # of com.zhuo.mimi on disk (the installed app plus a staging build) let
@@ -40,7 +38,6 @@ fi
 echo "==> Stop running MIMI instances"
 pids="$(pgrep -f "$APP/Contents/MacOS/" || true)"
 pids="$pids $(pgrep -f "$TARGET/Contents/MacOS/" || true)"
-pids="$pids $(pgrep -f "$LEGACY/Contents/MacOS/" || true)"
 if [ -n "${pids// /}" ]; then
     kill $pids 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -122,12 +119,6 @@ for old in "$PREFIX"/.mimi-previous-*.app; do
     "$LSREGISTER" -u "$old" >/dev/null 2>&1 || true
     rm -rf "$old" 2>/dev/null || echo "note: could not remove old backup $old"
 done
-# 删除改名前的旧安装（legacy flashCat.app），避免机器上残留两份。
-if [ -e "$LEGACY" ]; then
-    "$LSREGISTER" -u "$LEGACY" >/dev/null 2>&1 || true
-    rm -rf "$LEGACY" 2>/dev/null || echo "note: could not remove legacy install $LEGACY"
-fi
-
 if [ "${LAUNCH:-0}" = "1" ]; then
     open "$TARGET"
     sleep 4

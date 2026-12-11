@@ -255,7 +255,7 @@ elapsed "$T"
 # binaries, not the host we happened to build on.
 step "Verifying the deployment target"
 T=$(date +%s)
-"$PY" - "$MIN_MACOS" "$PACK_STAGING" <<'PYEOF'
+"$PY" - "$MIN_MACOS" "$PACK_STAGING" "$WORK/min-macos" <<'PYEOF'
 import glob, os, re, subprocess, sys
 
 target = tuple(int(part) for part in sys.argv[1].split("."))
@@ -292,19 +292,28 @@ engine = glob.glob(os.path.join(site, "mtplx", "_engine*.so"))
 assert engine, "mtplx._engine was not installed"
 paths = engine + glob.glob(os.path.join(pack, "cache", "_paged_ops-*.so")) \
     + glob.glob(os.path.join(site, "mlx", "lib", "*.dylib"))
-bad = []
+rows, missing, required = [], [], target
 for path in paths:
     found = minos(path)
     if found is None:
-        bad.append(f"{path}: no LC_BUILD_VERSION")
-    elif found > target:
-        bad.append(f"{path}: minos {found[0]}.{found[1]} > {sys.argv[1]}")
-if bad:
-    raise SystemExit("deployment target check failed:\n  " + "\n  ".join(bad))
-for path in paths:
-    found = minos(path)
-    print(f"    {os.path.basename(path)}: macOS {found[0]}.{found[1]}")
+        missing.append(path)
+        continue
+    rows.append((os.path.basename(path), found))
+    required = max(required, found)
+if missing:
+    raise SystemExit("no LC_BUILD_VERSION in:\n  " + "\n  ".join(missing))
+for name, found in rows:
+    print(f"    {name}: macOS {found[0]}.{found[1]}")
+# The pinned mlx links a newer SDK than its own wheel tag claims (tag
+# macosx_26_0, minos 26.2). The manifest must describe the binaries, so the
+# declared target follows them instead of failing the build.
+if required > target:
+    print(f"    binaries need macOS {required[0]}.{required[1]}; "
+          f"declared minMacOS raised from {sys.argv[1]}")
+with open(sys.argv[3], "w", encoding="utf-8") as handle:
+    handle.write(f"{required[0]}.{required[1]}")
 PYEOF
+MIN_MACOS="$(cat "$WORK/min-macos")"
 elapsed "$T"
 
 # --------------------------------------------------------------- 4. manifest.json

@@ -27,7 +27,7 @@ pack 的统一形状是 `vendor/engines/<engine-id>/<version>/`。入口可以�
 | mlx-serve | 官方 `mlx-serve-bin-macos-arm64.tar.gz` | 无 Python | 上游 CI 已用 Zig + MLX 26.2/NAX 从源码构建；只有要改上游构建参数时才本地重编译 |
 
 - **源码优先，按目标 macOS 编译。** `build-*-pack.sh` 默认从上游 tag 解析 commit、下载源码并编译；`--min-macos` 显式决定 deployment target（缺省取构建机主版本）。`--from-wheel` / `--from-tarball` 是机器没有 Xcode 时的回退。MLX 每个 macOS 世代发不同的 wheel，脚本按目标平台重新下载，而不是让 uv 按构建机挑最新。
-- **`minMacOS` 必须描述二进制，而不是构建机。** 构建末尾用 `vtool` 检查 `mlx` wheel tag、自定义 kernel 和原生扩展的 `minos`；任何一项高于 `--min-macos` 都直接失败，避免再次出现「manifest 写 15.0、实际只有 27.0 能加载」。
+- **`minMacOS` 必须描述二进制，而不是构建机。** 构建末尾用 `vtool` 检查 `mlx` wheel tag、自定义 kernel 和原生扩展的 `minos`；wheel tag 高于 `--min-macos` 说明下载到了错误平台代次的轮子，直接失败；二进制 `minos` 更高（上游把 26.0 的 tag 配 26.2 的二进制）则把声明的 `minMacOS` 抬到实际值，避免再次出现「manifest 写 15.0、实际只有 27.0 能加载」。
 - **构建从上游拉源码，应用从我们的 release 拉 pack。** 两者不矛盾：上游不发布 flashCat 的 `manifest.json` 布局——omlx 只发 GUI DMG 和 wheel，mtplx 只发 PyPI 包，splash 的发行包需要再补 flashCat 的 serve 包装，mlx-serve 只发签名 CLI。把 CPython、依赖和引擎拼成可校验的 tar.gz 是发布链的工作；应用侧只认这个 pack 和它的 SHA-256。
 - **mlx 版本钉死决定缓存指纹。** mtplx 的 `mlx` / `mlx-metal` / `mlx-lm` / `nanobind` 必须钉住版本——mlx 版本会改变原生扩展的缓存指纹，浮动的依赖会让「构建期编译好、运行期免编译」这一招失效。
 - **omlx 的 wheel 回退仍校验上游 sha256。** `--from-wheel` 直接下载 release 资产，并对照 GitHub release API 给出的 assets digest 校验；也允许 `--sha256` 手工指定。

@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### 引擎 pack
+
+- **`minMacOS` 跟随二进制，不再让构建失败。** 上游把 `macosx_26_0` 的 mlx wheel
+  编成 `minos 26.2`，MTPLX 3.0.0 的 pack 因此卡在部署目标校验上；现在 `vtool`
+  查出更高 `minos` 时把清单里的 `minMacOS` 抬到实际值（如 `26.2`）并打印一行，
+  wheel tag 高于目标仍按取错平台代次直接失败。
+- **Actions 升到 Node 24 运行时。** `actions/checkout` 与 `actions/setup-node`
+  从 v4 升到 v7，去掉「Node.js 20 is deprecated」警告。
+
 ### 概览
 
 - **token 读数按量级进位。** 近 7 日活跃合计不再写成 `676554.1K tok`，超过

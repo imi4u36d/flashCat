@@ -364,7 +364,7 @@ elapsed "$T"
 # kernels inherit MACOSX_DEPLOYMENT_TARGET.
 step "Verifying the deployment target"
 T=$(date +%s)
-"$PY" - "$MIN_MACOS" <<'PYEOF'
+"$PY" - "$MIN_MACOS" "$WORK/min-macos" <<'PYEOF'
 import glob, os, re, subprocess, sys
 
 target = tuple(int(part) for part in sys.argv[1].split("."))
@@ -405,17 +405,26 @@ for path in wheels:
 paths = glob.glob(os.path.join(site, "omlx", "custom_kernels", "**", "_ext*.so"), recursive=True)
 paths += glob.glob(os.path.join(site, "mlx", "lib", "*.dylib"))
 assert paths, "no native extensions found"
-bad = []
+rows, missing, required = [], [], target
 for path in paths:
     found = minos(path)
     if found is None:
-        bad.append(f"{path}: no LC_BUILD_VERSION")
-    elif found > target:
-        bad.append(f"{path}: minos {found[0]}.{found[1]} > {sys.argv[1]}")
-if bad:
-    raise SystemExit("deployment target check failed:\n  " + "\n  ".join(bad))
-kernels = sorted({minos(path) for path in paths if "custom_kernels" in path})
+        missing.append(path)
+        continue
+    rows.append((path, found))
+    required = max(required, found)
+if missing:
+    raise SystemExit("no LC_BUILD_VERSION in:\n  " + "\n  ".join(missing))
+kernels = sorted({found for path, found in rows if "custom_kernels" in path})
 print("    kernels minos: " + ", ".join(f"{value[0]}.{value[1]}" for value in kernels))
+# mlx wheels link a newer SDK than their own tag claims (tag macosx_26_0,
+# minos 26.2). The manifest must describe the binaries, so the declared target
+# follows them instead of failing the build.
+if required > target:
+    print(f"    binaries need macOS {required[0]}.{required[1]}; "
+          f"declared minMacOS raised from {sys.argv[1]}")
+with open(sys.argv[2], "w", encoding="utf-8") as handle:
+    handle.write(f"{required[0]}.{required[1]}")
 
 nax = glob.glob(os.path.join(site, "omlx", "custom_kernels", "quant_matmul", "*_nax.metallib"))
 print(f"    NAX metallib: {'yes' if nax else 'no'}")

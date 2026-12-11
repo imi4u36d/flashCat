@@ -62,7 +62,9 @@ scripts/engines/lib-pack-selftest.sh    # lib 自身的行为回归（29 个用�
   用 oMLX 自带的 torch stub，不装真 torch）。带 `tokenization_*.py` 自定义代码的
   模型即使不走向导语法，也会被 transformers 的自定义代码检查要求这两个包。
 - **manifest 的 `minMacOS` 必须与二进制一致。** 构建末尾用 `vtool` 检查 MLX wheel
-  tag、自定义 kernel 和原生扩展的 `minos`；任何一项高于目标都直接失败。
+  tag、自定义 kernel 和原生扩展的 `minos`：wheel tag 高于目标说明 uv 取错了平台
+  代次，直接失败；二进制的 `minos` 更高（上游把 `macosx_26_0` 的 wheel 编成
+  26.2）则把声明的 `minMacOS` 抬到它们的实际值并打印出来。
 - pack **不可移动**：`_paged_ops` 的 rpath 是绝对路径，安装位置必须含版本号。
 - MLX-Serve 只使用上游签名 CLI tarball，不接 DMG；上游 release 已用
   Zig + MLX 26.2/NAX 从源码构建，运行时是原生二进制，无 Python。

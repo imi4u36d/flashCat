@@ -87,6 +87,10 @@ export function OverviewPage() {
 
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null);
   const [metricsAtMs, setMetricsAtMs] = useState<number>(() => Date.now());
+  const [systemMemory, setSystemMemory] = useState<{
+    usedBytes: number;
+    totalBytes: number;
+  } | null>(null);
   const [prefillSeries, setPrefillSeries] = useState<SparkPoint[]>([]);
   const [decodeSeries, setDecodeSeries] = useState<SparkPoint[]>([]);
   const [filter, setFilter] = useState<RequestFilter>("all");
@@ -178,6 +182,26 @@ export function OverviewPage() {
       window.clearInterval(timer);
     };
   }, [running]);
+
+  // 系统内存占用：内存卡的主数字是整机实际占用 / 总内存，与引擎生命周期
+  // 无关，跟米器同一秒一拍独立轮询。
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const next = await api.systemMemory();
+        if (alive) setSystemMemory(next);
+      } catch {
+        // 瞬时探测失败无害；保留上一份读数。
+      }
+    };
+    void tick();
+    const timer = window.setInterval(tick, METRICS_POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   const live: MetricsSnapshot = metrics ??
     snapshotMetrics ?? {
@@ -498,13 +522,11 @@ export function OverviewPage() {
   };
 
   const memoryBytes = running ? (runtime?.memoryBytes ?? null) : null;
-  const totalMem = runtime?.unifiedMemoryBytes || hardware.memoryBytes;
+  const totalMem = systemMemory?.totalBytes || hardware.memoryBytes;
   const memoryFraction =
-    memoryBytes && totalMem > 0 ? Math.min(1, memoryBytes / totalMem) : 0;
-  const peakFraction =
-    running && runtime?.peakMemoryBytes && totalMem > 0
-      ? Math.min(1, runtime.peakMemoryBytes / totalMem)
-      : null;
+    systemMemory && totalMem > 0
+      ? Math.min(1, systemMemory.usedBytes / totalMem)
+      : 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -887,7 +909,7 @@ export function OverviewPage() {
 
           </section>
 
-          {/* 内存占用 */}
+          {/* 内存占用：主数字为整机实际占用 / 总内存，小字为引擎占用 */}
           <section
             className="overview-card flex min-h-0 flex-col justify-between rounded-[14px] px-4 py-3"
           >
@@ -898,10 +920,10 @@ export function OverviewPage() {
                   <span
                     className={cx(
                       "num text-[24px] leading-none font-semibold tracking-[-0.03em]",
-                      memoryBytes ? "text-ink" : "text-ink3",
+                      systemMemory ? "text-ink" : "text-ink3",
                     )}
                   >
-                    {memoryBytes ? memory(memoryBytes) : "—"}
+                    {systemMemory ? memory(systemMemory.usedBytes) : "—"}
                   </span>
                   {totalMem > 0 ? (
                     <span className="num text-[11.5px] font-medium text-ink3">
@@ -909,9 +931,9 @@ export function OverviewPage() {
                     </span>
                   ) : null}
                 </div>
-                {running && runtime?.peakMemoryBytes ? (
+                {running && memoryBytes ? (
                   <div className="num mt-1 text-[10.5px] text-ink3">
-                    {t("overview.peakMemory", { value: memory(runtime.peakMemoryBytes) })}
+                    {t("overview.engineMemoryUsage", { value: memory(memoryBytes) })}
                   </div>
                 ) : null}
               </div>
@@ -920,14 +942,9 @@ export function OverviewPage() {
                 color={accent}
                 size={46}
                 label={
-                  memoryBytes && totalMem > 0
+                  systemMemory && totalMem > 0
                     ? `${Math.round(memoryFraction * 100)}`
                     : "—"
-                }
-                marker={
-                  peakFraction !== null && peakFraction > memoryFraction
-                    ? peakFraction
-                    : undefined
                 }
               />
             </div>
@@ -1144,21 +1161,17 @@ function ShareRing({
   color,
   size = 46,
   label,
-  marker,
 }: {
   share: number;
   color: string;
   size?: number;
   label: string;
-  marker?: number;
 }) {
   const clamped = Math.max(0, Math.min(1, share));
   const strokeWidth = 4;
   const radius = (size - strokeWidth) / 2 - 1;
   const circumference = 2 * Math.PI * radius;
   const center = size / 2;
-  const markerAngle =
-    marker === undefined ? null : Math.max(0, Math.min(1, marker)) * 2 * Math.PI;
   return (
     <span
       className="relative inline-flex shrink-0 items-center justify-center"
@@ -1190,15 +1203,6 @@ function ShareRing({
             strokeLinecap="round"
             strokeDasharray={`${clamped * circumference} ${circumference}`}
             className="transition-[stroke-dasharray] duration-500 ease-[var(--ease-spring)]"
-          />
-        ) : null}
-        {markerAngle !== null ? (
-          <circle
-            cx={center + radius * Math.cos(markerAngle)}
-            cy={center + radius * Math.sin(markerAngle)}
-            r={2.2}
-            fill="var(--ink3)"
-            opacity={0.6}
           />
         ) : null}
       </svg>

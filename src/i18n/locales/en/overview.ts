@@ -24,7 +24,7 @@ export default {
   contextUsage: "Context usage",
   unoccupied: "Unused",
   memoryUsage: "Memory usage",
-  peakMemory: "Peak {{value}}",
+  engineMemoryUsage: "Engine usage {{value}}",
   kvCache: "KV cache",
   live: "Live",
   // Active sessions

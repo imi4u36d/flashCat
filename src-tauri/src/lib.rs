@@ -214,6 +214,7 @@ pub fn run() {
             commands::refresh,
             commands::app_info,
             commands::hardware_info,
+            commands::system_memory_usage,
             commands::update_settings,
             commands::hub_search,
             commands::hub_repo,

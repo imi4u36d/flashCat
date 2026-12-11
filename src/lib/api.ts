@@ -62,6 +62,9 @@ export const api = {
       "app_info",
     ),
 
+  systemMemory: () =>
+    call<{ usedBytes: number; totalBytes: number }>("system_memory_usage"),
+
   updateSettings: (settings: Settings) =>
     call<Settings>("update_settings", { settings }),
 

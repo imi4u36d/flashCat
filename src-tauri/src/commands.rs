@@ -13,7 +13,7 @@ use crate::engine::manifest::Tuning;
 use crate::engine::runtime::EngineRuntimeView;
 use crate::engine::store::EngineConfig;
 use crate::logs::LogLine;
-use crate::models::{Hardware, ModelRow};
+use crate::models::{Hardware, ModelRow, SystemMemoryUsage};
 use crate::settings::Settings;
 use crate::state::{AppSnapshot, AppState, EngineView};
 use crate::workspaces::Workspace;
@@ -49,6 +49,11 @@ pub fn app_info(state: Shared<'_>) -> serde_json::Value {
 #[tauri::command]
 pub fn hardware_info() -> Hardware {
     crate::models::hardware()
+}
+
+#[tauri::command]
+pub fn system_memory_usage() -> SystemMemoryUsage {
+    crate::models::system_memory_usage()
 }
 
 #[tauri::command]

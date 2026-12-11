@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-//! Persona presets for flashCat.
+//! Persona presets for MIMI.
 //!
 //! Stores built-in and user-defined personas in `personas.json`. Each persona
 //! provides a system prompt plus optional thinking and sampling overrides that
@@ -1005,7 +1005,7 @@ pub fn persist_identity_image(paths: &Paths, source_path: &str) -> Result<String
 }
 
 /// Security-fenced image persistence for AI tool calls: only images inside
-/// flashCat's support directory or the current turn's user attachments can be
+/// MIMI's support directory or the current turn's user attachments can be
 /// promoted to portrait evidence.
 pub fn persist_tool_identity_image(
     paths: &Paths,
@@ -1190,7 +1190,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": TOOL_LIST,
-                "description": "查看 flashCat 里已有的人格预设列表，或按 id/名称查看某个人格的完整提示词与参数配置。修改人格前先调用此工具。",
+                "description": "查看 MIMI 里已有的人格预设列表，或按 id/名称查看某个人格的完整提示词与参数配置。修改人格前先调用此工具。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -1210,7 +1210,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": TOOL_CREATE,
-                "description": "在 flashCat 中新建一个自定义人格预设，并可立即应用到当前对话或设为新对话默认人格。",
+                "description": "在 MIMI 中新建一个自定义人格预设，并可立即应用到当前对话或设为新对话默认人格。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -1265,7 +1265,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": TOOL_UPDATE,
-                "description": "修改 flashCat 中已有的人格预设（内置或自定义均可）。支持只传要修改的字段；修改前建议先用 persona.list 读取现有内容。",
+                "description": "修改 MIMI 中已有的人格预设（内置或自定义均可）。支持只传要修改的字段；修改前建议先用 persona.list 读取现有内容。",
                 "parameters": {
                     "type": "object",
                     "properties": {

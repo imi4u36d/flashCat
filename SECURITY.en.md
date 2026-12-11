@@ -5,7 +5,7 @@
 ## Reporting a vulnerability
 
 Please do not open a public issue. Use GitHub's
-[Private vulnerability reporting](https://github.com/imi4u36d/flashCat/security/advisories/new),
+[Private vulnerability reporting](https://github.com/imi4u36d/mimi/security/advisories/new),
 or email the maintainer (see the repository commits).
 
 Include the affected version, reproduction steps, and impact (can it read local
@@ -34,7 +34,7 @@ A few design decisions explain most "findings":
 4. **The UI loads bundled assets only.** The frontend loads only assets bundled
    with the app, and app events are emitted to the main webview only. Remote
    metadata such as model cards is rendered as Markdown text without executing
-   inline HTML. Local images go through the asset protocol, scoped to the flashCat
+   inline HTML. Local images go through the asset protocol, scoped to the Mimi
    support and temporary directories. The frontend can call only the Tauri commands
    registered in `commands.rs`.
 
@@ -48,7 +48,7 @@ A few design decisions explain most "findings":
   markup or loads remote scripts is a valid finding.
 - **Downloaded packs and models are untrusted data.** sha256 proves transport
   integrity, not the intentions of the packager or model author. Memory-safety bugs
-  in an engine parsing model files belong upstream; flashCat's filtering,
+  in an engine parsing model files belong upstream; Mimi's filtering,
   installation, and launch logic belong to us.
 - **Engine logs are untrusted input.** They come from engine stdout, appear in the
   log page, and feed status parsing. They must never be executed as commands or

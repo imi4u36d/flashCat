@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Collect the `.release.json` files produced by make-pack-release.sh into the
-# pack index the app reads (FLASHCAT_PACK_INDEX_URL, or the copy bundled in
-# flashCat.app/Contents/Resources/pack-index.json).
+# pack index the app reads (MIMI_PACK_INDEX_URL, or the copy bundled in
+# MIMI.app/Contents/Resources/pack-index.json).
 #
 #   scripts/engines/make-pack-index.sh
 #   scripts/engines/make-pack-index.sh --packs vendor/packs --base-url https://host/packs

@@ -4,13 +4,18 @@
 
 ## [Unreleased]
 
+### 更名
+
+- **App 由 flashCat 更名为咪咪（MIMI）。** 仓库改名 `imi4u36d/mimi`，bundle id 改为 `com.zhuo.mimi`，应用名、窗口标题与安装包（`MIMI-<版本>.dmg`）同步更新；终端命令 `flashcat` 随改为 `mimi`。
+- **数据目录自动迁移，老用户无需重下。** 首次启动时 `~/Library/Application Support/flashCat` 与 `~/Library/Logs/flashCat` 原地重命名为 `MIMI`；已装引擎、模型权重、对话与设置全部保留，重命名失败时继续读旧目录。
+
 ### 终端与 MCP
 
-- **`flashcat top`：概览页进终端。** `cli/` 新增同名命令，每秒读取控制接口，渲染
+- **`mimi top`：概览页进终端。** `cli/` 新增同名命令，每秒读取控制接口，渲染
   引擎状态、预填充/解码读数与 60 秒曲线、上下文/内存/KV、进行中请求、最近请求
   与今日用量；`--once` 输出一帧，适合脚本与日志。rex 里
-  `rex window new flashCat -- flashcat top` 即得一屏。
-- **`flashcat mcp`：把控制接口交给 agent。** stdio MCP 服务器，工具覆盖状态、
+  `rex window new MIMI -- mimi top` 即得一屏。
+- **`mimi mcp`：把控制接口交给 agent。** stdio MCP 服务器，工具覆盖状态、
   指标、引擎启停、模型切换、日志、自检、网关与设置；凭据沿用 `control.json`，
   不新开端口。
 - **控制接口补齐概览读数。** 新增 `GET /v1/metrics`（与桌面端 `metrics` 命令同一份

@@ -129,7 +129,7 @@ def latest_release(repo):
 
 
 def main():
-    repo = os.environ.get("GITHUB_REPOSITORY", "imi4u36d/flashCat")
+    repo = os.environ.get("GITHUB_REPOSITORY", "imi4u36d/mimi")
     release = os.environ.get("PACKS_RELEASE", "packs")
     force = os.environ.get("FORCE") == "1"
 

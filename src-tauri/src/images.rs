@@ -567,9 +567,7 @@ pub async fn generate_with_options(
         .filter(|value| *value > 0)
         .unwrap_or_else(random_seed);
     let size = sanitize_size(Some(options.size));
-    let meter = state
-        .meter
-        .start(&engine, &model.id, "image", "flashCat", None);
+    let meter = state.meter.start(&engine, &model.id, "image", "MIMI", None);
     let result = request_images(
         state,
         port,

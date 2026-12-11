@@ -1026,7 +1026,7 @@ function stateText(state: string): string {
 ///   live in `engines.json` and land on the next launch.
 ///
 /// Sampling defaults are in neither path: every engine resolves them as "the
-/// request wins" and flashCat's gateway sends all six on every request, so a
+/// request wins" and MIMI's gateway sends all six on every request, so a
 /// per-model value could never take effect. See docs/model-settings.md.
 function ModelSettingsModal({
   target,
@@ -1304,7 +1304,7 @@ function ModelSettingsModal({
             </SettingGroup>
 
             {/* Sampling defaults are deliberately absent. oMLX resolves them as
-                request > model > global, and flashCat's gateway sends all six on
+                request > model > global, and MIMI's gateway sends all six on
                 every request (chat.rs and gateway.rs), so a per-model value here
                 could never win. See docs/model-settings.md. */}
             <SettingGroup

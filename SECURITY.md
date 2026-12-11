@@ -4,7 +4,7 @@
 
 ## 报告漏洞
 
-请不要开公开 issue。用 GitHub 的 [Private vulnerability reporting](https://github.com/imi4u36d/flashCat/security/advisories/new)，或邮件联系维护者（见仓库 commits）。
+请不要开公开 issue。用 GitHub 的 [Private vulnerability reporting](https://github.com/imi4u36d/mimi/security/advisories/new)，或邮件联系维护者（见仓库 commits）。
 
 请在报告里说明：受影响的版本、复现步骤、影响面（能否读到本机文件 / 能否执行命令 / 能否让应用崩溃）。
 
@@ -24,7 +24,7 @@
    接受 `Authorization: Bearer`；`control.json` 权限 0600（`src-tauri/src/control.rs:124`）。
 4. **界面只加载打包资源。** 界面只加载打包进应用的前端资源；应用事件只发给主 webview。
    模型卡等远程元数据只作为 Markdown 文本渲染，不执行内联 HTML。本地图片通过 asset
-   协议读取，作用域限定在 flashCat 支持目录与临时目录。前端能调用的能力仅限
+   协议读取，作用域限定在咪咪支持目录与临时目录。前端能调用的能力仅限
    `commands.rs` 注册的 Tauri 命令。
 
 ## 已知的攻击面（欢迎针对这几条报告）
@@ -34,7 +34,7 @@
 - **模型卡、仓库元数据与文件名是不可信输入。** 它们会进入界面并参与路径拼接；任何能
   执行远程标记或加载远程脚本的路径都是有效漏洞。
 - **下载的 pack 与模型是不可信数据。** sha256 只证明传输完整性，不证明打包者与模型
-  作者的意图；引擎解析模型文件时的内存安全问题归上游，flashCat 的过滤、安装与启动
+  作者的意图；引擎解析模型文件时的内存安全问题归上游，咪咪的过滤、安装与启动
   逻辑归我们。
 - **引擎日志是不可信输入。** 日志来自引擎 stdout，会进日志页并参与状态解析，绝不能被
   当作命令执行，或被拼进 shell。

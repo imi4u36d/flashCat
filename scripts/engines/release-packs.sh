@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-REPO="${PACK_REPO:-imi4u36d/flashCat}"
+REPO="${PACK_REPO:-imi4u36d/mimi}"
 RELEASE="${PACKS_RELEASE:-packs}"
 INDEX="$ROOT/pack-index.json"
 PACKS="$ROOT/vendor/packs"
@@ -24,7 +24,7 @@ echo "==> ensuring release $RELEASE exists"
 gh release view "$RELEASE" --repo "$REPO" >/dev/null 2>&1 || \
   gh release create "$RELEASE" --repo "$REPO" --latest=false \
     --title "引擎运行时 pack 归档" \
-    --notes "flashCat 引擎运行时的 pack 归档与索引；应用安装前会校验 SHA-256。此 release 不参与应用版本更新。" || \
+    --notes "MIMI 引擎运行时的 pack 归档与索引；应用安装前会校验 SHA-256。此 release 不参与应用版本更新。" || \
   gh release view "$RELEASE" --repo "$REPO" >/dev/null
 
 EXISTING="$(gh release view "$RELEASE" --repo "$REPO" \

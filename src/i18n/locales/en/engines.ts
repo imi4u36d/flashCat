@@ -145,7 +145,7 @@ export default {
   prerelease: "Prerelease",
   newerThanInstalled: "Newer than installed",
   upToDate: "Up to date",
-  upstreamNoPack: "Upstream v{{version}} has no matching pack archive yet and can't be installed in-app; view the Release first and install after flashCat updates the pack index.",
+  upstreamNoPack: "Upstream v{{version}} has no matching pack archive yet and can't be installed in-app; view the Release first and install after Mimi updates the pack index.",
   cachedResult: " (cached)",
   installableVersions: "Installable versions",
   releaseCount: "{{count}}",

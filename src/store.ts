@@ -1580,7 +1580,7 @@ export const useApp = create<AppStore>((set, get) => ({
       get().applyChat(chat);
       set({ page: "chat" });
       requestAnimationFrame(() =>
-        window.dispatchEvent(new Event("flashcat:focus-composer")),
+        window.dispatchEvent(new Event("mimi:focus-composer")),
       );
     } catch (error) {
       get().toast("error", errorMessage(error));

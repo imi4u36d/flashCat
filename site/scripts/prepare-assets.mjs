@@ -1,6 +1,6 @@
 // Turns the rendered app screenshots into the web assets in public/assets.
 //
-// 1. Render from the real frontend code at the flashCat root:
+// 1. Render from the real frontend code at the mimi root:
 //      node scripts/screenshots/render.mjs            # → shots/app/*.png
 //      mkdir -p site/shots/app && cp shots/app/{overview,chat,settings}.png site/shots/app/
 // 2. Run `npm run assets` in this directory
@@ -65,7 +65,7 @@ if (existsSync(overview)) {
   </g>
   <rect x="392.5" y="78.5" width="739" height="473" rx="18" fill="none" stroke="#e2d9cf"/>
   <g clip-path="url(#icon)"><image href="data:image/png;base64,${b64(icon)}" x="72" y="176" width="72" height="72"/></g>
-  <text x="72" y="300" font-family="SF Pro Display, Helvetica Neue, ${sans}" font-size="46" font-weight="700" fill="#17130f">flashCat</text>
+  <text x="72" y="300" font-family="SF Pro Display, Helvetica Neue, ${sans}" font-size="46" font-weight="700" fill="#17130f">Mimi</text>
   <text x="72" y="350" font-family="${sans}" font-size="26" fill="#6b6259">Mac 上的本地模型控制台</text>
   <rect x="72" y="386" width="44" height="3" rx="1.5" fill="#ef5f22"/>
   <text x="72" y="436" font-family="${sans}" font-size="20" fill="#8a7f74">四个引擎 · 一个地址</text>

@@ -1,16 +1,16 @@
-<img src="src-tauri/icons/128x128.png" width="88" align="right" alt="flashCat" />
+<img src="src-tauri/icons/128x128.png" width="88" align="right" alt="咪咪" />
 
-# flashCat
+# 咪咪
 
 **Mac 上的本地大模型控制台。** 安装推理引擎、下载模型、对话，并把本机变成任何 AI 客户端都能接入的接口。模型与数据留在本机。
 
 简体中文 | [English](README.en.md)
 
-[![Release](https://img.shields.io/github/v/release/imi4u36d/flashCat?display_name=tag&style=flat-square)](https://github.com/imi4u36d/flashCat/releases/latest)
-[![macOS 12+](https://img.shields.io/badge/macOS-12.0%2B-black?style=flat-square)](https://github.com/imi4u36d/flashCat/releases/latest)
+[![Release](https://img.shields.io/github/v/release/imi4u36d/mimi?display_name=tag&style=flat-square)](https://github.com/imi4u36d/mimi/releases/latest)
+[![macOS 12+](https://img.shields.io/badge/macOS-12.0%2B-black?style=flat-square)](https://github.com/imi4u36d/mimi/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
-![flashCat 概览](https://flashxlab.com/assets/overview.webp?v=2.2.0)
+![咪咪 概览](https://flashxlab.com/assets/overview.webp?v=2.2.0)
 
 ## 能力
 
@@ -56,9 +56,9 @@
 
 ## 安装
 
-从 [Releases](https://github.com/imi4u36d/flashCat/releases/latest) 下载最新的 `.dmg`，打开后把 flashCat 拖进「应用程序」。
+从 [Releases](https://github.com/imi4u36d/mimi/releases/latest) 下载最新的 `.dmg`，打开后把咪咪拖进「应用程序」。
 
-应用使用 ad-hoc 签名，未经过 Apple 公证。首次打开若被 Gatekeeper 拦截，在 Finder 中右键 flashCat →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
+应用使用 ad-hoc 签名，未经过 Apple 公证。首次打开若被 Gatekeeper 拦截，在 Finder 中右键咪咪 →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
 ## 快速开始
 
@@ -93,45 +93,47 @@ Claude SDK 把 Base URL 填 `http://127.0.0.1:9000` 即可。模型名取自 `/v
 
 ## 终端与 MCP
 
-`cli/` 里的 `flashcat` 不动桌面应用，只读它写在本机的控制接口。
+`cli/` 里的 `mimi` 不动桌面应用，只读它写在本机的控制接口。
 
 ```bash
-make cli                       # 构建 cli/target/release/flashcat
+make cli                       # 构建 cli/target/release/mimi
 make install-cli               # 安装到 /usr/local/bin（PREFIX 可改）
 
-flashcat top                   # 实时概览：预填充/解码、上下文、内存、KV、进行中与最近请求
-flashcat top --once            # 打印一帧
-flashcat status --json         # 脚本读取 /v1/status
+mimi top                   # 实时概览：预填充/解码、上下文、内存、KV、进行中与最近请求
+mimi top --once            # 打印一帧
+mimi status --json         # 脚本读取 /v1/status
 ```
 
 在 rex 里开一屏，和编辑器并排：
 
 ```bash
-rex window new flashCat -- flashcat top
-rex split -b "$REX_BLOCK" --split=right --ratio 35 -- flashcat top
+rex window new MIMI -- mimi top
+rex split -b "$REX_BLOCK" --split=right --ratio 35 -- mimi top
 ```
 
-`flashcat mcp` 是 stdio MCP 服务器，把同一套控制接口交给 Claude Code、Codex 这类
+`mimi mcp` 是 stdio MCP 服务器，把同一套控制接口交给 Claude Code、Codex 这类
 agent：状态、指标、引擎启停、模型切换、日志、自检、网关与设置。
 
 ```bash
-claude mcp add flashcat -- flashcat mcp
+claude mcp add mimi -- mimi mcp
 ```
 
-凭据从 `.../flashCat/control.json` 读取，也可用 `FLASHCAT_CONTROL_URL` /
-`FLASHCAT_CONTROL_TOKEN` 覆盖；控制接口仍然只监听 `127.0.0.1`。
+凭据从 `.../MIMI/control.json` 读取，也可用 `MIMI_CONTROL_URL` /
+`MIMI_CONTROL_TOKEN` 覆盖（新名优先，旧名 `FLASHCAT_CONTROL_URL` / `FLASHCAT_CONTROL_TOKEN` 兼容）；控制接口仍然只监听 `127.0.0.1`。
 
 ## 数据与日志
 
 | 内容 | 位置 |
 | --- | --- |
-| 设置、对话、工作目录、授权表 | `~/Library/Application Support/flashCat` |
-| 引擎运行时 | `.../flashCat/engines/<引擎>/<版本>` |
-| 模型权重 | `.../flashCat/models/<引擎>` |
-| 公共模型目录 | `.../flashCat/shared-models` |
-| 引擎 pack 归档 | `.../flashCat/packs` |
-| 控制接口凭据 | `.../flashCat/control.json`（权限 0600） |
-| 日志 | `~/Library/Logs/flashCat` |
+| 设置、对话、工作目录、授权表 | `~/Library/Application Support/MIMI` |
+| 引擎运行时 | `.../MIMI/engines/<引擎>/<版本>` |
+| 模型权重 | `.../MIMI/models/<引擎>` |
+| 公共模型目录 | `.../MIMI/shared-models` |
+| 引擎 pack 归档 | `.../MIMI/packs` |
+| 控制接口凭据 | `.../MIMI/control.json`（权限 0600） |
+| 日志 | `~/Library/Logs/MIMI` |
+
+从旧版 flashCat 升级：首次启动时数据目录自动从 `flashCat` 重命名为 `MIMI`，模型、对话与已装引擎全部保留，无需重下。
 
 ## 常见问题
 

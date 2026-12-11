@@ -286,7 +286,7 @@ async fn status(State(state): State<ControlState>, headers: HeaderMap) -> Respon
 }
 
 /// The overview page's request meter, for clients that render their own view
-/// of it (the `flashcat top` terminal dashboard). Same document the Tauri
+/// of it (the `mimi top` terminal dashboard). Same document the Tauri
 /// `metrics` command returns.
 async fn metrics_snapshot(State(state): State<ControlState>, headers: HeaderMap) -> Response {
     if !authorized(&state, &headers) {

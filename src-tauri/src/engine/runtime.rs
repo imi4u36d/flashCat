@@ -338,7 +338,7 @@ impl RuntimeManager {
         Self::default()
     }
 
-    /// Engines run in their own process group, so they outlive a flashCat that
+    /// Engines run in their own process group, so they outlive a MIMI that
     /// was killed instead of quit. Without this the next launch silently starts
     /// a second copy on the next free port while the old one keeps its weights
     /// in memory. Adopt the healthy leftover that still matches the installed
@@ -2360,7 +2360,11 @@ fn process_belongs_to(pid: u32, root: &Path) -> bool {
         return false;
     };
     let command = String::from_utf8_lossy(&output.stdout);
-    command.contains(&root.display().to_string()) || command.contains("flashCat/engines")
+    command.contains(&root.display().to_string())
+        || command.contains("MIMI/engines")
+        // An engine started by the pre-rename build can still be running
+        // during the upgrade launch; keep recognising its command line.
+        || command.contains("flashCat/engines")
 }
 
 /// Executable and working-directory paths of a process, as lsof sees them.

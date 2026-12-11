@@ -485,7 +485,7 @@ pub fn is_draft_model(id: &str) -> bool {
 /// A repository installed through the model square's draft entry, which does
 /// not have to carry `DFlash2` in its name.
 fn is_marked_draft(path: &Path) -> bool {
-    path.join(crate::downloads::DRAFT_MARKER).is_file()
+    crate::downloads::is_draft_head(path)
 }
 
 fn has_weight_file(path: &Path) -> bool {
@@ -1349,8 +1349,8 @@ fn py_number(block: &str, key: &str) -> Option<f64> {
     rest[..end].replace('_', "").parse().ok()
 }
 
-/// Both roots Splash models can live in: flashCat's own model root first, then
-/// the pack's own data root. A build flashCat downloads for the local profile
+/// Both roots Splash models can live in: MIMI's own model root first, then
+/// the pack's own data root. A build MIMI downloads for the local profile
 /// is written under the first; models Splash itself installed stay under the
 /// second.
 pub fn splash_model_roots(paths: &Paths) -> Vec<std::path::PathBuf> {

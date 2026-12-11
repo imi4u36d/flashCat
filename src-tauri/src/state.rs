@@ -55,6 +55,7 @@ pub struct EngineView {
 pub struct AppSnapshot {
     pub version: String,
     pub support_dir: String,
+    pub logs_dir: String,
     pub hardware: Hardware,
     pub settings: Settings,
     pub engines: Vec<EngineView>,
@@ -317,6 +318,7 @@ impl AppState {
         AppSnapshot {
             version: env!("CARGO_PKG_VERSION").into(),
             support_dir: self.paths.support.display().to_string(),
+            logs_dir: self.paths.logs.display().to_string(),
             hardware: crate::models::hardware(),
             settings,
             engines,

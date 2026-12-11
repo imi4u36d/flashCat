@@ -145,7 +145,7 @@ export default {
   prerelease: "预发布",
   newerThanInstalled: "比已装新",
   upToDate: "已最新",
-  upstreamNoPack: "上游 v{{version}} 还没有配套 pack 归档，应用内暂不能安装； 可先查看 Release，等 flashCat 更新 pack 索引后再安装。",
+  upstreamNoPack: "上游 v{{version}} 还没有配套 pack 归档，应用内暂不能安装； 可先查看 Release，等 咪咪 更新 pack 索引后再安装。",
   cachedResult: "（缓存结果）",
   installableVersions: "可安装版本",
   releaseCount: "{{count}} 个",

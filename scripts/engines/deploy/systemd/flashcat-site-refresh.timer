@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh flashCat engine packs every 20 minutes
+Description=Refresh MIMI engine packs every 20 minutes
 
 [Timer]
 OnCalendar=*:0/20

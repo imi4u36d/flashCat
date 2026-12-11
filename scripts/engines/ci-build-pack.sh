@@ -8,14 +8,14 @@
 #
 # Environment:
 #   GH_TOKEN / GITHUB_TOKEN   release upload token (contents: write)
-#   GITHUB_REPOSITORY         owner/repo; defaults to imi4u36d/flashCat
+#   GITHUB_REPOSITORY         owner/repo; defaults to imi4u36d/mimi
 #   PACKS_RELEASE             release tag, default: packs
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ENGINE="${1:-}"
 VERSION="${2:-}"
-REPO="${GITHUB_REPOSITORY:-imi4u36d/flashCat}"
+REPO="${GITHUB_REPOSITORY:-imi4u36d/mimi}"
 RELEASE="${PACKS_RELEASE:-packs}"
 
 if [ -z "$ENGINE" ] || [ -z "$VERSION" ]; then
@@ -34,7 +34,7 @@ echo "==> ensuring release $RELEASE exists"
 gh release view "$RELEASE" --repo "$REPO" >/dev/null 2>&1 || \
   gh release create "$RELEASE" --repo "$REPO" --latest=false \
     --title "引擎运行时 pack 归档" \
-    --notes "flashCat 引擎运行时的 pack 归档与索引；应用安装前会校验 SHA-256。此 release 不参与应用版本更新。" || \
+    --notes "MIMI 引擎运行时的 pack 归档与索引；应用安装前会校验 SHA-256。此 release 不参与应用版本更新。" || \
   gh release view "$RELEASE" --repo "$REPO" >/dev/null
 
 case "$ENGINE" in

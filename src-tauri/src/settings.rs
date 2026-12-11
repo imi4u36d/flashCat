@@ -176,8 +176,9 @@ impl Settings {
 }
 
 /// On first launch in this rewrite, adopt the appearance and accent the native
-/// app already wrote to the shared preferences domain. A user switching between
-/// the two builds should not see the window change color.
+/// app already wrote to the shared preferences domain. The domain keeps its
+/// pre-rename `com.zhuo.flashCat` spelling on purpose: it is the old native
+/// build's file, and reading the new identifier would find nothing.
 fn migrate_native_preferences(settings: &mut Settings) {
     let read = |key: &str| -> Option<String> {
         let output = std::process::Command::new("/usr/bin/defaults")

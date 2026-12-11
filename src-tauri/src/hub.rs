@@ -789,8 +789,7 @@ pub fn normalized_source(value: &str) -> &'static str {
 }
 
 pub fn model_scope_endpoint() -> String {
-    std::env::var("FLASHCAT_MODELSCOPE_ENDPOINT")
-        .ok()
+    crate::paths::env_compat_string("MODELSCOPE_ENDPOINT")
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "https://www.modelscope.cn".into())
         .trim_end_matches('/')
@@ -826,7 +825,7 @@ async fn model_scope_json(client: &reqwest::Client, url: url::Url) -> Result<Val
         .get(url)
         .timeout(std::time::Duration::from_secs(40))
         .header("Accept", "application/json")
-        .header("User-Agent", "flashCat")
+        .header("User-Agent", "MIMI")
         .send()
         .await
         .map_err(|error| format!("读取 ModelScope 失败：{error}"))?;

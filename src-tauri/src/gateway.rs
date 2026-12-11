@@ -121,7 +121,7 @@ async fn root() -> Response {
     json_response(
         StatusCode::OK,
         json!({
-            "name": "flashCat gateway",
+            "name": "MIMI gateway",
             "version": env!("CARGO_PKG_VERSION"),
             "endpoints": [
                 "GET /v1/models",
@@ -183,7 +183,7 @@ async fn models(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Respo
                 "object": "model",
                 "created": 1767225600,
                 "owned_by": row.engine,
-                "flashcat": {
+                "mimi": {
                     "engine": row.engine,
                     "loaded": row.loaded,
                     "active": row.active

@@ -2,7 +2,7 @@
 
 **English** | [简体中文](CONTRIBUTING.md)
 
-flashCat folds "install an engine, download models, chat, expose a local endpoint"
+Mimi folds "install an engine, download models, chat, expose a local endpoint"
 into a single window. Its value is not the number of features but **collapsing the
 differences between four inference engines into one layer** — so the rules that
 matter most here are all about not leaking those differences back into the

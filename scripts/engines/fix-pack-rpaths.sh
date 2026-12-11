@@ -4,7 +4,7 @@
 # PyPI wheels and native extensions sometimes bake the *build machine's* absolute
 # path into LC_RPATH. A pack carrying such a path only runs where it was built,
 # which breaks the whole point of installing into
-# ~/Library/Application Support/flashCat/engines. This rewrites every rpath that
+# ~/Library/Application Support/MIMI/engines. This rewrites every rpath that
 # points inside the pack into an `@loader_path/...` equivalent and re-signs the
 # binary ad-hoc (install_name_tool invalidates the signature; Apple Silicon
 # refuses to load a binary with a stale signature).

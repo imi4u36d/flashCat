@@ -22,19 +22,24 @@ use crate::paths::{self, Paths};
 /// Presence of this file marks a model directory as a still-running or
 /// interrupted download. The model scanner skips these directories, so a
 /// half-downloaded 36 GB folder never appears as an installed model.
-pub(crate) const INCOMPLETE_MARKER: &str = ".flashcat-incomplete";
+pub(crate) const INCOMPLETE_MARKER: &str = ".mimi-incomplete";
+/// The same marker under the pre-rename name. Readers accept both, so a model
+/// downloaded by an older build is not offered for download a second time.
+const LEGACY_INCOMPLETE_MARKER: &str = ".flashcat-incomplete";
 
 /// Marks a repository folder as a standalone DFlash2 draft head. The model
 /// scanner uses it to hide the folder from launch targets even when the
 /// repository name does not carry the family's `DFlash2` suffix.
-pub(crate) const DRAFT_MARKER: &str = ".flashcat-draft";
+pub(crate) const DRAFT_MARKER: &str = ".mimi-draft";
+const LEGACY_DRAFT_MARKER: &str = ".flashcat-draft";
 
-/// The files flashCat wrote into a model folder, the remote change token each
+/// The files MIMI wrote into a model folder, the remote change token each
 /// one carried, and the SHA-256 of the bytes on disk. Updates diff the
 /// repository against this record instead of transferring the whole model
 /// again; `complete` stays false until the first download has every file, so a
 /// later restart never mistakes a paused half-download for an installed model.
-const MODEL_MANIFEST: &str = ".flashcat-files.json";
+const MODEL_MANIFEST: &str = ".mimi-files.json";
+const LEGACY_MODEL_MANIFEST: &str = ".flashcat-files.json";
 
 /// First update of a folder downloaded before manifests existed: there is no
 /// stored hash, so every file the source publishes a SHA-256 for is read once
@@ -71,9 +76,36 @@ struct ModelFileRecord {
     etag: Option<String>,
 }
 
+/// Where the manifest is: the current name, or the one an older build wrote.
+fn manifest_path(root: &Path) -> PathBuf {
+    let current = root.join(MODEL_MANIFEST);
+    if current.is_file() {
+        current
+    } else {
+        root.join(LEGACY_MODEL_MANIFEST)
+    }
+}
+
+/// Marker presence across both spellings of the name.
+fn has_marker(root: &Path, current: &str, legacy: &str) -> bool {
+    root.join(current).exists() || root.join(legacy).exists()
+}
+
+/// Drop both spellings, so a finished download never leaves a stale marker.
+fn remove_marker(root: &Path, current: &str, legacy: &str) {
+    let _ = std::fs::remove_file(root.join(current));
+    let _ = std::fs::remove_file(root.join(legacy));
+}
+
+/// A repository folder installed as a standalone draft head, under either the
+/// current or the pre-rename marker name.
+pub(crate) fn is_draft_head(root: &Path) -> bool {
+    has_marker(root, DRAFT_MARKER, LEGACY_DRAFT_MARKER)
+}
+
 impl ModelManifest {
     fn load(root: &Path) -> Self {
-        let path = root.join(MODEL_MANIFEST);
+        let path = manifest_path(root);
         std::fs::read_to_string(&path)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
@@ -86,21 +118,25 @@ impl ModelManifest {
         let text = serde_json::to_string_pretty(self)
             .map_err(|error| format!("模型清单编码失败：{error}"))?;
         std::fs::write(&temporary, text).map_err(|error| format!("写入模型清单失败：{error}"))?;
-        std::fs::rename(&temporary, &path).map_err(|error| format!("更新模型清单失败：{error}"))
+        std::fs::rename(&temporary, &path).map_err(|error| format!("更新模型清单失败：{error}"))?;
+        // The pre-rename manifest now duplicates this one; keep a single file
+        // so a future load cannot prefer stale hashes.
+        let _ = std::fs::remove_file(root.join(LEGACY_MODEL_MANIFEST));
+        Ok(())
     }
 }
 
-/// Whether a folder has a finished flashCat download. A manifest written by a
+/// Whether a folder has a finished MIMI download. A manifest written by a
 /// run that never completed keeps `complete` false even if some files exist.
 fn manifest_complete(root: &Path) -> bool {
-    root.join(MODEL_MANIFEST).is_file() && ModelManifest::load(root).complete
+    manifest_path(root).is_file() && ModelManifest::load(root).complete
 }
 
 /// A folder that already holds usable files (a manifest from this app, or
 /// weights from an older download). An incomplete marker always wins.
 fn looks_installed(root: &Path) -> bool {
     root.is_dir()
-        && !root.join(INCOMPLETE_MARKER).exists()
+        && !has_marker(root, INCOMPLETE_MARKER, LEGACY_INCOMPLETE_MARKER)
         && (manifest_complete(root) || model_dir_has_files(root))
 }
 
@@ -153,7 +189,10 @@ fn install_view(
     root: &Path,
     seen: &mut Vec<PathBuf>,
 ) -> Option<RepoInstall> {
-    if !root.is_dir() || root.join(INCOMPLETE_MARKER).is_file() || !model_dir_has_files(root) {
+    if !root.is_dir()
+        || has_marker(root, INCOMPLETE_MARKER, LEGACY_INCOMPLETE_MARKER)
+        || !model_dir_has_files(root)
+    {
         return None;
     }
     // A shared copy and the engine link that points at it are one install, not
@@ -164,7 +203,7 @@ fn install_view(
     }
     seen.push(normalized);
     let manifest = ModelManifest::load(root);
-    let has_manifest = root.join(MODEL_MANIFEST).is_file();
+    let has_manifest = manifest_path(root).is_file();
     let modified = std::fs::metadata(root)
         .and_then(|metadata| metadata.modified())
         .ok()
@@ -881,7 +920,7 @@ impl DownloadManager {
                 )
             })
             .unwrap_or((destination, updating));
-        let _ = std::fs::remove_file(destination.join(INCOMPLETE_MARKER));
+        remove_marker(&destination, INCOMPLETE_MARKER, LEGACY_INCOMPLETE_MARKER);
         self.announce_state(&state, &id, epoch, "done", None);
         state.log_line(
             "app",
@@ -1253,7 +1292,7 @@ impl DownloadManager {
 
         std::fs::create_dir_all(destination).map_err(|error| error.to_string())?;
         let mut manifest = ModelManifest::load(destination);
-        let resuming_initial = destination.join(INCOMPLETE_MARKER).is_file();
+        let resuming_initial = has_marker(destination, INCOMPLETE_MARKER, LEGACY_INCOMPLETE_MARKER);
         let has_local_files = plan.files.iter().any(|entry| {
             safe_relative(&entry.local)
                 .map(|relative| destination.join(relative).is_file())
@@ -1435,7 +1474,7 @@ impl DownloadManager {
             };
             let mut request = state.http.get(url);
             if source == "modelScope" {
-                request = request.header("User-Agent", "flashCat");
+                request = request.header("User-Agent", "MIMI");
             }
             if already > 0 {
                 request = request.header("Range", format!("bytes={already}-"));

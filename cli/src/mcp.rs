@@ -3,7 +3,7 @@
 
 //! A stdio MCP server over the same control API the app exposes.
 //!
-//! MCP clients (Claude Code, Codex, …) start `flashcat mcp` and speak
+//! MCP clients (Claude Code, Codex, …) start `mimi mcp` and speak
 //! line-delimited JSON-RPC 2.0 on stdin/stdout. Every tool maps to one control
 //! route, so the app remains the only process that touches engine state.
 
@@ -65,7 +65,7 @@ pub fn handle_line(line: &str) -> Option<Value> {
                     "protocolVersion": version,
                     "capabilities": { "tools": {} },
                     "serverInfo": {
-                        "name": "flashcat",
+                        "name": "mimi",
                         "version": env!("CARGO_PKG_VERSION"),
                     },
                 }),
@@ -113,22 +113,22 @@ fn tool_result(value: &Value, is_error: bool) -> Value {
 fn tools() -> Vec<Value> {
     vec![
         json!({
-            "name": "flashcat_status",
-            "description": "flashCat 总体状态：应用版本与运行时长、当前引擎、网关、系统内存、下载任务。只读。",
+            "name": "mimi_status",
+            "description": "咪咪 总体状态：应用版本与运行时长、当前引擎、网关、系统内存、下载任务。只读。",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
         }),
         json!({
-            "name": "flashcat_metrics",
+            "name": "mimi_metrics",
             "description": "概览页的请求指标：实时 tok/s、进行中的预填充/解码、最近 100 条请求、按天用量。只读。",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
         }),
         json!({
-            "name": "flashcat_engines",
+            "name": "mimi_engines",
             "description": "列出所有推理引擎的安装版本、状态、端口、模型与运行读数。只读。",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
         }),
         json!({
-            "name": "flashcat_engine",
+            "name": "mimi_engine",
             "description": "控制一个引擎：start 启动、stop 停止、restart 重启、use 设为当前引擎。",
             "inputSchema": {
                 "type": "object",
@@ -141,17 +141,17 @@ fn tools() -> Vec<Value> {
             },
         }),
         json!({
-            "name": "flashcat_models",
+            "name": "mimi_models",
             "description": "列出本地模型与目录推荐项，含引擎、路径、大小、是否已加载。只读。",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
         }),
         json!({
-            "name": "flashcat_use_model",
+            "name": "mimi_use_model",
             "description": "加载/切换当前对话模型；不传 engine 时按模型所在引擎自动解析。",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "model": { "type": "string", "description": "模型 id，和 flashcat_models 返回的 id 一致" },
+                    "model": { "type": "string", "description": "模型 id，和 mimi_models 返回的 id 一致" },
                     "engine": { "type": "string", "description": "可选引擎 id；模型只装在一个引擎时可省略" },
                 },
                 "required": ["model"],
@@ -159,7 +159,7 @@ fn tools() -> Vec<Value> {
             },
         }),
         json!({
-            "name": "flashcat_logs",
+            "name": "mimi_logs",
             "description": "读取引擎或应用日志（最新 N 行）。只读。",
             "inputSchema": {
                 "type": "object",
@@ -172,12 +172,12 @@ fn tools() -> Vec<Value> {
             },
         }),
         json!({
-            "name": "flashcat_doctor",
+            "name": "mimi_doctor",
             "description": "运行环境自检：支持目录、已装引擎、本地模型、API 网关。只读。",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
         }),
         json!({
-            "name": "flashcat_gateway",
+            "name": "mimi_gateway",
             "description": "启动或停止本机 OpenAI/Anthropic 兼容网关。",
             "inputSchema": {
                 "type": "object",
@@ -187,7 +187,7 @@ fn tools() -> Vec<Value> {
             },
         }),
         json!({
-            "name": "flashcat_config",
+            "name": "mimi_config",
             "description": "读取设置项；带 value 时写入一项（等同于设置页里的同名项）。",
             "inputSchema": {
                 "type": "object",
@@ -203,12 +203,12 @@ fn tools() -> Vec<Value> {
 
 fn run_tool(name: &str, args: &Value) -> Result<Value, String> {
     match name {
-        "flashcat_status" => get("/v1/status"),
-        "flashcat_metrics" => get("/v1/metrics"),
-        "flashcat_engines" => get("/v1/engines"),
-        "flashcat_models" => get("/v1/models"),
-        "flashcat_doctor" => get("/v1/doctor"),
-        "flashcat_engine" => {
+        "mimi_status" => get("/v1/status"),
+        "mimi_metrics" => get("/v1/metrics"),
+        "mimi_engines" => get("/v1/engines"),
+        "mimi_models" => get("/v1/models"),
+        "mimi_doctor" => get("/v1/doctor"),
+        "mimi_engine" => {
             let id = slug(argument(args, "id")?, "id")?;
             let action = argument(args, "action")?;
             match action {
@@ -220,7 +220,7 @@ fn run_tool(name: &str, args: &Value) -> Result<Value, String> {
                 )),
             }
         }
-        "flashcat_use_model" => {
+        "mimi_use_model" => {
             let model = argument(args, "model")?;
             let engine = args.get("engine").and_then(Value::as_str);
             let mut body = json!({ "model": model });
@@ -229,7 +229,7 @@ fn run_tool(name: &str, args: &Value) -> Result<Value, String> {
             }
             post("/v1/models/use", &body)
         }
-        "flashcat_logs" => {
+        "mimi_logs" => {
             let source = args
                 .get("source")
                 .and_then(Value::as_str)
@@ -254,14 +254,14 @@ fn run_tool(name: &str, args: &Value) -> Result<Value, String> {
                 "/v1/logs?source={source}&engine={engine}&limit={limit}"
             ))
         }
-        "flashcat_gateway" => {
+        "mimi_gateway" => {
             let action = argument(args, "action")?;
             match action {
                 "start" | "stop" => post(&format!("/v1/gateway/{action}"), &json!({})),
                 _ => Err(format!("action 只能是 start/stop，收到 {action}")),
             }
         }
-        "flashcat_config" => {
+        "mimi_config" => {
             if let Some(value) = args.get("value") {
                 let key = argument(args, "key")?;
                 let text = match value {
@@ -358,7 +358,7 @@ mod tests {
         for tool in tools {
             assert!(tool["name"]
                 .as_str()
-                .is_some_and(|name| name.starts_with("flashcat_")));
+                .is_some_and(|name| name.starts_with("mimi_")));
             assert!(tool["description"].as_str().is_some());
             assert_eq!(tool["inputSchema"]["type"], "object");
         }

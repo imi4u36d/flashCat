@@ -1,4 +1,4 @@
-# flashCat 站点镜像部署（可选）
+# 咪咪 站点镜像部署（可选）
 
 App 默认直接读 GitHub `packs` release，不需要这一套。只有想从 flashxlab.com
 （或自己的静态站点）下载归档时，才在站点服务器上部署下面的定时任务。

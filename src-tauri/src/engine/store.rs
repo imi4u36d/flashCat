@@ -60,14 +60,14 @@ impl InstalledPacks {
         let mut result = Self::default();
         let mut seen: Vec<PathBuf> = Vec::new();
 
-        if let Some(extra) = std::env::var_os("FLASHCAT_ENGINE_PACKS_DIR") {
+        if let Some(extra) = crate::paths::env_compat("ENGINE_PACKS_DIR") {
             result.scan_root(Path::new(&extra), "override", true, &mut seen);
         }
         result.scan_root(&paths.engines_dir(), "user", true, &mut seen);
 
         // Checkout builds can point the scanner at vendor/engines explicitly;
         // the shipped app must not treat build artefacts as installed packs.
-        if let Some(vendor) = std::env::var_os("FLASHCAT_VENDOR_DIR") {
+        if let Some(vendor) = crate::paths::env_compat("VENDOR_DIR") {
             result.scan_root(
                 Path::new(&vendor).join("engines").as_path(),
                 "vendor",
@@ -311,7 +311,7 @@ impl EngineConfigStore {
 pub fn model_path(paths: &Paths, id: &str, layout: ModelLayout, model: &str) -> PathBuf {
     let base = paths::repository_base(model);
     if id == "splash" && layout == ModelLayout::Nested && paths::is_safe_repository(base) {
-        // Splash reads flashCat's model root and the pack's older data root;
+        // Splash reads MIMI's model root and the pack's older data root;
         // prefer whichever actually holds the model, so the root the scanner
         // picks never hides a download from the launcher.
         for root in crate::models::splash_model_roots(paths) {

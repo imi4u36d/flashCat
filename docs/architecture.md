@@ -1,6 +1,6 @@
 # 架构
 
-flashCat 是一个 Tauri 2 应用：Rust 负责全部系统能力，React 只负责界面。两层通过
+咪咪是一个 Tauri 2 应用：Rust 负责全部系统能力，React 只负责界面。两层通过
 Tauri 命令与事件通信，没有本地 HTTP 回环以外的进程间协议。
 
 ## 层次
@@ -11,7 +11,7 @@ Tauri 命令与事件通信，没有本地 HTTP 回环以外的进程间协议�
 | 外壳 | `src-tauri/src/lib.rs`、`main.rs` | 窗口、菜单栏、登录项、命令注册、事件总线 |
 | 状态 | `src-tauri/src/state.rs` | 进程内共享状态与快照 |
 | 核心 | `src-tauri/src/*.rs`、`engine/` | 引擎、pack、模型、对话、网关、控制接口 |
-| 终端 | `cli/` | `flashcat top` 概览仪表盘与 `flashcat mcp` stdio MCP 服务器，只走本机控制接口 |
+| 终端 | `cli/` | `mimi top` 概览仪表盘与 `mimi mcp` stdio MCP 服务器，只走本机控制接口 |
 | 契约 | `pack-index.json`、`runtime/flashcat_serve.py` | 与引擎 pack 共用的声明式清单 |
 
 依赖方向是单向的：界面 → Tauri 命令 → 核心模块。核心模块不依赖界面，可以在
@@ -62,13 +62,15 @@ scripts/        pack 构建、版本与安装脚本
 
 | 内容 | 位置 |
 | --- | --- |
-| 设置、对话、工作目录、授权表 | `~/Library/Application Support/flashCat` |
-| 引擎运行时 | `.../flashCat/engines/<engine>/<version>` |
-| 模型权重 | `.../flashCat/models/<engine>` |
-| 公共模型目录 | `.../flashCat/shared-models` |
-| 引擎 pack 归档（应用内安装的本地源） | `.../flashCat/packs` |
-| 控制凭据 | `.../flashCat/control.json`（0600） |
-| 日志 | `~/Library/Logs/flashCat` |
+| 设置、对话、工作目录、授权表 | `~/Library/Application Support/MIMI` |
+| 引擎运行时 | `.../MIMI/engines/<engine>/<version>` |
+| 模型权重 | `.../MIMI/models/<engine>` |
+| 公共模型目录 | `.../MIMI/shared-models` |
+| 引擎 pack 归档（应用内安装的本地源） | `.../MIMI/packs` |
+| 控制凭据 | `.../MIMI/control.json`（0600） |
+| 日志 | `~/Library/Logs/MIMI` |
+
+旧版 flashCat 的支持目录与日志目录会在首次启动时原地重命名为 `MIMI`；重命名失败时继续读旧目录，升级不需要手动迁移。
 
 引擎页的应用内安装读 GitHub `packs` release 的在线索引（可叠加 flashxlab.com 镜像，
 按版本合并），归档跟着索引里的 http(s) 地址走。支持目录的 `packs` 是离线与自测用的
@@ -83,7 +85,7 @@ scripts/        pack 构建、版本与安装脚本
   以 `0600` 写入。
 - 引擎、模型与下载的 pack 都视为不可信数据：pack 解包前校验 sha256，模型文件
   只交给引擎解析，日志内容不会被当作命令执行。
-- 前端按 Tauri 的 asset 协议读取本地图片，作用域限定在 flashCat 支持目录与临时
+- 前端按 Tauri 的 asset 协议读取本地图片，作用域限定在咪咪支持目录与临时
   目录；远程模型卡等文本经 Markdown 渲染，不执行内联 HTML。应用事件只发给主
   webview（`emit_to`）。
 
@@ -94,7 +96,7 @@ npm run build                 # tsc --noEmit + vite build
 cargo test --manifest-path src-tauri/Cargo.toml
 make app                      # release .app
 make install                  # 安装到 /Applications（ad-hoc 签名）
-make cli                      # 终端客户端 cli/target/release/flashcat
+make cli                      # 终端客户端 cli/target/release/mimi
 ```
 
 `VERSION` 是版本唯一来源；`scripts/check-version.sh` 校验 `package.json`、

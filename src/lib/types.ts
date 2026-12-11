@@ -194,7 +194,7 @@ export interface ModelRow {
 }
 
 /// One oMLX model with the settings its page shows. oMLX stores these in its
-/// own `model_settings.json`; flashCat reads and writes that store.
+/// own `model_settings.json`; MIMI reads and writes that store.
 export interface OmlxModelSettings {
   id: string;
   displayName: string | null;
@@ -627,6 +627,7 @@ export interface LogLine {
 export interface AppSnapshot {
   version: string;
   supportDir: string;
+  logsDir: string;
   hardware: Hardware;
   settings: Settings;
   engines: EngineView[];

@@ -10,7 +10,7 @@ export function Download({release}: {release: Release}) {
     <section className="section" id="download">
       <SectionHead code="05" title={copy.download.title} lead={copy.download.lead} />
       <p className="download-version" key={release.version}>
-        <FlipText text={`flashCat ${release.version}`} stagger={28} />
+        <FlipText text={`Mimi ${release.version}`} stagger={28} />
       </p>
       {release.date ? (
         <p className="download-date" data-reveal>

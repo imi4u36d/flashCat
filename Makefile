@@ -4,8 +4,10 @@ ROOT := $(shell pwd)
 VERSION ?= $(shell $(ROOT)/scripts/version.sh)
 SPLASH_VERSION ?= 1.7.5
 
-INSTALLED_APP := /Applications/flashCat.app
-APP_BUNDLE := src-tauri/target/release/bundle/macos/flashCat.app
+INSTALLED_APP := /Applications/MIMI.app
+APP_BUNDLE := src-tauri/target/release/bundle/macos/MIMI.app
+# 改名前的旧安装（legacy）；卸载时一并删除。
+LEGACY_INSTALLED_APP := /Applications/flashCat.app
 
 # `cargo` is installed through rustup but is not on PATH in non-login shells.
 RUST_BIN ?= $(shell ls -d $(HOME)/.rustup/toolchains/stable-* 2>/dev/null | head -1)/bin
@@ -26,7 +28,7 @@ app: version-check
 install: app
 	VERSION=$(VERSION) ./scripts/install-app.sh "$(APP_BUNDLE)"
 
-## Build the terminal client: `cli/target/release/flashcat`.
+## Build the terminal client: `cli/target/release/mimi`.
 cli:
 	cd cli && $(CARGO_ENV) cargo build --release
 
@@ -34,7 +36,7 @@ cli:
 PREFIX ?= /usr/local
 install-cli: cli
 	install -d "$(PREFIX)/bin"
-	install -m 0755 cli/target/release/flashcat "$(PREFIX)/bin/flashcat"
+	install -m 0755 cli/target/release/mimi "$(PREFIX)/bin/mimi"
 
 ## Tauri dev server + window.
 dev:
@@ -64,7 +66,8 @@ run:
 uninstall:
 	@for pid in $$(pgrep -f "$(INSTALLED_APP)/Contents/MacOS/" || true); do kill "$$pid"; done
 	@if [ -e "$(INSTALLED_APP)" ]; then rm -rf "$(INSTALLED_APP)"; echo "removed $(INSTALLED_APP)"; else echo "nothing installed"; fi
-	@rm -rf /Applications/.flashCat-previous-*.app
+	@if [ -e "$(LEGACY_INSTALLED_APP)" ]; then rm -rf "$(LEGACY_INSTALLED_APP)"; echo "removed legacy $(LEGACY_INSTALLED_APP)"; fi
+	@rm -rf /Applications/.mimi-previous-*.app
 
 ## Unpack the vendored splash release into an installable runtime pack.
 splash-pack:
@@ -81,7 +84,7 @@ pack-index:
 ## release; `make pack-site-local` points at archives beside the index instead.
 SITE_DIR ?= vendor/site/packs
 SITE_INDEX_URL ?= https://flashxlab.com/flashcat/packs/pack-index.json
-SITE_ARCHIVE_BASE ?= https://github.com/imi4u36d/flashCat/releases/download/packs
+SITE_ARCHIVE_BASE ?= https://github.com/imi4u36d/mimi/releases/download/packs
 pack-site:
 	./scripts/engines/make-pack-index.sh --out $(SITE_DIR)/pack-index.json \
 		$(if $(SITE_ARCHIVE_BASE),--base-url $(SITE_ARCHIVE_BASE),)
@@ -109,7 +112,7 @@ pack-plan:
 ## the index the app reads and the automatic CI publisher maintains; it is not
 ## an app release and does not bump VERSION. Archives already on the release
 ## with the same size are skipped, so only new/missing runtimes upload.
-PACK_REPO ?= imi4u36d/flashCat
+PACK_REPO ?= imi4u36d/mimi
 release-packs:
 	PACK_REPO=$(PACK_REPO) ./scripts/engines/release-packs.sh
 

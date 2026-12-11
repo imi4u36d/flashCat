@@ -19,7 +19,7 @@ export function Nav({downloadUrl}: {downloadUrl: string}) {
       <div className="nav-inner">
         <a className="nav-brand" href="#top">
           <img src={LINKS.icon} alt="" width={20} height={20} />
-          flashCat
+          Mimi
         </a>
         <nav className="nav-links" aria-label={copy.ui.nav}>
           {SECTIONS.map((section) => (

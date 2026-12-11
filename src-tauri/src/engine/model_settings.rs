@@ -33,7 +33,7 @@ pub struct ModelSetting {
 
 /// The settings every supported engine can act on, in the order the page shows
 /// them. Sampling defaults are deliberately absent: every engine resolves them
-/// as "the request wins", and flashCat's gateway sends all six on every
+/// as "the request wins", and MIMI's gateway sends all six on every
 /// request, so a per-model value could never take effect. See
 /// `docs/model-settings.md`.
 pub const SETTINGS: &[ModelSetting] = &[

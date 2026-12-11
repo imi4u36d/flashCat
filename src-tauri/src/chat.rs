@@ -726,7 +726,7 @@ struct RoundMeterGuard {
 
 impl RoundMeterGuard {
     fn new(meter: Arc<crate::metrics::Meter>, engine: &str, model: &str, thread_id: &str) -> Self {
-        let id = meter.start(engine, model, "chat", "flashCat", Some(thread_id));
+        let id = meter.start(engine, model, "chat", "MIMI", Some(thread_id));
         Self {
             meter,
             id,

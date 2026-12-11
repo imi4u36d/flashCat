@@ -3,7 +3,7 @@
 
 //! GitHub release comparison for the engine page.
 //!
-//! The embedded `pack-index.json` only knows archives flashCat can install on
+//! The embedded `pack-index.json` only knows archives MIMI can install on
 //! this machine. Upstream repositories release newer versions before a pack is
 //! cut, so an engine card that only reads the index can say "latest" while the
 //! project has already published something newer. The Atom feed is checked
@@ -279,7 +279,7 @@ impl UpstreamChecker {
         }
         let response = request
             .header("Accept", "text/html,application/atom+xml")
-            .header("User-Agent", "flashCat")
+            .header("User-Agent", "MIMI")
             .send()
             .await
             .map_err(|error| format!("读取 GitHub 失败：{error}"))?;
@@ -304,7 +304,7 @@ impl UpstreamChecker {
         }
         let response = request
             .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "flashCat")
+            .header("User-Agent", "MIMI")
             .send()
             .await
             .map_err(|error| format!("读取 GitHub API 失败：{error}"))?;
@@ -576,21 +576,24 @@ pub fn is_prerelease_version(version: &str) -> bool {
 }
 
 fn github_token() -> Option<String> {
-    ["FLASHCAT_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]
-        .iter()
-        .find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()))
+    [
+        "MIMI_GITHUB_TOKEN",
+        "FLASHCAT_GITHUB_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+    ]
+    .iter()
+    .find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()))
 }
 
 fn web_base() -> String {
-    std::env::var("FLASHCAT_GITHUB_WEB")
-        .ok()
+    crate::paths::env_compat_string("GITHUB_WEB")
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "https://github.com".into())
 }
 
 fn api_base() -> String {
-    std::env::var("FLASHCAT_GITHUB_API")
-        .ok()
+    crate::paths::env_compat_string("GITHUB_API")
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "https://api.github.com".into())
 }

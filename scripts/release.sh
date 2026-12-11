@@ -39,14 +39,14 @@ STAGE=".build/release"
 step() { printf '\n== %s\n' "$1"; }
 
 collect_assets() {
-    # 产物按发布命名约定收进 .build/release/，返回「名字 路径」每行一对。
+    # 产物按发布命名约定收进 .build/release/。
+    # 先清掉旧版本产物：残留的 dmg 会混进 --sha 列表，多行值会被 macOS awk 拒绝。
     mkdir -p "$STAGE"
-    local dmg pkg
+    rm -f "$STAGE"/flashCat-*.dmg "$STAGE"/flashCat-*.pkg
+    local dmg
     dmg="$(ls src-tauri/target/release/bundle/dmg/flashCat_*"$VERSION"*.dmg 2>/dev/null | head -1 || true)"
-    pkg="$(ls src-tauri/target/release/bundle/pkg/flashCat_*"$VERSION"*.pkg 2>/dev/null | head -1 || true)"
     [ -n "$dmg" ] || { echo "error: no dmg for $VERSION under bundle/dmg" >&2; exit 1; }
     cp "$dmg" "$STAGE/flashCat-$VERSION.dmg"
-    if [ -n "$pkg" ]; then cp "$pkg" "$STAGE/flashCat-$VERSION.pkg"; fi
 }
 
 notes_args() {
@@ -61,11 +61,11 @@ notes_args() {
 
 if [ "$DRY" = 1 ]; then
     step "dry-run：以下步骤都不会执行"
-    if [ "$VERSION" != "$CUR" ]; then echo "bump: VERSION 与清单 -> $VERSION"; else echo "版本已是 $VERSION，无需 bump"; fi
+    if [ "$VERSION" != "$CUR" ]; then echo "bump: VERSION 与清单 -> $VERSION"; else echo "版本已是 ${VERSION}，无需 bump"; fi
     echo "CHANGELOG: [Unreleased] -> [$VERSION] - $DATE"
     echo "commit: chore(release): ${VERSION}（只含 VERSION / CHANGELOG / 四个清单）"
     echo "check: scripts/check-version.sh"
-    if [ "$BUILD" = 1 ]; then echo "build: npm run build + cargo test + tauri build (app,dmg,pkg)"; fi
+    if [ "$BUILD" = 1 ]; then echo "build: npm run build + cargo test + tauri build (app,dmg)"; fi
     echo "tag: $TAG"
     echo "release: gh release create $TAG --title \"flashCat $VERSION: $SUMMARY\""
     if [ "$PUSH" = 1 ]; then echo "push: origin HEAD + $TAG"; fi
@@ -118,9 +118,6 @@ step "5/6 构建与测试"
 if [ "$BUILD" = 1 ]; then
     npm run build
     (cd src-tauri && cargo test)
-fi
-if ! npm run tauri build -- --bundles app,dmg,pkg; then
-    echo "pkg 打包失败，退回 app,dmg"
     npm run tauri build -- --bundles app,dmg
 fi
 
@@ -132,7 +129,6 @@ scripts/release-notes.sh "$VERSION" "${NOTES_ARGS[@]}" > "$STAGE/notes.md"
 
 git rev-parse --verify "$TAG" >/dev/null 2>&1 || git tag "$TAG"
 ASSETS=("$STAGE/flashCat-$VERSION.dmg")
-if [ -e "$STAGE/flashCat-$VERSION.pkg" ]; then ASSETS+=("$STAGE/flashCat-$VERSION.pkg"); fi
 if [ "$PUSH" = 1 ]; then
     git push origin "$TAG"
     gh release create "$TAG" --title "flashCat $VERSION: $SUMMARY" --notes-file "$STAGE/notes.md" "${ASSETS[@]}"

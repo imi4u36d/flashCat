@@ -11,6 +11,7 @@ Tauri 命令与事件通信，没有本地 HTTP 回环以外的进程间协议�
 | 外壳 | `src-tauri/src/lib.rs`、`main.rs` | 窗口、菜单栏、登录项、命令注册、事件总线 |
 | 状态 | `src-tauri/src/state.rs` | 进程内共享状态与快照 |
 | 核心 | `src-tauri/src/*.rs`、`engine/` | 引擎、pack、模型、对话、网关、控制接口 |
+| 终端 | `cli/` | `flashcat top` 概览仪表盘与 `flashcat mcp` stdio MCP 服务器，只走本机控制接口 |
 | 契约 | `pack-index.json`、`runtime/flashcat_serve.py` | 与引擎 pack 共用的声明式清单 |
 
 依赖方向是单向的：界面 → Tauri 命令 → 核心模块。核心模块不依赖界面，可以在
@@ -38,6 +39,7 @@ src-tauri/
     packs.rs    pack 索引、校验、安装、更新与卸载
     workspaces.rs 工作目录列表与对话归属
   swift/        AVFoundation 视频封装 sidecar
+cli/            终端客户端：top 概览与 stdio MCP
 runtime/        Splash pack 的启动包装脚本
 scripts/        pack 构建、版本与安装脚本
 ```
@@ -92,7 +94,9 @@ npm run build                 # tsc --noEmit + vite build
 cargo test --manifest-path src-tauri/Cargo.toml
 make app                      # release .app
 make install                  # 安装到 /Applications（ad-hoc 签名）
+make cli                      # 终端客户端 cli/target/release/flashcat
 ```
 
 `VERSION` 是版本唯一来源；`scripts/check-version.sh` 校验 `package.json`、
-`Cargo.toml`、`tauri.conf.json` 与它一致，CI 在打 tag 时还会比对 tag。
+`src-tauri/Cargo.toml`、`cli/Cargo.toml`、`tauri.conf.json` 与它一致，CI 在打 tag
+时还会比对 tag。

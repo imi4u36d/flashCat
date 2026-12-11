@@ -11,7 +11,7 @@
 
 ### 0. 前置
 
-- `main` 干净（发版准备提交只包含 VERSION / CHANGELOG / 四个清单，其余改动自行处理）。
+- `main` 干净（发版准备提交只包含 VERSION / CHANGELOG / 五个清单，其余改动自行处理）。
 - `make test` 全绿（前端类型检查 + 构建 + Rust 单元测试）。
 - CHANGELOG 的 `[Unreleased]` 段按下面的约定写好——release 正文直接从它切分。
 
@@ -20,13 +20,15 @@
 `scripts/release.sh <version> --summary "<总结>"` 依次执行：
 
 1. **bump**：`scripts/bump-version.sh` 把 `VERSION`、`package.json`、
-   `package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`
-   改到同一版本号（已是该版本则只校验）。
+   `package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、
+   `cli/Cargo.toml` 改到同一版本号（已是该版本则只校验）。
 2. **CHANGELOG 收口**：`[Unreleased]` → `[<version>] - <日期>`，上面留一个空的
    `[Unreleased]`。
 3. **校验**：`scripts/check-version.sh`。
-4. **提交**：`chore(release): <version>`（只含上面六个文件）。
-5. **构建**：`npm run build`、`cargo test`、Tauri 打包 `app,dmg`。
+4. **提交**：`chore(release): <version>`（只含上面七个文件）。
+5. **构建**：`npm run build`、`cargo test`、Tauri 打包 `app,dmg`。构建会刷新
+   `src-tauri/Cargo.lock` 与 `cli/Cargo.lock` 里的包版本，照旧在发版后补一个
+   `chore(release): Cargo.lock 同步 <version>` 提交。
 6. **发布**：产物按 `flashCat-<version>.dmg` 收进 `.build/release/`，
    计算 SHA-256，`scripts/release-notes.sh` 生成固定格式正文，打 tag
    `v<version>`，`gh release create` 上传产物并推送 tag 与分支。

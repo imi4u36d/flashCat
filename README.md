@@ -91,6 +91,36 @@ curl http://127.0.0.1:9000/v1/chat/completions \
 
 Claude SDK 把 Base URL 填 `http://127.0.0.1:9000` 即可。模型名取自 `/v1/models`；网关会确保对应权重已加载，必要时自动拉起引擎。接口只监听本机回环地址，不对外暴露。
 
+## 终端与 MCP
+
+`cli/` 里的 `flashcat` 不动桌面应用，只读它写在本机的控制接口。
+
+```bash
+make cli                       # 构建 cli/target/release/flashcat
+make install-cli               # 安装到 /usr/local/bin（PREFIX 可改）
+
+flashcat top                   # 实时概览：预填充/解码、上下文、内存、KV、进行中与最近请求
+flashcat top --once            # 打印一帧
+flashcat status --json         # 脚本读取 /v1/status
+```
+
+在 rex 里开一屏，和编辑器并排：
+
+```bash
+rex window new flashCat -- flashcat top
+rex split -b "$REX_BLOCK" --split=right --ratio 35 -- flashcat top
+```
+
+`flashcat mcp` 是 stdio MCP 服务器，把同一套控制接口交给 Claude Code、Codex 这类
+agent：状态、指标、引擎启停、模型切换、日志、自检、网关与设置。
+
+```bash
+claude mcp add flashcat -- flashcat mcp
+```
+
+凭据从 `.../flashCat/control.json` 读取，也可用 `FLASHCAT_CONTROL_URL` /
+`FLASHCAT_CONTROL_TOKEN` 覆盖；控制接口仍然只监听 `127.0.0.1`。
+
 ## 数据与日志
 
 | 内容 | 位置 |

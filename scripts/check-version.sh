@@ -11,6 +11,7 @@ pkg="$(node -p "require('$ROOT/package.json').version")"
 lock="$(node -p "require('$ROOT/package-lock.json').packages[''].version")"
 tauri="$(node -p "require('$ROOT/src-tauri/tauri.conf.json').version")"
 cargo="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$ROOT/src-tauri/Cargo.toml" | head -1)"
+cli="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$ROOT/cli/Cargo.toml" | head -1)"
 
 failed=0
 check() {
@@ -23,6 +24,7 @@ check "package.json" "$pkg"
 check "package-lock.json" "$lock"
 check "src-tauri/tauri.conf.json" "$tauri"
 check "src-tauri/Cargo.toml" "$cargo"
+check "cli/Cargo.toml" "$cli"
 
 if [ "$failed" -ne 0 ]; then
     exit 1

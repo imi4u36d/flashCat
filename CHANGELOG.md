@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### 终端与 MCP
+
+- **`flashcat top`：概览页进终端。** `cli/` 新增同名命令，每秒读取控制接口，渲染
+  引擎状态、预填充/解码读数与 60 秒曲线、上下文/内存/KV、进行中请求、最近请求
+  与今日用量；`--once` 输出一帧，适合脚本与日志。rex 里
+  `rex window new flashCat -- flashcat top` 即得一屏。
+- **`flashcat mcp`：把控制接口交给 agent。** stdio MCP 服务器，工具覆盖状态、
+  指标、引擎启停、模型切换、日志、自检、网关与设置；凭据沿用 `control.json`，
+  不新开端口。
+- **控制接口补齐概览读数。** 新增 `GET /v1/metrics`（与桌面端 `metrics` 命令同一份
+  快照），`/v1/status` 的引擎行补 `runtime`（上下文、内存、缓存命中、实时吞吐），
+  应用层补 `uptimeSeconds` 与 `systemMemory`，终端与网页读到同一组数。
+
 ### 发版脚本
 
 - **`release.sh` 的 `--dry-run` 不再崩。** 版本号已是目标值时走「无需 bump」分支，

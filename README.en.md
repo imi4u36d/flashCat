@@ -91,6 +91,34 @@ curl http://127.0.0.1:9000/v1/chat/completions \
 
 Point the Claude SDK at Base URL `http://127.0.0.1:9000`. Model names come from `/v1/models`; the gateway makes sure the weights are loaded and starts the engine if needed. The endpoint only listens on loopback.
 
+## Terminal and MCP
+
+The `flashcat` command in `cli/` leaves the app alone and reads the control API it publishes on this machine.
+
+```bash
+make cli                       # build cli/target/release/flashcat
+make install-cli               # install into /usr/local/bin (PREFIX overrides)
+
+flashcat top                   # live overview: prefill/decode, context, memory, KV, active and recent requests
+flashcat top --once            # print one frame
+flashcat status --json         # /v1/status for scripts
+```
+
+One pane in rex, beside the editor:
+
+```bash
+rex window new flashCat -- flashcat top
+rex split -b "$REX_BLOCK" --split=right --ratio 35 -- flashcat top
+```
+
+`flashcat mcp` is a stdio MCP server that exposes the same control API to agents such as Claude Code and Codex: status, metrics, engine start/stop, model switching, logs, doctor, gateway and settings.
+
+```bash
+claude mcp add flashcat -- flashcat mcp
+```
+
+Credentials come from `.../flashCat/control.json`; `FLASHCAT_CONTROL_URL` and `FLASHCAT_CONTROL_TOKEN` override them. The control API still listens on `127.0.0.1` only.
+
 ## Data and logs
 
 | Content | Location |

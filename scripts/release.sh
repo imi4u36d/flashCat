@@ -63,7 +63,7 @@ if [ "$DRY" = 1 ]; then
     step "dry-run：以下步骤都不会执行"
     if [ "$VERSION" != "$CUR" ]; then echo "bump: VERSION 与清单 -> $VERSION"; else echo "版本已是 ${VERSION}，无需 bump"; fi
     echo "CHANGELOG: [Unreleased] -> [$VERSION] - $DATE"
-    echo "commit: chore(release): ${VERSION}（只含 VERSION / CHANGELOG / 四个清单）"
+    echo "commit: chore(release): ${VERSION}（只含 VERSION / CHANGELOG / 五个清单）"
     echo "check: scripts/check-version.sh"
     if [ "$BUILD" = 1 ]; then echo "build: npm run build + cargo test + tauri build (app,dmg)"; fi
     echo "tag: $TAG"
@@ -107,7 +107,7 @@ step "3/6 校验"
 ./scripts/check-version.sh
 
 step "4/6 提交发版准备"
-git add VERSION CHANGELOG.md package.json package-lock.json src-tauri/Cargo.toml src-tauri/tauri.conf.json
+git add VERSION CHANGELOG.md package.json package-lock.json src-tauri/Cargo.toml src-tauri/tauri.conf.json cli/Cargo.toml
 if ! git diff --cached --quiet; then
     git commit -m "chore(release): $VERSION"
 else

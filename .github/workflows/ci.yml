@@ -55,7 +55,9 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            cli
       - name: Format
         working-directory: src-tauri
         run: cargo fmt --check
@@ -64,6 +66,15 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
         working-directory: src-tauri
+        run: cargo test
+      - name: CLI format
+        working-directory: cli
+        run: cargo fmt --check
+      - name: CLI clippy
+        working-directory: cli
+        run: cargo clippy --all-targets -- -D warnings
+      - name: CLI test
+        working-directory: cli
         run: cargo test
 
   pack-scripts:

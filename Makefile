@@ -12,6 +12,7 @@ RUST_BIN ?= $(shell ls -d $(HOME)/.rustup/toolchains/stable-* 2>/dev/null | head
 CARGO_ENV := PATH="$(RUST_BIN):$$PATH"
 
 .PHONY: all app install dev web test version-check package dmg run uninstall \
+	cli install-cli \
 	splash-pack pack-index pack-plan release-packs pack-site pack-site-local \
 	pack-site-check clean
 
@@ -24,6 +25,16 @@ app: version-check
 ## Build the release .app and install it into /Applications.
 install: app
 	VERSION=$(VERSION) ./scripts/install-app.sh "$(APP_BUNDLE)"
+
+## Build the terminal client: `cli/target/release/flashcat`.
+cli:
+	cd cli && $(CARGO_ENV) cargo build --release
+
+## Install the terminal client; PREFIX defaults to /usr/local.
+PREFIX ?= /usr/local
+install-cli: cli
+	install -d "$(PREFIX)/bin"
+	install -m 0755 cli/target/release/flashcat "$(PREFIX)/bin/flashcat"
 
 ## Tauri dev server + window.
 dev:

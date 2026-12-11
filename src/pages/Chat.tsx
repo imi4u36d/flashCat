@@ -176,6 +176,11 @@ export function ChatPage() {
   /// 最近一次真正派发了 paste 事件的时间。WebKit 在剪贴板只有位图时不会
   /// 派发该事件，⌘V 的兜底据此判断要不要直接读系统剪贴板。
   const pasteEventAt = useRef(0);
+  /// Synchronous in-flight latch for the composer. `streaming` only flips after
+  /// the sendMessage IPC round trip resolves, so a second Enter inside that
+  /// window would post the same message twice.
+  const sendingRef = useRef(false);
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
     // Video is still a mode: only video-only models enter it automatically.
@@ -291,28 +296,44 @@ export function ChatPage() {
   };
 
   const doSend = async (text: string, attachments: string[]) => {
-    const ok = await send(text, attachments, activePersonaId, voiceMode);
-    if (ok) {
-      setDraft("");
-      setImages([]);
-      stickRef.current = true;
-      requestAnimationFrame(() => scrollToBottom(scrollRef));
-    }
-  };
-
-  const submit = async () => {
-    const text = draft.trim();
-    if (!text && images.length === 0) return;
-    if (streaming) return;
-    if (videoMode && videoCapable) {
-      const ok = await generateVideo(text, images);
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
+    try {
+      const ok = await send(text, attachments, activePersonaId, voiceMode);
       if (ok) {
         setDraft("");
         setImages([]);
         stickRef.current = true;
-        // One-shot intent: when a chat model is selected, hand the next
-        // message back to it instead of keeping every turn on the video model.
-        if (supportsChat) setVideoMode(false);
+        requestAnimationFrame(() => scrollToBottom(scrollRef));
+      }
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  };
+
+  const submit = async () => {
+    if (sendingRef.current) return;
+    const text = draft.trim();
+    if (!text && images.length === 0) return;
+    if (streaming) return;
+    if (videoMode && videoCapable) {
+      sendingRef.current = true;
+      setSending(true);
+      try {
+        const ok = await generateVideo(text, images);
+        if (ok) {
+          setDraft("");
+          setImages([]);
+          stickRef.current = true;
+          // One-shot intent: when a chat model is selected, hand the next
+          // message back to it instead of keeping every turn on the video model.
+          if (supportsChat) setVideoMode(false);
+        }
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
       }
       return;
     }
@@ -605,6 +626,7 @@ export function ChatPage() {
               onStop={() => activeTurnId && void stop(activeTurnId)}
               onPaste={pasteImages}
               streaming={streaming}
+              sending={sending}
               engine={engine}
               model={model}
               runtime={runtime}
@@ -1642,6 +1664,7 @@ function Composer({
   onStop,
   onPaste,
   streaming,
+  sending,
   engine,
   model,
   runtime,
@@ -1678,6 +1701,7 @@ function Composer({
   onStop: () => void;
   onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
   streaming: boolean;
+  sending: boolean;
   engine: EngineView | null;
   model: string | null;
   runtime: EngineView["runtime"] | undefined;
@@ -1713,7 +1737,7 @@ function Composer({
   const assistantIdentity = useApp((state) => state.snapshot?.settings.assistantIdentity);
   const closePersona = useCallback(() => setPersonaOpen(false), []);
   const personaRef = useClickOutside<HTMLDivElement>(closePersona);
-  const canSend = value.trim().length > 0 || images.length > 0;
+  const canSend = (value.trim().length > 0 || images.length > 0) && !sending;
   const startingEngine =
     !streaming &&
     (switchingModel ||
@@ -2132,8 +2156,17 @@ function ParamsModal({
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(settings);
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (open) setDraft(settings);
+    // Background refreshes (chat://done → +600ms) must not clobber edits made
+    // while the sheet is open: seed the draft on the closed → open transition.
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+    setDraft(settings);
   }, [open, settings]);
   const save = () => {
     onSave({

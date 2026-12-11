@@ -14,6 +14,7 @@ src-tauri/binaries/
 vendor/
 
 # 本地工具缓存与草稿
+docs/
 .agents/
 .build/
 .scratch/

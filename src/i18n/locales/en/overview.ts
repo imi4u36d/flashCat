@@ -4,8 +4,6 @@ export default {
   // Hero / status
   noModelSelected: "No model selected",
   noEngineInstalled: "No engine installed",
-  statusPrefill: "Prefilling",
-  statusDecode: "Decoding",
   statusRunning: "Running",
   statusStopped: "Not started",
   uptime: "Running {{uptime}}",

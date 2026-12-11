@@ -4,8 +4,6 @@ export default {
   // Hero / status
   noModelSelected: "未选择模型",
   noEngineInstalled: "未安装引擎",
-  statusPrefill: "预填充中",
-  statusDecode: "解码中",
   statusRunning: "运行中",
   statusStopped: "未启动",
   uptime: "已运行 {{uptime}}",

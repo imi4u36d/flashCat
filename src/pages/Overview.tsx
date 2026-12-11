@@ -31,7 +31,6 @@ import {
   modelQuant,
   rate,
   relativeTime,
-  stateLabel,
   tokens,
   tokensShort,
   uptime,
@@ -454,10 +453,6 @@ export function OverviewPage() {
   ].filter(Boolean) as string[];
 
   const isReady = runtime?.state === "ready";
-  const isStarting =
-    runtime?.state === "starting" || runtime?.state === "loading";
-  const isFailed =
-    runtime?.state === "failed" || runtime?.state === "unreachable";
 
   const phaseLive: "prefill" | "decode" | "active" | "idle" = prefill.isLive
     ? "prefill"
@@ -466,19 +461,6 @@ export function OverviewPage() {
       : activeCount > 0
         ? "active"
         : "idle";
-
-  const statusColor =
-    phaseLive === "prefill"
-      ? "var(--info)"
-      : phaseLive === "decode"
-        ? "var(--good)"
-        : isStarting
-          ? "var(--warn)"
-          : isFailed
-            ? "var(--bad)"
-            : isReady
-              ? "var(--good)"
-              : "var(--ink3)";
 
   const handleStart = async () => {
     if (!engine) {
@@ -514,19 +496,6 @@ export function OverviewPage() {
       setTestingGateway(false);
     }
   };
-
-  const statusText =
-    phaseLive === "prefill"
-      ? t("overview.statusPrefill")
-      : phaseLive === "decode"
-        ? t("overview.statusDecode")
-        : isReady
-          ? t("overview.statusRunning")
-          : isStarting && runtime
-            ? stateLabel(runtime.state)
-            : isFailed && runtime
-              ? stateLabel(runtime.state)
-              : t("overview.statusStopped");
 
   const memoryBytes = running ? (runtime?.memoryBytes ?? null) : null;
   const totalMem = runtime?.unifiedMemoryBytes || hardware.memoryBytes;
@@ -594,27 +563,6 @@ export function OverviewPage() {
                   >
                     {model ? displayModel(model) : engine ? t("overview.noModelSelected") : t("overview.noEngineInstalled")}
                   </h1>
-                  <span
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium leading-none transition-colors duration-300"
-                    style={{
-                      color: statusColor,
-                      borderColor: `color-mix(in oklab, ${statusColor} 26%, transparent)`,
-                      background: `color-mix(in oklab, ${statusColor} 10%, transparent)`,
-                    }}
-                  >
-                    {phaseLive !== "idle" || isReady || isStarting ? (
-                      <PulseDot color={statusColor} size={5.5} active />
-                    ) : (
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{
-                          backgroundColor: isFailed ? "var(--bad)" : "var(--ink3)",
-                          opacity: isFailed ? 1 : 0.45,
-                        }}
-                      />
-                    )}
-                    <span>{statusText}</span>
-                  </span>
                 </div>
 
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink3">

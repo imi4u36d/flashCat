@@ -127,11 +127,26 @@ export function SettingsPage() {
   );
   const [assistantIdentityOpen, setAssistantIdentityOpen] = useState(false);
 
+  // draft 是全部分区共享的一份编辑副本，而保存或外部 settings://changed 都会换掉
+  // settings 引用。这里只覆盖用户没改过的键：其它分区尚未保存的编辑不会被整体回退，
+  // 没有未保存编辑时仍会完整跟随外部变化。
+  const draftBaseline = useRef<Settings | null>(settings ?? null);
+  // 网关端口是尚未提交的输入（点「重启网关」才落盘），不要在后台刷新时被清掉。
+  const portDirty = useRef(false);
   useEffect(() => {
-    if (settings) {
-      setDraft(settings);
-      setGatewayPort(String(settings.gatewayPort));
-    }
+    if (!settings) return;
+    const baseline = draftBaseline.current;
+    setDraft((prev) => {
+      if (!prev) return settings;
+      const next = { ...prev };
+      for (const key of Object.keys(settings) as Array<keyof Settings>) {
+        if (baseline && !Object.is(prev[key], baseline[key])) continue;
+        Object.assign(next, { [key]: settings[key] });
+      }
+      return next;
+    });
+    draftBaseline.current = settings;
+    if (!portDirty.current) setGatewayPort(String(settings.gatewayPort));
   }, [settings]);
 
   useEffect(() => {
@@ -230,6 +245,7 @@ export function SettingsPage() {
         return;
       }
       await api.restartGateway(port);
+      portDirty.current = false;
       await refresh();
       toast("success", t("settings.gatewayListening", { port }));
     } catch (error) {
@@ -395,7 +411,10 @@ export function SettingsPage() {
                     size="xs"
                     variant="secondary"
                     pill
-                    onClick={() => void save({ accentPreset: "iconOrange", accentSeed: null }, t("settings.accentReset"))}
+                    onClick={() => {
+                      setDraft({ ...draft, accentPreset: "iconOrange", accentSeed: null });
+                      void save({ accentPreset: "iconOrange", accentSeed: null }, t("settings.accentReset"));
+                    }}
                   >
                     {t("settings.restoreDefaults")}
                   </Button>
@@ -439,7 +458,7 @@ export function SettingsPage() {
                       <input
                         type="color"
                         className="absolute inset-0 cursor-pointer opacity-0"
-                        value={draft.accentSeed ? `#${draft.accentSeed.toString(16).padStart(6, "0")}` : "#7c3aed"}
+                        value={draft.accentSeed !== null ? `#${draft.accentSeed.toString(16).padStart(6, "0")}` : "#7c3aed"}
                         onChange={(event) => {
                           const seed = Number.parseInt(event.target.value.slice(1), 16);
                           setDraft({ ...draft, accentPreset: "custom", accentSeed: seed });
@@ -678,7 +697,10 @@ export function SettingsPage() {
                   control={
                     <Input
                       value={gatewayPort}
-                      onChange={(event) => setGatewayPort(event.target.value.replace(/\D/g, ""))}
+                      onChange={(event) => {
+                        portDirty.current = true;
+                        setGatewayPort(event.target.value.replace(/\D/g, ""));
+                      }}
                       className="h-8 w-[88px] text-right font-mono text-[11px]"
                     />
                   }
@@ -1257,7 +1279,9 @@ export function SettingsPage() {
                     <IdentityEditorSection
                       value={draft.assistantIdentity ?? emptySelfIdentity()}
                       onChange={(assistantIdentity) =>
-                        setDraft({ ...draft, assistantIdentity })
+                        setDraft((prev) =>
+                          prev ? { ...prev, assistantIdentity } : prev,
+                        )
                       }
                       personaId={null}
                       compact
@@ -1501,29 +1525,29 @@ export function SettingsPage() {
               variant="primary"
               onClick={async () => {
                 setResetOpen(false);
-                await save(
-                  {
-                    appearance: "system",
-                    accentPreset: "iconOrange",
-                    accentSeed: null,
-                    reduceMotion: false,
-                    temperature: 1.0,
-                    topP: 0.95,
-                    topK: 20,
-                    minP: 0,
-                    presencePenalty: 0,
-                    repetitionPenalty: 1.0,
-                    maxTokens: 0,
-                    thinkingMode: "on",
-                    reasoningEffort: "medium",
-                    systemPrompt: "",
-                    autoStartEngine: false,
-                    defaultPersonaId: null,
-                    activeVoiceId: "yujie",
-                    speechStyle: defaultSpeechStyle,
-                  },
-                  t("settings.resetDone"),
-                );
+                const reset: Partial<Settings> = {
+                  appearance: "system",
+                  accentPreset: "iconOrange",
+                  accentSeed: null,
+                  reduceMotion: false,
+                  temperature: 1.0,
+                  topP: 0.95,
+                  topK: 20,
+                  minP: 0,
+                  presencePenalty: 0,
+                  repetitionPenalty: 1.0,
+                  maxTokens: 0,
+                  thinkingMode: "on",
+                  reasoningEffort: "medium",
+                  systemPrompt: "",
+                  autoStartEngine: false,
+                  defaultPersonaId: null,
+                  activeVoiceId: "yujie",
+                  speechStyle: defaultSpeechStyle,
+                };
+                // draft 会保留未保存的编辑，这里显式写回默认值，重置后界面才真的显示默认配置。
+                setDraft((prev) => (prev ? { ...prev, ...reset } : prev));
+                await save(reset, t("settings.resetDone"));
               }}
             >
               {t("settings.restore")}

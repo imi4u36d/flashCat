@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-11
+
 ### 更名
 
 - **App 由 flashCat 更名为咪咪（MIMI）。** 仓库改名 `imi4u36d/mimi`，bundle id 改为 `com.zhuo.mimi`，应用名、窗口标题与安装包（`MIMI-<版本>.dmg`）同步更新；终端命令 `flashcat` 随改为 `mimi`。

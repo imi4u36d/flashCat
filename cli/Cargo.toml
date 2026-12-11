@@ -1,6 +1,6 @@
 [package]
 name = "mimi-cli"
-version = "2.2.1"
+version = "3.0.0"
 edition = "2021"
 license = "MIT"
 description = "MIMI terminal client: live overview, status and MCP tools for the local control API"

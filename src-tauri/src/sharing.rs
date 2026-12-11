@@ -234,11 +234,13 @@ pub fn synchronize(paths: &Paths) {
             .map(|pack| pack.descriptor().model_layout)
             .unwrap_or_else(|| crate::engine::descriptor::descriptor(id).model_layout);
         let root = paths.models_dir(id);
-        let allowed: BTreeSet<PathBuf> = table
+        // Keyed by the shared path so stale links compare by target, and by
+        // repo so link names never have to be recovered from the folder name.
+        let allowed: BTreeMap<PathBuf, String> = table
             .iter()
             .filter(|(_, engines)| engines.contains(id))
-            .map(|(repo, _)| shared_path(paths, repo))
-            .filter(|path| path.is_dir())
+            .map(|(repo, _)| (shared_path(paths, repo), repo.clone()))
+            .filter(|(path, _)| path.is_dir())
             .collect();
 
         // Remove stale shared links.
@@ -252,7 +254,7 @@ pub fn synchronize(paths: &Paths) {
             } else {
                 link.parent().unwrap_or(&root).join(target)
             };
-            if !allowed.contains(&absolute) {
+            if !allowed.contains_key(&absolute) {
                 let _ = std::fs::remove_file(&link);
             }
         }
@@ -260,12 +262,8 @@ pub fn synchronize(paths: &Paths) {
         if id == "splash" {
             continue; // Splash uses --target, never a link.
         }
-        for shared in &allowed {
-            let repo = shared
-                .file_name()
-                .map(|name| name.to_string_lossy().replace("--", "/"))
-                .unwrap_or_default();
-            let link = link_path(paths, id, &repo, layout);
+        for (shared, repo) in &allowed {
+            let link = link_path(paths, id, repo, layout);
             if let Ok(target) = std::fs::read_link(&link) {
                 if target == *shared {
                     continue;
@@ -284,10 +282,20 @@ pub fn synchronize(paths: &Paths) {
     }
 }
 
+/// How deep a shared link may sit under an engine's model root. Nested engines
+/// link `owner/repo`; the extra level also finds links left by earlier builds
+/// that split every `--` in the folder name into another path component.
+const MAX_LINK_DEPTH: usize = 2;
+
 fn links_under(root: &Path, layout: ModelLayout) -> Vec<PathBuf> {
     let mut result = Vec::new();
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return result;
+    collect_links(root, layout == ModelLayout::Nested, 0, &mut result);
+    result
+}
+
+fn collect_links(directory: &Path, nested: bool, depth: usize, result: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
@@ -296,22 +304,10 @@ fn links_under(root: &Path, layout: ModelLayout) -> Vec<PathBuf> {
         };
         if metadata.file_type().is_symlink() {
             result.push(path);
-            continue;
-        }
-        if layout == ModelLayout::Nested && metadata.is_dir() {
-            if let Ok(children) = std::fs::read_dir(&path) {
-                for child in children.flatten() {
-                    let child_path = child.path();
-                    if let Ok(meta) = std::fs::symlink_metadata(&child_path) {
-                        if meta.file_type().is_symlink() {
-                            result.push(child_path);
-                        }
-                    }
-                }
-            }
+        } else if nested && depth < MAX_LINK_DEPTH && metadata.is_dir() {
+            collect_links(&path, nested, depth + 1, result);
         }
     }
-    result
 }
 
 /// Shared rows visible to Splash (which has no link directory row).
@@ -541,5 +537,25 @@ mod tests {
         assert!(model.target.ends_with("model.gguf"));
         assert!(model.draft.is_some());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn repo_names_with_double_dashes_link_and_clean_up_by_repo() {
+        let (root, paths) = temp_paths();
+        create_shared(&paths, "owner/my--repo");
+        let shared = shared_path(&paths, "owner/my--repo");
+        // A link left by the old folder-name round trip lands three levels deep.
+        let stale = paths.models_dir("mlx-serve").join("owner/my/repo");
+        std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&shared, &stale).unwrap();
+
+        grant(&paths, "owner/my--repo", &["mlx-serve".into()]).unwrap();
+        let link = link_path(&paths, "mlx-serve", "owner/my--repo", ModelLayout::Nested);
+        assert_eq!(std::fs::read_link(&link).unwrap(), shared);
+
+        revoke_all(&paths, "owner/my--repo").unwrap();
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        assert!(std::fs::symlink_metadata(&stale).is_err());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

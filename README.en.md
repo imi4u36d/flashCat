@@ -10,7 +10,7 @@
 [![macOS 12+](https://img.shields.io/badge/macOS-12.0%2B-black?style=flat-square)](https://github.com/imi4u36d/mimi/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
-![Mimi overview](https://flashxlab.com/assets/overview.webp?v=2.2.0)
+![Mimi overview](https://flashxlab.com/assets/overview.webp?v=3.0.0)
 
 ## Features
 

@@ -23,14 +23,7 @@ import {
 } from "../components/ui";
 import { api, errorMessage, on } from "../lib/api";
 import { isImageModel } from "../lib/capabilities";
-import {
-  bytes,
-  compact,
-  displayModel,
-  memory,
-  stateLabel,
-  uptime,
-} from "../lib/format";
+import { bytes, displayModel, stateLabel } from "../lib/format";
 import type {
   EngineView,
   PackIndexView,
@@ -608,7 +601,6 @@ function EngineRow({
   const packIsHeadline =
     Boolean(packUpdate) &&
     (!upstreamUpdate || compareVersion(packUpdate!, upstreamUpdate.version) >= 0);
-  const localBytes = engine.models.reduce((sum, model) => sum + model.bytes, 0);
   const defaultIsHere = Boolean(defaultEngine) && defaultEngine === engine.id;
   const menuAction = (action: () => void) => () => {
     onToggleMenu();
@@ -676,66 +668,6 @@ function EngineRow({
               </button>
             ) : null}
           </div>
-          <p className="mt-1 line-clamp-2 text-[12px] leading-[1.55] text-ink2">
-            {engine.summary}
-          </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink3">
-            <span>{engine.license ?? "—"}</span>
-            <span className="text-ink3/50">·</span>
-            <span>{engine.switchMode === "hot" ? t("engines.hotSwitch") : t("engines.restartSwitch")}</span>
-            <span className="text-ink3/50">·</span>
-            <span>
-              {engine.installed
-                ? t("engines.modelsBytes", { count: engine.models.length, bytes: bytes(localBytes) })
-                : t("engines.runtimeNotDownloaded")}
-            </span>
-            <span className="text-ink3/50">·</span>
-            <span className="font-mono">
-              {running && runtime.port
-                ? `127.0.0.1:${runtime.port}`
-                : t("engines.portLabel", { port: engine.configuredPort ?? engine.defaultPort })}
-            </span>
-            {upstreamRow?.error ? (
-              <>
-                <span className="text-ink3/50">·</span>
-                <span className="text-warn" title={t("engines.upstreamCheckFailedTitle", { error: upstreamRow.error })}>
-                  {t("engines.upstreamCheckFailed")}
-                </span>
-              </>
-            ) : null}
-          </div>
-          {running ? (
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-ink3">
-              <span className="inline-flex min-w-0 items-center gap-1.5 text-ink2">
-                <Icon name="chip" size={11} className="shrink-0" />
-                <span className="truncate">
-                  {runtime.auxiliary
-                    ? t("engines.imageHelper")
-                    : runtime.model
-                      ? displayModel(runtime.model)
-                      : t("engines.noModelLoaded")}
-                </span>
-              </span>
-              {runtime.startedAt ? (
-                <span className="num">{t("engines.uptimeLabel", { uptime: uptime(runtime.startedAt) })}</span>
-              ) : null}
-              {runtime.memoryBytes ? (
-                <span className="num">{t("engines.memoryLabel", { memory: memory(runtime.memoryBytes) })}</span>
-              ) : null}
-              {runtime.activeRequests != null ? (
-                <span className="num">
-                  {runtime.activeRequests} {t("engines.requestCount")}
-                  {runtime.waitingRequests ? ` · ${t("engines.queuedCount", { count: runtime.waitingRequests })}` : ""}
-                </span>
-              ) : null}
-              {runtime.contextWindow && runtime.contextTokens != null ? (
-                <span className="num">
-                  {t("engines.contextUsage", { percent: Math.round((runtime.contextTokens / runtime.contextWindow) * 100) })}
-                </span>
-              ) : null}
-              <LiveRate runtime={runtime} />
-            </div>
-          ) : null}
           {runtime.error && (runtime.state === "failed" || runtime.state === "unreachable") ? (
             <div className="mt-1 line-clamp-2 text-[10.5px] leading-4 text-bad">
               {runtime.error}
@@ -829,21 +761,6 @@ function EngineRow({
         />
       ) : null}
     </article>
-  );
-}
-
-function LiveRate({ runtime }: { runtime: EngineView["runtime"] }) {
-  // 与共享解码管线同一道门控：只认按时间实测过的窗口速率
-  // （liveDecodeMeasured）；MTPLX 的 latest 是上一请求终值，不当实时速度。
-  const throughput = runtime.throughput;
-  const live =
-    throughput?.liveDecodeMeasured === true ? throughput.liveDecodeTps : null;
-  if (!live || live <= 0) return null;
-  return (
-    <span className="inline-flex items-center gap-1 font-mono text-accent">
-      <PulseDot color="var(--accent)" size={4} active />
-      {compact(live)} tok/s
-    </span>
   );
 }
 

@@ -301,9 +301,26 @@ struct TaskRuntime {
     epoch: u64,
 }
 
+/// Whether another live task of the same repository writes into the same
+/// folder. The task id carries the variant while `model_path` drops it, so two
+/// variants would otherwise transfer into one directory and clobber each
+/// other's partial files and manifest.
+fn same_folder_running(tasks: &HashMap<String, TaskRuntime>, task: &DownloadTask) -> bool {
+    tasks.values().any(|runtime| {
+        runtime.task.id != task.id
+            && runtime.task.repo == task.repo
+            && runtime.task.destination == task.destination
+            && matches!(runtime.task.state.as_str(), "downloading" | "pending")
+    })
+}
+
 pub struct DownloadManager {
     tasks: Mutex<HashMap<String, TaskRuntime>>,
     path: PathBuf,
+    /// Serializes state-file writes. Two runs (a command thread and a finished
+    /// transfer, say) snapshotting at the same moment would otherwise write
+    /// the same file at once and could truncate each other's JSON.
+    persist_lock: Mutex<()>,
     next_epoch: AtomicU64,
 }
 
@@ -312,40 +329,61 @@ impl DownloadManager {
         let path = paths.download_tasks_file();
         let mut tasks = HashMap::new();
         if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(stored) = serde_json::from_str::<Vec<DownloadTask>>(&text) {
-                for mut task in stored {
-                    // A download cannot survive the process that was writing it;
-                    // paused tasks keep their partial files and resume later.
-                    if task.state == "downloading" || task.state == "pending" {
-                        task.state = "paused".into();
-                    }
-                    // Older versions wrote straight into the model directory and
-                    // left no marker; mark interrupted tasks on load so their
-                    // partial folders stay out of the installed-model list.
-                    if matches!(task.state.as_str(), "paused" | "failed" | "cancelled") {
-                        let destination = PathBuf::from(&task.destination);
-                        // A failed update points at a model that was complete
-                        // before the run; hiding it (or worse, deleting it on
-                        // cleanup) would take away weights the user still has.
-                        if destination.is_dir() && !manifest_complete(&destination) {
-                            let _ =
-                                std::fs::write(destination.join(INCOMPLETE_MARKER), b"incomplete");
+            match serde_json::from_str::<Vec<DownloadTask>>(&text) {
+                Ok(stored) => {
+                    for mut task in stored {
+                        // A download cannot survive the process that was writing it;
+                        // paused tasks keep their partial files and resume later.
+                        if task.state == "downloading" || task.state == "pending" {
+                            task.state = "paused".into();
                         }
+                        // Older versions wrote straight into the model directory and
+                        // left no marker; mark interrupted tasks on load so their
+                        // partial folders stay out of the installed-model list.
+                        if matches!(task.state.as_str(), "paused" | "failed" | "cancelled") {
+                            let destination = PathBuf::from(&task.destination);
+                            // A failed update points at a model that was complete
+                            // before the run; hiding it (or worse, deleting it on
+                            // cleanup) would take away weights the user still has.
+                            if destination.is_dir() && !manifest_complete(&destination) {
+                                let _ = std::fs::write(
+                                    destination.join(INCOMPLETE_MARKER),
+                                    b"incomplete",
+                                );
+                            }
+                        }
+                        tasks.insert(
+                            task.id.clone(),
+                            TaskRuntime {
+                                task,
+                                cancel: CancellationToken::new(),
+                                epoch: 0,
+                            },
+                        );
                     }
-                    tasks.insert(
-                        task.id.clone(),
-                        TaskRuntime {
-                            task,
-                            cancel: CancellationToken::new(),
-                            epoch: 0,
-                        },
-                    );
+                }
+                Err(error) => {
+                    // Keep the unreadable file for recovery. Starting empty
+                    // would let the next persist overwrite the evidence and
+                    // silently drop every paused task's resume metadata.
+                    let backup = path.with_extension("corrupt");
+                    match std::fs::rename(&path, &backup) {
+                        Ok(()) => eprintln!(
+                            "下载任务记录解析失败（{error}），已备份到 {}",
+                            backup.display()
+                        ),
+                        Err(rename_error) => eprintln!(
+                            "下载任务记录解析失败（{error}），备份到 {} 也失败：{rename_error}",
+                            backup.display()
+                        ),
+                    }
                 }
             }
         }
         Self {
             tasks: Mutex::new(tasks),
             path,
+            persist_lock: Mutex::new(()),
             next_epoch: AtomicU64::new(1),
         }
     }
@@ -405,7 +443,17 @@ impl DownloadManager {
             // already holds a usable model survives even when the task was
             // started without the update flag (an API client, say).
             let installed = looks_installed(&destination);
+            // The task id carries the variant while the folder does not, so
+            // another variant of the same repository may still be tracked on
+            // this path. Deleting the folder would take its files and its
+            // resume metadata; the guard here is per folder, not per task.
+            let folder_in_use = self
+                .tasks
+                .lock()
+                .values()
+                .any(|peer| peer.task.destination == runtime.task.destination);
             if !splash
+                && !folder_in_use
                 && !runtime.task.updating
                 && !installed
                 && destination.exists()
@@ -467,32 +515,6 @@ impl DownloadManager {
             "shared:{folder}{}",
             task_variant_key(variant.as_deref(), companion.as_deref())
         );
-        {
-            let tasks = self.tasks.lock();
-            if let Some(runtime) = tasks.get(&id) {
-                if matches!(runtime.task.state.as_str(), "downloading" | "pending") {
-                    return Ok(runtime.task.clone());
-                }
-            }
-        }
-        if destination.is_dir() && !update {
-            // A complete shared copy is not downloaded twice. A paused or
-            // failed task may resume into its existing partial files.
-            let resumable = self
-                .tasks
-                .lock()
-                .get(&id)
-                .map(|runtime| {
-                    matches!(
-                        runtime.task.state.as_str(),
-                        "paused" | "failed" | "cancelled"
-                    )
-                })
-                .unwrap_or(false);
-            if !resumable {
-                return Err(format!("「{base}」已经在本机的共享目录里，不用重复下载"));
-            }
-        }
         let updating = update && looks_installed(&destination);
         let task = DownloadTask {
             id: id.clone(),
@@ -512,14 +534,43 @@ impl DownloadManager {
         };
         let cancel = CancellationToken::new();
         let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
-        self.tasks.lock().insert(
-            id.clone(),
-            TaskRuntime {
-                task: task.clone(),
-                cancel: cancel.clone(),
-                epoch,
-            },
-        );
+        {
+            // The duplicate check and the insert share one lock: two callers
+            // arriving together must not both start the same folder.
+            let mut tasks = self.tasks.lock();
+            if let Some(runtime) = tasks.get(&id) {
+                if matches!(runtime.task.state.as_str(), "downloading" | "pending") {
+                    return Ok(runtime.task.clone());
+                }
+            }
+            if destination.is_dir() && !update {
+                // A complete shared copy is not downloaded twice. A paused or
+                // failed task may resume into its existing partial files.
+                let resumable = tasks
+                    .get(&id)
+                    .map(|runtime| {
+                        matches!(
+                            runtime.task.state.as_str(),
+                            "paused" | "failed" | "cancelled"
+                        )
+                    })
+                    .unwrap_or(false);
+                if !resumable {
+                    return Err(format!("「{base}」已经在本机的共享目录里，不用重复下载"));
+                }
+            }
+            if same_folder_running(&tasks, &task) {
+                return Err(format!("「{base}」正在下载另一个版本，请先暂停或等它完成"));
+            }
+            tasks.insert(
+                id.clone(),
+                TaskRuntime {
+                    task: task.clone(),
+                    cancel: cancel.clone(),
+                    epoch,
+                },
+            );
+        }
         self.persist();
         let manager = Arc::clone(self);
         let state = state.clone();
@@ -563,14 +614,6 @@ impl DownloadManager {
             paths::model_folder_name(&base),
             task_variant_key(variant.as_deref(), companion.as_deref())
         );
-        {
-            let tasks = self.tasks.lock();
-            if let Some(runtime) = tasks.get(&id) {
-                if matches!(runtime.task.state.as_str(), "downloading" | "pending") {
-                    return Ok(runtime.task.clone());
-                }
-            }
-        }
         let model = match layout {
             _ if engine == "splash" => match variant.as_deref() {
                 Some(value) => format!("{base}:{value}"),
@@ -601,14 +644,25 @@ impl DownloadManager {
         };
         let cancel = CancellationToken::new();
         let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
-        self.tasks.lock().insert(
-            id.clone(),
-            TaskRuntime {
-                task: task.clone(),
-                cancel: cancel.clone(),
-                epoch,
-            },
-        );
+        {
+            let mut tasks = self.tasks.lock();
+            if let Some(runtime) = tasks.get(&id) {
+                if matches!(runtime.task.state.as_str(), "downloading" | "pending") {
+                    return Ok(runtime.task.clone());
+                }
+            }
+            if same_folder_running(&tasks, &task) {
+                return Err(format!("「{base}」正在下载另一个版本，请先暂停或等它完成"));
+            }
+            tasks.insert(
+                id.clone(),
+                TaskRuntime {
+                    task: task.clone(),
+                    cancel: cancel.clone(),
+                    epoch,
+                },
+            );
+        }
         self.persist();
         let manager = Arc::clone(self);
         let state = state.clone();
@@ -652,14 +706,6 @@ impl DownloadManager {
             "draft:{folder}{}",
             task_variant_key(variant.as_deref(), None)
         );
-        {
-            let tasks = self.tasks.lock();
-            if let Some(runtime) = tasks.get(&id) {
-                if matches!(runtime.task.state.as_str(), "downloading" | "pending") {
-                    return Ok(runtime.task.clone());
-                }
-            }
-        }
         let updating = update && looks_installed(&destination);
         let task = DownloadTask {
             id: id.clone(),
@@ -678,14 +724,25 @@ impl DownloadManager {
         };
         let cancel = CancellationToken::new();
         let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
-        self.tasks.lock().insert(
-            id.clone(),
-            TaskRuntime {
-                task: task.clone(),
-                cancel: cancel.clone(),
-                epoch,
-            },
-        );
+        {
+            let mut tasks = self.tasks.lock();
+            if let Some(runtime) = tasks.get(&id) {
+                if matches!(runtime.task.state.as_str(), "downloading" | "pending") {
+                    return Ok(runtime.task.clone());
+                }
+            }
+            if same_folder_running(&tasks, &task) {
+                return Err(format!("「{base}」正在下载另一个版本，请先暂停或等它完成"));
+            }
+            tasks.insert(
+                id.clone(),
+                TaskRuntime {
+                    task: task.clone(),
+                    cancel: cancel.clone(),
+                    epoch,
+                },
+            );
+        }
         self.persist();
         let manager = Arc::clone(self);
         let state = state.clone();
@@ -1127,15 +1184,16 @@ impl DownloadManager {
                 let Some(name) = row.get("rfilename").and_then(Value::as_str) else {
                     continue;
                 };
-                let bytes = row
-                    .get("size")
+                // The listing reports 0 for some LFS entries while `lfs.size`
+                // carries the real size; take the larger of the two, exactly
+                // as the repository listing does (`hub.rs`).
+                let size = row.get("size").and_then(Value::as_u64).unwrap_or(0);
+                let lfs_size = row
+                    .get("lfs")
+                    .and_then(|lfs| lfs.get("size"))
                     .and_then(Value::as_u64)
-                    .or_else(|| {
-                        row.get("lfs")
-                            .and_then(|lfs| lfs.get("size"))
-                            .and_then(Value::as_u64)
-                    })
                     .unwrap_or(0);
+                let bytes = size.max(lfs_size);
                 files.push(HubFile {
                     name: name.to_string(),
                     bytes,
@@ -1353,16 +1411,20 @@ impl DownloadManager {
             if !decision.fetch {
                 // A stale partial from an earlier attempt must not survive a
                 // file that is already correct and confuse the next resume.
-                let _ = std::fs::remove_file(partial_path(&target));
+                discard_partial(&partial_path(&target));
                 continue;
             }
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
             }
             let partial = partial_path(&target);
-            let already = std::fs::metadata(&partial)
-                .map(|value| value.len())
-                .unwrap_or(0);
+            // Only bytes from the same remote revision may be resumed; a
+            // repository that changed while the download was paused would
+            // otherwise splice the old prefix onto the new suffix.
+            let already = resumable_partial(&partial, entry);
+            // Record what this transfer expects, so a later resume can tell
+            // whether the bytes on disk still belong to this revision.
+            write_partial_record(&partial, entry);
             let url = if source == "modelScope" {
                 crate::hub::model_scope_resolve_url(repo, revision, &entry.remote)?
             } else {
@@ -1389,6 +1451,11 @@ impl DownloadManager {
                 result = request.send() => result.map_err(|error| format!("下载 {} 失败：{error}", entry.remote))?,
             };
             if !response.status().is_success() {
+                // A 416 (the partial is at least as large as the remote file)
+                // would fail identically on every retry; another status may
+                // have ended after a damaged transfer. Drop the bytes so the
+                // next attempt starts clean instead of looping.
+                discard_partial(&partial);
                 return Err(format!(
                     "下载 {} 失败：HTTP {}",
                     entry.remote,
@@ -1454,6 +1521,7 @@ impl DownloadManager {
             file.flush().await.map_err(|error| error.to_string())?;
             drop(file);
             if entry.bytes > 0 && file_received != entry.bytes {
+                discard_partial(&partial);
                 return Err(format!(
                     "下载 {} 大小不符：期望 {} B，实际 {file_received} B",
                     entry.remote, entry.bytes
@@ -1464,14 +1532,28 @@ impl DownloadManager {
                 if !digest.eq_ignore_ascii_case(expected) {
                     // A corrupt partial would fail every resume; start the
                     // next attempt from a clean file.
-                    let _ = std::fs::remove_file(&partial);
+                    discard_partial(&partial);
                     return Err(format!(
                         "下载 {} 校验失败：文件内容与源站 SHA-256 不一致，已重置该文件，请重试",
                         entry.remote
                     ));
                 }
+            } else if file_received <= GIT_BLOB_VERIFY_LIMIT {
+                // An LFS file always carries a SHA-256; without one the source
+                // stores the bytes as a plain git blob and reports that blob
+                // id as the change token. Rebuild it locally so a damaged
+                // transfer is never recorded as the current revision.
+                let verified = git_blob_matches(&partial, entry.etag.as_deref()).await;
+                if !verified {
+                    discard_partial(&partial);
+                    return Err(format!(
+                        "下载 {} 校验失败：文件内容与源站不一致，已重置该文件，请重试",
+                        entry.remote
+                    ));
+                }
             }
             std::fs::rename(&partial, &target).map_err(|error| error.to_string())?;
+            discard_partial_record(&partial);
             let record = ModelFileRecord {
                 remote: entry.remote.clone(),
                 local: entry.local.clone(),
@@ -1662,6 +1744,10 @@ impl DownloadManager {
     }
 
     fn persist(&self) {
+        // Hold the write lock across the snapshot too: a snapshot taken before
+        // another writer's must not land after it, or the file would roll
+        // back to older task states.
+        let _write = self.persist_lock.lock();
         let tasks: Vec<DownloadTask> = self
             .tasks
             .lock()
@@ -1672,7 +1758,12 @@ impl DownloadManager {
             let _ = std::fs::create_dir_all(parent);
         }
         if let Ok(text) = serde_json::to_string_pretty(&tasks) {
-            let _ = std::fs::write(&self.path, text);
+            // A crash between truncate and write used to leave an empty file
+            // and lose every download record; write a sibling and swap it in.
+            let temporary = self.path.with_extension("tmp");
+            if std::fs::write(&temporary, text).is_ok() {
+                let _ = std::fs::rename(&temporary, &self.path);
+            }
         }
     }
 }
@@ -1705,6 +1796,108 @@ fn partial_path(target: &Path) -> PathBuf {
             .map(|value| format!("{}.", value.to_string_lossy()))
             .unwrap_or_default()
     ))
+}
+
+/// What a partial file is expected to become. Written beside the partial when
+/// its transfer starts, so a later resume can tell whether the bytes on disk
+/// still belong to the revision the repository now publishes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PartialRecord {
+    remote: String,
+    bytes: u64,
+    sha256: Option<String>,
+    etag: Option<String>,
+}
+
+impl PartialRecord {
+    fn of(entry: &PlannedFile) -> Self {
+        Self {
+            remote: entry.remote.clone(),
+            bytes: entry.bytes,
+            sha256: entry.sha256.clone(),
+            etag: entry.etag.clone(),
+        }
+    }
+
+    fn matches(&self, entry: &PlannedFile) -> bool {
+        self.remote == entry.remote
+            && self.bytes == entry.bytes
+            && self.sha256 == entry.sha256
+            && self.etag == entry.etag
+    }
+}
+
+fn partial_record_path(partial: &Path) -> PathBuf {
+    partial.with_extension("incomplete.json")
+}
+
+fn read_partial_record(partial: &Path) -> Option<PartialRecord> {
+    let text = std::fs::read_to_string(partial_record_path(partial)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn write_partial_record(partial: &Path, entry: &PlannedFile) {
+    if let Ok(text) = serde_json::to_string(&PartialRecord::of(entry)) {
+        let _ = std::fs::write(partial_record_path(partial), text);
+    }
+}
+
+fn discard_partial_record(partial: &Path) {
+    let _ = std::fs::remove_file(partial_record_path(partial));
+}
+
+fn discard_partial(partial: &Path) {
+    let _ = std::fs::remove_file(partial);
+    discard_partial_record(partial);
+}
+
+/// Bytes of `partial` that may be resumed, or 0 after discarding a partial
+/// that does not belong to the current remote revision.
+fn resumable_partial(partial: &Path, entry: &PlannedFile) -> u64 {
+    let Ok(metadata) = std::fs::metadata(partial) else {
+        // A record left behind by a crash after the file was promoted is of
+        // no use to anyone.
+        discard_partial_record(partial);
+        return 0;
+    };
+    let bytes = metadata.len();
+    if bytes == 0 || (entry.bytes > 0 && bytes >= entry.bytes) {
+        // An empty partial carries nothing, and one that is at least the
+        // remote size leaves nothing to fetch.
+        discard_partial(partial);
+        return 0;
+    }
+    if read_partial_record(partial).is_some_and(|record| !record.matches(entry)) {
+        discard_partial(partial);
+        return 0;
+    }
+    bytes
+}
+
+/// Whether a source change token is a git blob id, the only form that can be
+/// rebuilt locally.
+fn is_git_blob_id(value: &str) -> bool {
+    value.len() == 40 && value.chars().all(|ch| ch.is_ascii_hexdigit())
+}
+
+/// Whether `partial` matches the git blob id the source reports as the file's
+/// change token. Returns true when there is no comparable token.
+async fn git_blob_matches(partial: &Path, etag: Option<&str>) -> bool {
+    let expected = match etag {
+        Some(value) if is_git_blob_id(value) => value,
+        _ => return true,
+    };
+    let path = partial.to_path_buf();
+    let digest =
+        tauri::async_runtime::spawn_blocking(move || crate::hashing::git_blob_sha1_file(&path))
+            .await
+            .ok()
+            .and_then(Result::ok);
+    let Some(digest) = digest else {
+        return false;
+    };
+    digest.eq_ignore_ascii_case(expected)
 }
 
 fn replace_record(manifest: &mut ModelManifest, record: ModelFileRecord) {
@@ -1888,7 +2081,7 @@ fn remove_model_file(
         return true;
     };
     let target = root.join(relative);
-    let _ = std::fs::remove_file(partial_path(&target));
+    discard_partial(&partial_path(&target));
     match std::fs::remove_file(&target) {
         Ok(()) => {
             prune_empty_parents(root, target.parent());
@@ -2657,6 +2850,29 @@ mod tests {
     }
 
     #[test]
+    fn a_partial_from_another_revision_is_discarded() {
+        let dir = std::env::temp_dir().join(format!("flashcat-partial-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let partial = dir.join("weights.gguf.incomplete");
+        let mut entry = PlannedFile {
+            remote: "weights.gguf".into(),
+            local: "weights.gguf".into(),
+            bytes: 100,
+            sha256: None,
+            etag: Some("0123456789abcdef0123456789abcdef01234567".into()),
+        };
+        std::fs::write(&partial, b"old").unwrap();
+        // A partial without a record is adopted with the current revision.
+        assert_eq!(resumable_partial(&partial, &entry), 3);
+        write_partial_record(&partial, &entry);
+        entry.etag = Some("fedcba9876543210fedcba9876543210fedcba98".into());
+        assert_eq!(resumable_partial(&partial, &entry), 0);
+        assert!(!partial.exists());
+        assert!(!partial_record_path(&partial).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn stale_run_cannot_overwrite_resumed_task_state() {
         let dir = std::env::temp_dir().join(format!("flashcat-download-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2675,6 +2891,7 @@ mod tests {
                 },
             )])),
             path: dir.join("tasks.json"),
+            persist_lock: Mutex::new(()),
             next_epoch: AtomicU64::new(8),
         };
         // The cancelled run still unwinding has epoch 6; it must not turn the

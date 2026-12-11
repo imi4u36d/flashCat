@@ -74,6 +74,7 @@ pub fn spawn(state: Arc<AppState>) {
         let router = Router::new()
             .route("/v1/health", get(health))
             .route("/v1/status", get(status))
+            .route("/v1/metrics", get(metrics_snapshot))
             .route("/v1/chat", get(chat_snapshot))
             .route("/v1/chat/send", post(chat_send))
             .route("/v1/chat/stop", post(chat_stop))
@@ -204,6 +205,21 @@ fn engine_rows(state: &AppState) -> Vec<Value> {
                 "uptimeSeconds": view.started_at.map(|start| (now - start).max(0.0) as i64),
                 "pid": view.pid,
                 "capabilities": crate::engine::descriptor::descriptor(id).capabilities,
+                // Live runtime readings the overview page shows. The desktop
+                // view and the terminal client read the same document, so a
+                // field added for the app belongs here too.
+                "runtime": {
+                    "memoryBytes": view.memory_bytes,
+                    "peakMemoryBytes": view.peak_memory_bytes,
+                    "contextWindow": view.context_window,
+                    "contextTokens": view.context_tokens,
+                    "cacheHitRate": view.cache_hit_rate,
+                    "activeRequests": view.active_requests,
+                    "waitingRequests": view.waiting_requests,
+                    "avgDecodeTps": view.avg_decode_tps,
+                    "avgPrefillTps": view.avg_prefill_tps,
+                    "throughput": view.throughput,
+                },
             })
         })
         .collect()
@@ -220,6 +236,7 @@ fn status_document(state: &AppState, control_port: u16) -> Value {
         })
         .cloned();
     let gateway = state.gateway.read().clone();
+    let system_memory = crate::models::system_memory_usage();
     let downloads: Vec<Value> = state
         .downloads
         .list()
@@ -243,11 +260,13 @@ fn status_document(state: &AppState, control_port: u16) -> Value {
             "build": Value::Null,
             "pid": std::process::id(),
             "startedAt": iso_at(state.started_at),
+            "uptimeSeconds": (now_seconds() - state.started_at).max(0.0) as i64,
             "appPath": std::env::current_exe().ok().map(|path| path.display().to_string()),
             "controlPort": control_port,
         },
         "engine": active,
         "engines": rows,
+        "systemMemory": system_memory,
         "gateway": {
             "enabled": true,
             "running": gateway.running,
@@ -264,6 +283,19 @@ async fn status(State(state): State<ControlState>, headers: HeaderMap) -> Respon
         return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
     }
     json_response(StatusCode::OK, status_document(&state.app, state.port))
+}
+
+/// The overview page's request meter, for clients that render their own view
+/// of it (the `flashcat top` terminal dashboard). Same document the Tauri
+/// `metrics` command returns.
+async fn metrics_snapshot(State(state): State<ControlState>, headers: HeaderMap) -> Response {
+    if !authorized(&state, &headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized", "控制令牌无效");
+    }
+    json_response(
+        StatusCode::OK,
+        serde_json::to_value(state.app.meter.snapshot()).unwrap_or(Value::Null),
+    )
 }
 
 #[derive(Debug, Deserialize)]

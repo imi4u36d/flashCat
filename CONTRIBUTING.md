@@ -26,9 +26,10 @@ npm install
 ```bash
 npm run build                                   # tsc --noEmit + vite build
 cd src-tauri && cargo test                      # Rust 单元测试
+cd cli && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test  # 终端客户端
 make app                                        # release .app
 make install                                    # 装进 /Applications（ad-hoc 签名）
-./scripts/check-version.sh                      # 四个清单的版本一致
+./scripts/check-version.sh                      # 五个清单的版本一致
 bash scripts/engines/lib-pack-selftest.sh       # pack 脚本自测（无需引擎工具链）
 ```
 

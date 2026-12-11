@@ -29,9 +29,11 @@ const tauri = JSON.parse(fs.readFileSync(`${root}/src-tauri/tauri.conf.json`, "u
 tauri.version = version;
 write("src-tauri/tauri.conf.json", `${JSON.stringify(tauri, null, 2)}\n`);
 
-// Cargo.toml 里第一个顶格 version 就是包版本（check-version.sh 同口径）。
-const cargo = fs.readFileSync(`${root}/src-tauri/Cargo.toml`, "utf8");
-write("src-tauri/Cargo.toml", cargo.replace(/^version = "[^"]*"/m, `version = "${version}"`));
+// 每个 Cargo.toml 里第一个顶格 version 就是包版本（check-version.sh 同口径）。
+for (const manifest of ["src-tauri/Cargo.toml", "cli/Cargo.toml"]) {
+  const cargo = fs.readFileSync(`${root}/${manifest}`, "utf8");
+  write(manifest, cargo.replace(/^version = "[^"]*"/m, `version = "${version}"`));
+}
 EOF
 
 printf '%s\n' "$VERSION" > "$ROOT/VERSION"

@@ -26,9 +26,8 @@
    `[Unreleased]`。
 3. **校验**：`scripts/check-version.sh`。
 4. **提交**：`chore(release): <version>`（只含上面六个文件）。
-5. **构建**：`npm run build`、`cargo test`、Tauri 打包 `app,dmg,pkg`（pkg 失败
-   自动退回 `app,dmg`）。
-6. **发布**：产物按 `flashCat-<version>.dmg` / `.pkg` 收进 `.build/release/`，
+5. **构建**：`npm run build`、`cargo test`、Tauri 打包 `app,dmg`。
+6. **发布**：产物按 `flashCat-<version>.dmg` 收进 `.build/release/`，
    计算 SHA-256，`scripts/release-notes.sh` 生成固定格式正文，打 tag
    `v<version>`，`gh release create` 上传产物并推送 tag 与分支。
 
@@ -53,7 +52,7 @@ release 正文是 CHANGELOG 版本段的机器切分，所以写的时候遵守�
 <intro 段落>
 ## 重点        ← CHANGELOG 该版本段除「修复」外的全部 ### 小节，原样保留
 ## 修复        ← 「### 修复*」小节内容；没有就省略
-## 安装        ← 固定文案：系统要求、dmg/pkg 用法、Gatekeeper 说明
+## 安装        ← 固定文案：系统要求、dmg 用法、Gatekeeper 说明
 ## 校验        ← 产物 SHA-256 表（自动生成）
 ## 完整变更    ← 与上一个 tag 的 compare 链接（自动生成）
 ```

@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### 发版脚本
+
+- **`release.sh` 的 `--dry-run` 不再崩。** 版本号已是目标值时走「无需 bump」分支，
+  `$VERSION，` 里的全角逗号被 bash 当成变量名的一部分，`set -u` 下报
+  `VERSION，: unbound variable`；现在用 `${VERSION}` 明确边界。
+- **`--skip-build` 真正跳过打包。** `npm run tauri build` 原先写在构建开关之外，
+  传了 `--skip-build` 仍会重新 bundle；现在整段受开关控制。
+- **发版先清空 `.build/release/`。** 旧版本 dmg 残留在阶段目录里，会被 `--sha`
+  一起算进正文，多行值让 macOS awk 报 `newline in string`；现在每次发布先删掉
+  旧的 `flashCat-*.dmg`。
+- **打包目标去掉 `pkg`。** Tauri 2 的 `--bundles` 只有 `ios`、`app`、`dmg`，
+   之前的 `app,dmg,pkg` 每次都会失败再退回；现在直接构建 `app,dmg`。
+
 ## [2.2.1] - 2026-12-11
 
 引擎页更安静：运行时行只留名称、版本与状态，更新面板收拢到一屏；pack 构建与

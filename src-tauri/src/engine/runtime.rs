@@ -465,6 +465,7 @@ impl RuntimeManager {
                     pack: Some(pack.version.clone()),
                 },
             );
+            let mut activated = false;
             {
                 let mut config = state.config.write();
                 let mut entry = config.config(slot);
@@ -473,7 +474,7 @@ impl RuntimeManager {
                 entry.port = Some(port);
                 let _ = config.set(slot, &entry);
                 if !auxiliary {
-                    let _ = config.set_active(engine);
+                    activated = config.set_active(engine).is_ok();
                 }
             }
             state.log_line(
@@ -481,6 +482,9 @@ impl RuntimeManager {
                 "info",
                 &format!("接管仍在运行的上次引擎 · pid={pid} · port={port}"),
             );
+            if activated {
+                self.emit_active(state, engine);
+            }
             self.emit_view(state, slot, view);
             self.spawn_poller(state.clone(), engine.to_string(), slot.clone(), generation);
             adopted.insert(pid, slot.clone());
@@ -693,6 +697,13 @@ impl RuntimeManager {
             slot
         };
         state.emit("engine://status", json!({"engineId": id, "runtime": view}));
+    }
+
+    /// The frontend mirrors the active engine (toolbar label, chat target) from
+    /// its own snapshot. Every successful `config.set_active` must be announced
+    /// or the UI keeps pointing at the previous engine until the next refresh.
+    fn emit_active(&self, state: &AppState, engine: &str) {
+        state.emit("engine://active", json!({"engineId": engine}));
     }
 
     /// Stop every managed process right now, from exit paths that cannot await
@@ -948,6 +959,7 @@ impl RuntimeManager {
             .await;
         match ready {
             Ok(()) => {
+                let mut activated = false;
                 {
                     let mut config = state.config.write();
                     let mut entry = config.config(slot);
@@ -956,12 +968,15 @@ impl RuntimeManager {
                     entry.port = Some(port);
                     let _ = config.set(slot, &entry);
                     if !auxiliary {
-                        let _ = config.set_active(engine);
+                        activated = config.set_active(engine).is_ok();
                     }
                 }
                 state.log_line(engine, "info", "引擎就绪");
                 if let Some(view) = self.view(slot) {
                     self.emit_view(state, slot, view);
+                }
+                if activated {
+                    self.emit_active(state, engine);
                 }
                 self.spawn_poller(
                     state.clone(),
@@ -973,14 +988,33 @@ impl RuntimeManager {
             }
             Err(error) => {
                 let _ = self.stop_slot_locked(state, slot).await;
-                if let Some(view) = self.update_view(slot, generation, |runtime| {
-                    runtime.view.state = "failed".into();
-                    runtime.view.phase = None;
-                    runtime.view.error = Some(error.clone());
-                    runtime.view.pid = None;
-                }) {
-                    self.emit_view(state, slot, view);
+                // `stop_slot_locked` drops the slot and reports it stopped, so a
+                // failure written before it would never reach the map or the UI.
+                // Record it afterwards, when the processes are gone: the card
+                // then keeps the reason across the next snapshot instead of
+                // looking like a deliberate stop.
+                let failed = EngineRuntimeView {
+                    state: "failed".into(),
+                    phase: None,
+                    error: Some(error.clone()),
+                    model: model.clone(),
+                    version: Some(pack.version.clone()),
+                    auxiliary,
+                    ..EngineRuntimeView::default()
+                };
+                {
+                    let mut map = self.inner.lock();
+                    map.insert(
+                        slot.to_string(),
+                        Runtime {
+                            generation,
+                            pack_root: pack.root.clone(),
+                            manifest: pack.manifest.clone(),
+                            view: failed.clone(),
+                        },
+                    );
                 }
+                self.emit_view(state, slot, failed);
                 Err(error)
             }
         }
@@ -1015,10 +1049,16 @@ impl RuntimeManager {
             let Some(view) = self.view(id) else {
                 return Err("启动已取消".into());
             };
-            let Some(pid) = view.pid else {
-                return Err("引擎进程已退出".into());
+            // A launcher may exit 0 after handing its port to the real server;
+            // the reaper then clears the pid while the engine keeps serving. A
+            // listening port therefore outranks a missing pid: keep polling the
+            // health endpoint while it answers, and only a closed port means the
+            // launch is dead (the deadline still bounds everything else).
+            let alive = match view.pid {
+                Some(pid) => process_alive(pid) || port_listening(port),
+                None => port_listening(port),
             };
-            if !process_alive(pid) {
+            if !alive {
                 let tail = state.log_tail(engine_of_slot(id), 12);
                 let detail = tail
                     .last()
@@ -1345,13 +1385,14 @@ impl RuntimeManager {
                 tokio::time::sleep(Duration::from_millis(600)).await;
                 self.poll_once(state, engine, slot).await;
             }
+            let mut activated = false;
             {
                 let mut config = state.config.write();
                 let mut entry = config.config(slot);
                 entry.last_model = Some(model.to_string());
                 let _ = config.set(slot, &entry);
                 if !auxiliary {
-                    let _ = config.set_active(engine);
+                    activated = config.set_active(engine).is_ok();
                 }
             }
             if let Some(view) = self.view(slot) {
@@ -1360,6 +1401,9 @@ impl RuntimeManager {
                 view.phase = None;
                 view.model = Some(model.to_string());
                 self.emit_view(state, slot, view.clone());
+                if activated {
+                    self.emit_active(state, engine);
+                }
                 return Ok(view);
             }
             return Ok(EngineRuntimeView::stopped());
@@ -1388,9 +1432,12 @@ impl RuntimeManager {
         for engine in running {
             self.stop_slot_locked(state, &engine).await?;
         }
-        {
+        let activated = {
             let mut config = state.config.write();
-            let _ = config.set_active(id);
+            config.set_active(id).is_ok()
+        };
+        if activated {
+            self.emit_active(state, id);
         }
         self.start_locked(state, id, id, model, false).await
     }
@@ -1450,23 +1497,27 @@ impl RuntimeManager {
             })
             .unwrap_or(false);
         // An adopted engine has no child handle, so no reaper reports its exit.
-        // The poller is the only observer that can drop its view.
+        // After a launcher handoff the recorded pid is gone too; the port is then
+        // the only proof of life. The poller is the only observer that can drop
+        // its view, so it must not give up on a missing pid alone.
         if !healthy && !loading {
             let pid = self.view(slot).and_then(|view| view.pid);
-            if let Some(pid) = pid {
-                if !process_alive(pid) && !port_listening(port) {
-                    let stopped = self.update_view(slot, generation, |runtime| {
-                        runtime.view.state = "stopped".into();
-                        runtime.view.phase = None;
-                        runtime.view.pid = None;
-                        runtime.view.error = None;
-                    });
-                    if let Some(view) = stopped {
-                        self.emit_view(state, slot, view);
-                    }
-                    let _ = std::fs::remove_file(state.paths.pid_file(slot));
-                    return false;
+            let alive = match pid {
+                Some(pid) => process_alive(pid) || port_listening(port),
+                None => port_listening(port),
+            };
+            if !alive {
+                let stopped = self.update_view(slot, generation, |runtime| {
+                    runtime.view.state = "stopped".into();
+                    runtime.view.phase = None;
+                    runtime.view.pid = None;
+                    runtime.view.error = None;
+                });
+                if let Some(view) = stopped {
+                    self.emit_view(state, slot, view);
                 }
+                let _ = std::fs::remove_file(state.paths.pid_file(slot));
+                return false;
             }
         }
 
@@ -1597,10 +1648,12 @@ impl RuntimeManager {
             self.emit_view(state, slot, view);
         }
 
-        self.view(slot)
-            .and_then(|view| view.pid)
-            .map(process_alive)
-            .unwrap_or(false)
+        // Keep polling while either the child is alive or the engine still
+        // answers on its port; after a handoff only the port is left.
+        match self.view(slot).and_then(|view| view.pid) {
+            Some(pid) => process_alive(pid) || port_listening(port),
+            None => port_listening(port),
+        }
     }
 }
 

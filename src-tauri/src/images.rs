@@ -765,7 +765,7 @@ async fn decode_response(
             base64::engine::general_purpose::STANDARD
                 .decode(encoded)
                 .map_err(|error| error.to_string())?
-        } else if url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost") {
+        } else if is_loopback_url(url) {
             let response = tokio::select! {
                 _ = cancel.cancelled() => return Err("已取消".into()),
                 result = state.http.get(url).timeout(Duration::from_secs(120)).send() => {
@@ -815,6 +815,24 @@ async fn decode_response(
         used_reference,
         auto_saved_identity: false,
     })
+}
+
+/// Only fetch responses that point back at this machine. Prefix matching let
+/// `http://localhost.evil.com` and `http://127.0.0.1@evil.com` through, so the
+/// host is parsed and compared by value instead.
+fn is_loopback_url(value: &str) -> bool {
+    let Ok(url) = url::Url::parse(value) else {
+        return false;
+    };
+    if url.scheme() != "http" {
+        return false;
+    }
+    match url.host() {
+        Some(url::Host::Ipv4(address)) => address == std::net::Ipv4Addr::LOCALHOST,
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        Some(url::Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+        None => false,
+    }
 }
 
 #[cfg(test)]
@@ -879,6 +897,19 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Qwen-Image"));
+    }
+
+    #[test]
+    fn loopback_urls_require_an_exact_local_host() {
+        assert!(is_loopback_url("http://127.0.0.1:9000/image.png"));
+        assert!(is_loopback_url("http://localhost:9000/image.png"));
+        assert!(is_loopback_url("http://[::1]:9000/image.png"));
+        assert!(!is_loopback_url("http://localhost.evil.com/image.png"));
+        assert!(!is_loopback_url("http://127.0.0.1.evil.com/image.png"));
+        assert!(!is_loopback_url("http://127.0.0.1@evil.com/image.png"));
+        assert!(!is_loopback_url("https://127.0.0.1/image.png"));
+        assert!(!is_loopback_url("file:///tmp/image.png"));
+        assert!(!is_loopback_url("not a url"));
     }
 
     #[test]

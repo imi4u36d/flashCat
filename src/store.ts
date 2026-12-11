@@ -648,7 +648,7 @@ export const useApp = create<AppStore>((set, get) => ({
   init: async () => {
     if (initialized) return;
     initialized = true;
-    await Promise.all([
+    const listeners = await Promise.allSettled([
       on<Payloads["engine://status"]>("engine://status", ({ engineId, runtime }) => {
         const { snapshot, selectedEngine, switchingModel } = get();
         if (!snapshot) return;
@@ -716,10 +716,15 @@ export const useApp = create<AppStore>((set, get) => ({
         clearPendingDelta(payload.turnId);
         const { snapshot, streaming } = get();
         if (!snapshot) return;
-        const conversation = appendMessage(
-          appendMessage(snapshot.chat.conversation, payload.user),
-          payload.assistant,
-        );
+        // Only the open thread mirrors a live round. A turn that starts for a
+        // background thread keeps its own thread and must not hijack the view.
+        const viewing = payload.threadId === snapshot.chat.activeThreadId;
+        const conversation = viewing
+          ? appendMessage(
+              appendMessage(snapshot.chat.conversation, payload.user),
+              payload.assistant,
+            )
+          : snapshot.chat.conversation;
         const threads = snapshot.chat.threads.some(
           (thread) => thread.id === payload.threadId,
         )
@@ -753,7 +758,6 @@ export const useApp = create<AppStore>((set, get) => ({
             ...snapshot,
             chat: {
               ...snapshot.chat,
-              activeThreadId: payload.threadId,
               conversation,
               threads,
             },
@@ -838,15 +842,17 @@ export const useApp = create<AppStore>((set, get) => ({
         if (!snapshot) return;
         const nextStreaming = { ...streaming };
         delete nextStreaming[payload.turnId];
+        // A round that finishes in the background updates its own thread only:
+        // never append a reply for another thread into the open conversation.
+        const viewing = payload.threadId === snapshot.chat.activeThreadId;
         set({
           snapshot: {
             ...snapshot,
             chat: {
               ...snapshot.chat,
-              conversation: replaceMessage(
-                snapshot.chat.conversation,
-                payload.message,
-              ),
+              conversation: viewing
+                ? replaceMessage(snapshot.chat.conversation, payload.message)
+                : snapshot.chat.conversation,
               threads: patchThread(
                 snapshot.chat.threads,
                 payload.threadId,
@@ -868,15 +874,15 @@ export const useApp = create<AppStore>((set, get) => ({
         if (!snapshot) return;
         const nextStreaming = { ...streaming };
         delete nextStreaming[payload.turnId];
+        const viewing = payload.threadId === snapshot.chat.activeThreadId;
         set({
           snapshot: {
             ...snapshot,
             chat: {
               ...snapshot.chat,
-              conversation: replaceMessage(
-                snapshot.chat.conversation,
-                payload.assistant,
-              ),
+              conversation: viewing
+                ? replaceMessage(snapshot.chat.conversation, payload.assistant)
+                : snapshot.chat.conversation,
               threads: patchThread(
                 snapshot.chat.threads,
                 payload.threadId,
@@ -1012,6 +1018,17 @@ export const useApp = create<AppStore>((set, get) => ({
         set({ snapshot: { ...snapshot, voices } });
       }),
     ]);
+    const eventFailure = listeners.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    if (eventFailure) {
+      // The event stream is the app's only live channel: a missing listener
+      // would leave refreshes and chat turns stalled forever. Surface the
+      // failure on the boot screen and allow a retry instead of spinning.
+      initialized = false;
+      set({ loading: false, fatal: errorMessage(eventFailure.reason) });
+      return;
+    }
 
     // 共享解码速率管线随 init 启动：每秒一拍，顶栏与概览大卡都读这一份。
     if (decodeTickTimer === null) {
@@ -1192,6 +1209,7 @@ export const useApp = create<AppStore>((set, get) => ({
     const { snapshot } = get();
     if (!snapshot) return;
     const generation = ++settingsGeneration;
+    const previous = snapshot.settings;
     const next = { ...snapshot.settings, ...patch };
     set({ snapshot: { ...snapshot, settings: next } });
     settingsInflight += 1;
@@ -1203,6 +1221,22 @@ export const useApp = create<AppStore>((set, get) => ({
       if (current) set({ snapshot: { ...current, settings: saved } });
     } catch (error) {
       get().toast("error", errorMessage(error));
+      // The optimistic patch never reached disk. Restore only the keys this
+      // call still owns (a refresh or a newer save is authoritative), and only
+      // while it is the latest settings write.
+      if (generation === settingsGeneration) {
+        const current = get().snapshot;
+        if (current) {
+          const restored = { ...current.settings };
+          let touched = false;
+          for (const key of Object.keys(patch) as Array<keyof Settings>) {
+            if (restored[key] !== next[key]) continue;
+            Object.assign(restored, { [key]: previous[key] });
+            touched = true;
+          }
+          if (touched) set({ snapshot: { ...current, settings: restored } });
+        }
+      }
     } finally {
       settingsInflight -= 1;
     }

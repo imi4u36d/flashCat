@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -233,38 +233,75 @@ pub struct SettingsStore {
 impl SettingsStore {
     pub fn load(paths: &Paths) -> Self {
         let path = paths.settings_file();
-        let existed = path.exists();
-        let mut value = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
-            .unwrap_or_default();
-        if !existed {
+        // A missing file is the only case that seeds defaults (and the native
+        // preference migration). An unreadable or corrupt file keeps its bytes
+        // around under `.corrupt` instead of being silently reset and later
+        // overwritten by the first save.
+        let (mut value, missing) = match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<Settings>(&text) {
+                Ok(settings) => (settings, false),
+                Err(error) => {
+                    quarantine_corrupt(&path, &error);
+                    (Settings::default(), false)
+                }
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                (Settings::default(), true)
+            }
+            Err(error) => {
+                eprintln!("读取设置文件失败（{}）：{error}", path.display());
+                (Settings::default(), false)
+            }
+        };
+        if missing {
             migrate_native_preferences(&mut value);
         }
         value.clamp();
         Self { path, value }
     }
 
-    pub fn save(&self) -> Result<(), String> {
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        let text = serde_json::to_string_pretty(&self.value).map_err(|error| error.to_string())?;
-        std::fs::write(&self.path, text).map_err(|error| error.to_string())
-    }
-
     pub fn update(&mut self, next: Settings) -> Result<Settings, String> {
         let mut next = next;
         next.clamp();
+        // Persist first: a failed write must not leave the in-memory value ahead
+        // of the file, or the next successful save would leak it to disk.
+        self.persist(&next)?;
         self.value = next.clone();
-        self.save()?;
         Ok(next)
+    }
+
+    fn persist(&self, value: &Settings) -> Result<(), String> {
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        let text = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
+        let temp = self.path.with_extension("tmp");
+        std::fs::write(&temp, text).map_err(|error| error.to_string())?;
+        std::fs::rename(&temp, &self.path).map_err(|error| {
+            let _ = std::fs::remove_file(&temp);
+            error.to_string()
+        })
+    }
+}
+
+/// Moves an unparseable settings file aside so its contents stay recoverable.
+fn quarantine_corrupt(path: &Path, error: &serde_json::Error) {
+    let backup = path.with_extension("corrupt");
+    match std::fs::rename(path, &backup) {
+        Ok(()) => eprintln!(
+            "设置文件解析失败（{error}），已备份到 {} 并改用默认设置",
+            backup.display()
+        ),
+        Err(rename_error) => eprintln!(
+            "设置文件解析失败（{error}），备份到 {} 也失败：{rename_error}",
+            backup.display()
+        ),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Settings;
+    use super::{Settings, SettingsStore};
 
     #[test]
     fn default_thinking_mode_is_on_medium() {
@@ -421,5 +458,54 @@ mod tests {
         };
         valid.clamp();
         assert_eq!(valid.active_voice_id.as_deref(), Some("gentle"));
+    }
+
+    fn temp_paths() -> crate::paths::Paths {
+        let root = std::env::temp_dir().join(format!("flashcat-settings-{}", uuid::Uuid::new_v4()));
+        crate::paths::Paths {
+            home: root.clone(),
+            support: root.join("support"),
+            logs: root.join("logs"),
+        }
+    }
+
+    #[test]
+    fn corrupt_settings_file_is_quarantined_instead_of_reset_in_place() {
+        let paths = temp_paths();
+        std::fs::create_dir_all(&paths.support).unwrap();
+        let path = paths.settings_file();
+        let broken = r#"{"temperature":0.7,"topP":"#;
+        std::fs::write(&path, broken).unwrap();
+
+        let store = SettingsStore::load(&paths);
+        assert_eq!(store.value.temperature, Settings::default().temperature);
+        // The unparseable bytes stay recoverable and the live file is gone, so
+        // no later save can overwrite what the user had.
+        assert!(!path.exists());
+        assert_eq!(
+            std::fs::read_to_string(path.with_extension("corrupt")).unwrap(),
+            broken
+        );
+
+        let _ = std::fs::remove_dir_all(paths.home);
+    }
+
+    #[test]
+    fn update_keeps_memory_when_the_write_fails() {
+        let paths = temp_paths();
+        // A file where the support directory belongs makes every write fail.
+        std::fs::create_dir_all(&paths.home).unwrap();
+        std::fs::write(&paths.support, b"not a directory").unwrap();
+
+        let mut store = SettingsStore::load(&paths);
+        let before = store.value.temperature;
+        let next = Settings {
+            temperature: before + 0.5,
+            ..store.value.clone()
+        };
+        assert!(store.update(next).is_err());
+        assert_eq!(store.value.temperature, before);
+
+        let _ = std::fs::remove_dir_all(paths.home);
     }
 }

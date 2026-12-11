@@ -663,9 +663,20 @@ impl PersonaStore {
                     }
                     (existing, deleted, changed)
                 }
-                Err(_) => (builtins, Vec::new(), true),
+                Err(error) => {
+                    // Keep the unparseable file (and any custom personas in it)
+                    // instead of overwriting it with the built-ins.
+                    quarantine_corrupt(&path, &error);
+                    (builtins, Vec::new(), false)
+                }
             },
-            Err(_) => (builtins, Vec::new(), true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                (builtins, Vec::new(), true)
+            }
+            Err(error) => {
+                eprintln!("读取人格预设文件失败（{}）：{error}", path.display());
+                (builtins, Vec::new(), false)
+            }
         };
         // Only re-seed everything when the file is missing/empty and nothing was
         // deliberately deleted; otherwise deleting the last persona should hold.
@@ -738,18 +749,16 @@ impl PersonaStore {
         if candidate.name.is_empty() {
             return Err("人格名称不能为空".into());
         }
-        let mut guard = self.items.lock();
-        guard.push(candidate.clone());
-        drop(guard);
-        self.save()?;
-        Ok(candidate)
+        self.mutate(|items, _| {
+            items.push(candidate.clone());
+            Ok(candidate)
+        })
     }
 
     pub fn update(&self, id: &str, draft: PersonaDraft) -> Result<Persona, String> {
         let now = now_seconds();
-        let updated = {
-            let mut guard = self.items.lock();
-            let Some(existing) = guard.iter_mut().find(|item| item.id == id) else {
+        self.mutate(|items, _| {
+            let Some(existing) = items.iter_mut().find(|item| item.id == id) else {
                 return Err("人格预设不存在".into());
             };
             let next = normalize_persona(Persona {
@@ -775,10 +784,8 @@ impl PersonaStore {
                 return Err("人格名称不能为空".into());
             }
             *existing = next.clone();
-            next
-        };
-        self.save()?;
-        Ok(updated)
+            Ok(next)
+        })
     }
 
     pub fn update_identity<F>(&self, id: &str, f: F) -> Result<Persona, String>
@@ -786,9 +793,8 @@ impl PersonaStore {
         F: FnOnce(&mut SelfIdentity) -> Result<(), String>,
     {
         let now = now_seconds();
-        let updated = {
-            let mut guard = self.items.lock();
-            let Some(existing) = guard.iter_mut().find(|item| item.id == id) else {
+        self.mutate(|items, _| {
+            let Some(existing) = items.iter_mut().find(|item| item.id == id) else {
                 return Err("人格预设不存在".into());
             };
             let mut next_identity = existing.identity.clone();
@@ -796,17 +802,14 @@ impl PersonaStore {
             next_identity.normalize();
             existing.identity = next_identity;
             existing.updated_at = now;
-            existing.clone()
-        };
-        self.save()?;
-        Ok(updated)
+            Ok(existing.clone())
+        })
     }
 
     pub fn duplicate(&self, id: &str) -> Result<Persona, String> {
         let now = now_seconds();
-        let copy = {
-            let mut guard = self.items.lock();
-            let Some(source) = guard.iter().find(|item| item.id == id).cloned() else {
+        self.mutate(|items, _| {
+            let Some(source) = items.iter().find(|item| item.id == id).cloned() else {
                 return Err("人格预设不存在".into());
             };
             let suffix = " 副本";
@@ -834,44 +837,36 @@ impl PersonaStore {
                 created_at: now,
                 updated_at: now,
             });
-            guard.push(duplicated.clone());
-            duplicated
-        };
-        self.save()?;
-        Ok(copy)
+            items.push(duplicated.clone());
+            Ok(duplicated)
+        })
     }
 
     pub fn delete(&self, id: &str) -> Result<(), String> {
-        let deleted_builtin = {
-            let mut guard = self.items.lock();
-            let Some(pos) = guard.iter().position(|item| item.id == id) else {
+        self.mutate(|items, deleted| {
+            let Some(pos) = items.iter().position(|item| item.id == id) else {
                 return Err("人格预设不存在".into());
             };
-            let builtin = guard[pos].builtin;
-            guard.remove(pos);
-            builtin.then(|| id.to_string())
-        };
-        if let Some(id) = deleted_builtin {
-            let mut deleted = self.deleted_builtins.lock();
-            if !deleted.iter().any(|item| item == &id) {
-                deleted.push(id);
+            let builtin = items[pos].builtin;
+            items.remove(pos);
+            if builtin && !deleted.iter().any(|item| item.as_str() == id) {
+                deleted.push(id.to_string());
             }
-        }
-        self.save()
+            Ok(())
+        })
     }
 
     /// Restore every built-in persona the user deleted, keeping custom ones.
     pub fn restore_builtins(&self) -> Result<Vec<Persona>, String> {
-        {
-            let mut guard = self.items.lock();
+        self.mutate(|items, deleted| {
             for preset in builtin_personas() {
-                if !guard.iter().any(|item| item.id == preset.id) {
-                    guard.push(preset);
+                if !items.iter().any(|item| item.id == preset.id) {
+                    items.push(preset);
                 }
             }
-        }
-        self.deleted_builtins.lock().clear();
-        self.save()?;
+            deleted.clear();
+            Ok(())
+        })?;
         Ok(self.list())
     }
 
@@ -879,37 +874,75 @@ impl PersonaStore {
         let Some(template) = builtin_personas().into_iter().find(|item| item.id == id) else {
             return Err("只有内置人格预设可以恢复默认".into());
         };
-        self.deleted_builtins.lock().retain(|item| item != id);
         let now = now_seconds();
-        let restored = {
-            let mut guard = self.items.lock();
+        self.mutate(|items, deleted| {
+            deleted.retain(|item| item.as_str() != id);
             let mut next = template;
             next.updated_at = now;
-            if let Some(existing) = guard.iter_mut().find(|item| item.id == id) {
+            if let Some(existing) = items.iter_mut().find(|item| item.id == id) {
                 next.created_at = existing.created_at;
                 *existing = next.clone();
             } else {
-                guard.push(next.clone());
+                items.push(next.clone());
             }
-            next
-        };
-        self.save()?;
-        Ok(restored)
+            Ok(next)
+        })
+    }
+
+    /// Runs `change` against a copy of the state, writes the copy to disk, and
+    /// only then makes it the live state. The store locks stay held across the
+    /// write, so a failed save leaves memory untouched and concurrent writers
+    /// cannot interleave their snapshots.
+    fn mutate<T>(
+        &self,
+        change: impl FnOnce(&mut Vec<Persona>, &mut Vec<String>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut items_guard = self.items.lock();
+        let mut deleted_guard = self.deleted_builtins.lock();
+        let mut items = Vec::clone(&items_guard);
+        let mut deleted = Vec::clone(&deleted_guard);
+        let value = change(&mut items, &mut deleted)?;
+        self.persist(&items, &deleted)?;
+        *items_guard = items;
+        *deleted_guard = deleted;
+        Ok(value)
     }
 
     fn save(&self) -> Result<(), String> {
+        self.mutate(|_, _| Ok(()))
+    }
+
+    fn persist(&self, items: &[Persona], deleted_builtins: &[String]) -> Result<(), String> {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
         let disk = PersonaDisk {
             version: PERSONA_DISK_VERSION,
-            items: self.items.lock().clone(),
-            deleted_builtins: self.deleted_builtins.lock().clone(),
+            items: items.to_vec(),
+            deleted_builtins: deleted_builtins.to_vec(),
         };
         let text = serde_json::to_string_pretty(&disk).map_err(|error| error.to_string())?;
         let temp = self.path.with_extension("tmp");
         std::fs::write(&temp, text).map_err(|error| error.to_string())?;
-        std::fs::rename(&temp, &self.path).map_err(|error| error.to_string())
+        std::fs::rename(&temp, &self.path).map_err(|error| {
+            let _ = std::fs::remove_file(&temp);
+            error.to_string()
+        })
+    }
+}
+
+/// Moves an unparseable personas file aside so its contents stay recoverable.
+fn quarantine_corrupt(path: &Path, error: &serde_json::Error) {
+    let backup = path.with_extension("corrupt");
+    match std::fs::rename(path, &backup) {
+        Ok(()) => eprintln!(
+            "人格预设文件解析失败（{error}），已备份到 {}",
+            backup.display()
+        ),
+        Err(rename_error) => eprintln!(
+            "人格预设文件解析失败（{error}），备份到 {} 也失败：{rename_error}",
+            backup.display()
+        ),
     }
 }
 
@@ -2587,5 +2620,46 @@ mod tests {
         let text_guide = identity_guidance(false);
         assert!(text_guide.contains("```tool"));
         assert!(text_guide.contains("identity.get"));
+    }
+
+    #[test]
+    fn corrupt_personas_file_is_quarantined_instead_of_reseeded() {
+        let paths = temp_paths();
+        std::fs::create_dir_all(&paths.support).unwrap();
+        let path = paths.personas_file();
+        let broken = r#"{"version":1,"items":[{"id":"custom-one","name":"我的"#;
+        std::fs::write(&path, broken).unwrap();
+
+        let store = PersonaStore::load(&paths);
+        // Built-ins still serve in memory, but the file (and the custom
+        // personas inside it) is not overwritten by the seed set.
+        assert_eq!(store.list().len(), 5);
+        assert!(!path.exists());
+        assert_eq!(
+            std::fs::read_to_string(path.with_extension("corrupt")).unwrap(),
+            broken
+        );
+
+        let _ = std::fs::remove_dir_all(paths.home);
+    }
+
+    #[test]
+    fn create_does_not_commit_when_the_write_fails() {
+        let paths = temp_paths();
+        // A file where the support directory belongs makes every write fail.
+        std::fs::create_dir_all(&paths.home).unwrap();
+        std::fs::write(&paths.support, b"not a directory").unwrap();
+        let store = PersonaStore::load(&paths);
+        let before = store.list().len();
+
+        assert!(store
+            .create(PersonaDraft {
+                name: "写不进去".into(),
+                ..Default::default()
+            })
+            .is_err());
+        assert_eq!(store.list().len(), before);
+
+        let _ = std::fs::remove_dir_all(paths.home);
     }
 }

@@ -1063,8 +1063,7 @@ async fn logs(
     )
 }
 
-fn config_entries(state: &AppState) -> Vec<Value> {
-    let settings = state.settings.read().value.clone();
+fn config_entries(settings: &crate::settings::Settings) -> Vec<Value> {
     vec![
         json!({"kind": "int", "key": "gatewayPort", "title": "网关端口", "value": settings.gateway_port.to_string(), "mutable": true}),
         json!({"kind": "double", "key": "temperature", "title": "温度", "value": settings.temperature.to_string(), "mutable": true}),
@@ -1089,7 +1088,7 @@ async fn config(State(state): State<ControlState>, headers: HeaderMap) -> Respon
     }
     json_response(
         StatusCode::OK,
-        json!({"entries": config_entries(&state.app)}),
+        json!({"entries": config_entries(&state.app.settings.read().value)}),
     )
 }
 
@@ -1177,9 +1176,11 @@ async fn set_config(
         other => Err(format!("未知设置项：{other}")),
     };
     match result.and_then(|_| store.update(next).map(|_| ())) {
+        // Reuse the guard we already hold: `config_entries` no longer takes the
+        // settings lock, so this branch cannot re-enter the write lock.
         Ok(()) => json_response(
             StatusCode::OK,
-            json!({"entries": config_entries(&state.app)}),
+            json!({"entries": config_entries(&store.value)}),
         ),
         Err(message) => error(StatusCode::BAD_REQUEST, "bad_request", &message),
     }

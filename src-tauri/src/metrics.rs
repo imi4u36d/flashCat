@@ -381,7 +381,9 @@ impl Meter {
         }
         let usage = inner.usage.clone();
         drop(inner);
-        let _ = self.save_usage(&usage);
+        if let Err(error) = self.save_usage(&usage) {
+            eprintln!("usage-summary.json 保存失败：{error}");
+        }
         Some(record)
     }
 
@@ -510,7 +512,14 @@ impl Meter {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
         let text = serde_json::to_string_pretty(usage).map_err(|error| error.to_string())?;
-        std::fs::write(&self.usage_path, text).map_err(|error| error.to_string())
+        // A crash mid-write would leave a truncated file that `Meter::new`
+        // silently resets to empty, so replace the file atomically. Requests
+        // finish on their own threads, so each write gets its own temp file.
+        let temporary = self
+            .usage_path
+            .with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&temporary, text).map_err(|error| error.to_string())?;
+        std::fs::rename(&temporary, &self.usage_path).map_err(|error| error.to_string())
     }
 }
 
@@ -905,5 +914,26 @@ mod tests {
             support: dir.join("support"),
             logs: dir.join("logs"),
         }
+    }
+
+    #[test]
+    fn usage_is_written_in_one_parsable_file() {
+        let paths = test_paths();
+        let meter = Meter::new(&paths);
+        let id = meter.start("omlx", "m", "chat", "cli", None);
+        meter
+            .finish(&id, 10, 5, 0, Some("stop".into()), None)
+            .unwrap();
+
+        let path = paths.support.join("usage-summary.json");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let usage: UsageSummary = serde_json::from_str(&text).unwrap();
+        assert_eq!(usage.days.values().map(|day| day.requests).sum::<u64>(), 1);
+        let leftover = std::fs::read_dir(&paths.support)
+            .unwrap()
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"));
+        assert!(!leftover, "the temporary file should be renamed away");
+        let _ = std::fs::remove_dir_all(&paths.home);
     }
 }

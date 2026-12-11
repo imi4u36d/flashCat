@@ -1357,9 +1357,37 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
     }
     let xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>com.zhuo.flashCat</string><key>ProgramArguments</key><array><string>/usr/bin/open</string><string>-a</string><string>{}</string></array><key>RunAtLoad</key><true/></dict></plist>\n",
-        app.display()
+        xml_escape(&app.display().to_string())
     );
-    std::fs::write(&path, xml).map_err(|error| error.to_string())
+    std::fs::write(&path, xml).map_err(|error| error.to_string())?;
+    // launchd silently ignores a malformed plist, so a path with XML special
+    // characters would otherwise report success while login startup never runs.
+    let lint = std::process::Command::new("plutil")
+        .arg("-lint")
+        .arg(&path)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !lint.status.success() {
+        let _ = std::fs::remove_file(&path);
+        let detail = String::from_utf8_lossy(&lint.stderr).trim().to_string();
+        return Err(format!("登录项 plist 校验失败：{detail}"));
+    }
+    Ok(())
+}
+
+fn xml_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 #[tauri::command]
@@ -1928,5 +1956,13 @@ mod tests {
         let directory = temp_dir();
         assert!(write_pasted_image(&directory, "not-a-data-url").is_err());
         assert!(write_pasted_image(&directory, "data:image/png;base64,").is_err());
+    }
+
+    #[test]
+    fn login_item_paths_are_escaped_for_xml() {
+        assert_eq!(
+            xml_escape("/Applications/A&B <x> \"q\" 's'.app"),
+            "/Applications/A&amp;B &lt;x&gt; &quot;q&quot; &apos;s&apos;.app"
+        );
     }
 }

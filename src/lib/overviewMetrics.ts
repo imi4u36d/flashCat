@@ -248,17 +248,32 @@ export function useAnimatedNumber(
 }
 
 /**
+ * True while the window is on screen. Hidden windows keep streaming through
+ * IPC, but every second-by-second poll can wait until the user looks again.
+ */
+export function useDocumentVisible(): boolean {
+  const [visible, setVisible] = useState(() => !document.hidden);
+  useEffect(() => {
+    const sync = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, []);
+  return visible;
+}
+
+/**
  * Lightweight wall-clock ticker for uptime and elapsed readouts while active.
  */
 export function useNowTick(enabled: boolean, intervalMs = 1000): number {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const visible = useDocumentVisible();
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !visible) return;
     setNowMs(Date.now());
     const timer = window.setInterval(() => setNowMs(Date.now()), intervalMs);
     return () => window.clearInterval(timer);
-  }, [enabled, intervalMs]);
+  }, [enabled, intervalMs, visible]);
 
   return nowMs;
 }

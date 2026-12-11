@@ -1120,28 +1120,40 @@ pub fn model_argument(
     }
 }
 
+/// Chip, core count, total RAM and the OS version never change while the app
+/// runs, yet `state.snapshot()` is rebuilt on every refresh and page load. Cache
+/// them so a snapshot no longer spawns `sw_vers` or rescans every CPU.
+fn platform_profile() -> &'static Hardware {
+    static PROFILE: std::sync::LazyLock<Hardware> = std::sync::LazyLock::new(|| {
+        let mut system = sysinfo::System::new();
+        system.refresh_memory();
+        system.refresh_cpu_all();
+        let brand = system
+            .cpus()
+            .first()
+            .map(|cpu| cpu.brand().trim().to_string())
+            .unwrap_or_default();
+        let chip = if brand.is_empty() {
+            "Apple Silicon".to_string()
+        } else {
+            brand
+        };
+        Hardware {
+            chip,
+            cpu_cores: system.cpus().len(),
+            memory_bytes: system.total_memory(),
+            disk_free_bytes: 0,
+            platform: format!("macOS {}", os_version()),
+        }
+    });
+    &PROFILE
+}
+
 pub fn hardware() -> Hardware {
-    let mut system = sysinfo::System::new();
-    system.refresh_memory();
-    system.refresh_cpu_all();
-    let brand = system
-        .cpus()
-        .first()
-        .map(|cpu| cpu.brand().trim().to_string())
-        .unwrap_or_default();
-    let chip = if brand.is_empty() {
-        "Apple Silicon".to_string()
-    } else {
-        brand
-    };
-    let disk_free_bytes = disk_free();
-    Hardware {
-        chip,
-        cpu_cores: system.cpus().len(),
-        memory_bytes: system.total_memory(),
-        disk_free_bytes,
-        platform: format!("macOS {}", os_version()),
-    }
+    let mut profile = platform_profile().clone();
+    // Free disk space is the one field that actually moves.
+    profile.disk_free_bytes = disk_free();
+    profile
 }
 
 /// Machine-wide memory usage, refreshed on demand for the overview card.

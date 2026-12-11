@@ -797,6 +797,12 @@ pub async fn send_chat_impl(
     let assistant = ChatMessage::assistant(model.clone());
     state.chat.append(&thread.id, user.clone());
     state.chat.append(&thread.id, assistant.clone());
+    // The first user message sets the sidebar title inside `append`; carry it
+    // on the start event so the list does not wait for a full snapshot.
+    let title = state
+        .chat
+        .thread_title(&thread.id)
+        .unwrap_or_else(|| thread.title.clone());
     let turn_id = assistant.id.clone();
     let cancel = state.chat.register_cancel(&turn_id);
     state.emit(
@@ -807,6 +813,7 @@ pub async fn send_chat_impl(
             "workspaceId": thread.workspace_id,
             "personaId": thread.persona_id,
             "voiceReplies": voice_replies,
+            "title": title,
             "user": user,
             "assistant": assistant,
             "engine": engine,
@@ -984,8 +991,9 @@ pub async fn send_chat_impl(
         // Keep the token registered through speech synthesis so 停止 can abort
         // a long voice render as well as the text stream.
         task_state.chat.forget_cancel(&turn_for_task);
-        let snapshot = task_state.chat.snapshot();
-        task_state.emit("chat://threads", &snapshot);
+        // No full snapshot here: `chat://start` and `chat://done` already carry
+        // every field this turn changed (title, message, thread order), and the
+        // whole history is megabytes once conversations pile up.
     });
 
     Ok(SendReceipt {
@@ -1021,6 +1029,10 @@ pub async fn generate_video(
     assistant.streaming = true;
     state.chat.append(&thread.id, user.clone());
     state.chat.append(&thread.id, assistant.clone());
+    let title = state
+        .chat
+        .thread_title(&thread.id)
+        .unwrap_or_else(|| thread.title.clone());
     let turn_id = assistant.id.clone();
     let cancel = state.chat.register_cancel(&turn_id);
     state.emit(
@@ -1030,6 +1042,7 @@ pub async fn generate_video(
             "turnId": turn_id,
             "workspaceId": thread.workspace_id,
             "personaId": thread.persona_id,
+            "title": title,
             "user": user,
             "assistant": assistant,
             "engine": engine,
@@ -1093,8 +1106,8 @@ pub async fn generate_video(
                 );
             }
         }
-        let snapshot = task_state.chat.snapshot();
-        task_state.emit("chat://threads", &snapshot);
+        // Same as a chat turn: the start/done events are authoritative, so a
+        // full history snapshot would only re-serialize megabytes.
     });
     Ok(SendReceipt {
         thread_id: thread.id,

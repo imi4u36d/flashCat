@@ -485,7 +485,7 @@ pub fn is_draft_model(id: &str) -> bool {
 /// A repository installed through the model square's draft entry, which does
 /// not have to carry `DFlash2` in its name.
 fn is_marked_draft(path: &Path) -> bool {
-    crate::downloads::is_draft_head(path)
+    path.join(crate::downloads::DRAFT_MARKER).is_file()
 }
 
 fn has_weight_file(path: &Path) -> bool {

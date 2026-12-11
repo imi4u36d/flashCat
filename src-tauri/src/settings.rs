@@ -175,56 +175,6 @@ impl Settings {
     }
 }
 
-/// On first launch in this rewrite, adopt the appearance and accent the native
-/// app already wrote to the shared preferences domain. The domain keeps its
-/// pre-rename `com.zhuo.flashCat` spelling on purpose: it is the old native
-/// build's file, and reading the new identifier would find nothing.
-fn migrate_native_preferences(settings: &mut Settings) {
-    let read = |key: &str| -> Option<String> {
-        let output = std::process::Command::new("/usr/bin/defaults")
-            .args(["read", "com.zhuo.flashCat", key])
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let text = String::from_utf8(output.stdout).ok()?;
-        let trimmed = text.trim().to_string();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed)
-        }
-    };
-    if let Some(preset) = read("themePreset") {
-        if matches!(
-            preset.as_str(),
-            "iconOrange" | "peach" | "rose" | "teal" | "indigo" | "violet" | "custom"
-        ) {
-            settings.accent_preset = preset;
-        }
-    }
-    if let Some(seed) = read("themeSeed").and_then(|value| value.parse::<u32>().ok()) {
-        if seed > 0 {
-            settings.accent_seed = Some(seed);
-        }
-    }
-    if let Some(appearance) = read("appearance") {
-        settings.appearance = match appearance.as_str() {
-            "1" => "light".into(),
-            "2" => "dark".into(),
-            _ => "system".into(),
-        };
-    }
-    if let Some(source) = read("hubSource") {
-        settings.hub_source = match crate::hub::normalized_source(&source) {
-            "hfMirror" => "hfMirror".into(),
-            "modelScope" => "modelScope".into(),
-            _ => "huggingFace".into(),
-        };
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct SettingsStore {
     path: PathBuf,
@@ -234,29 +184,22 @@ pub struct SettingsStore {
 impl SettingsStore {
     pub fn load(paths: &Paths) -> Self {
         let path = paths.settings_file();
-        // A missing file is the only case that seeds defaults (and the native
-        // preference migration). An unreadable or corrupt file keeps its bytes
-        // around under `.corrupt` instead of being silently reset and later
-        // overwritten by the first save.
-        let (mut value, missing) = match std::fs::read_to_string(&path) {
+        // An unreadable or corrupt file keeps its bytes around under `.corrupt`
+        // instead of being silently reset and later overwritten by the first save.
+        let mut value = match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Settings>(&text) {
-                Ok(settings) => (settings, false),
+                Ok(settings) => settings,
                 Err(error) => {
                     quarantine_corrupt(&path, &error);
-                    (Settings::default(), false)
+                    Settings::default()
                 }
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                (Settings::default(), true)
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings::default(),
             Err(error) => {
                 eprintln!("读取设置文件失败（{}）：{error}", path.display());
-                (Settings::default(), false)
+                Settings::default()
             }
         };
-        if missing {
-            migrate_native_preferences(&mut value);
-        }
         value.clamp();
         Self { path, value }
     }

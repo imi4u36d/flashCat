@@ -52,14 +52,11 @@ const FONT_PX_DEFAULT = 14;
 
 /// 字号存成本地偏好：老版本存的是 small/normal/large 三档，换成数字时顺带迁移。
 function storedFontPx(): number {
-  // Both locale keys below are read from the pre-rename spelling as a fallback,
-  // so an upgrade does not reset the window's text size.
-  const stored = Number(localStorage.getItem("mimi.uiFontPx") ?? localStorage.getItem("flashcat.uiFontPx"));
+  const stored = Number(localStorage.getItem("mimi.uiFontPx"));
   if (Number.isFinite(stored) && stored >= FONT_PX_MIN && stored <= FONT_PX_MAX) {
     return Math.round(stored);
   }
-  const legacy = localStorage.getItem("mimi.uiScale") ?? localStorage.getItem("flashcat.uiScale");
-  return legacy === "small" ? 13 : legacy === "large" ? 16 : FONT_PX_DEFAULT;
+  return FONT_PX_DEFAULT;
 }
 
 const sections = [
@@ -154,9 +151,6 @@ export function SettingsPage() {
 
   useEffect(() => {
     localStorage.setItem("mimi.uiFontPx", String(fontPx));
-    localStorage.removeItem("mimi.uiScale");
-    localStorage.removeItem("flashcat.uiFontPx");
-    localStorage.removeItem("flashcat.uiScale");
     document.documentElement.style.fontSize = `${fontPx}px`;
   }, [fontPx]);
 

@@ -789,7 +789,7 @@ pub fn normalized_source(value: &str) -> &'static str {
 }
 
 pub fn model_scope_endpoint() -> String {
-    crate::paths::env_compat_string("MODELSCOPE_ENDPOINT")
+    crate::paths::env_var_string("MODELSCOPE_ENDPOINT")
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "https://www.modelscope.cn".into())
         .trim_end_matches('/')

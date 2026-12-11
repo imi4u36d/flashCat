@@ -119,7 +119,7 @@ claude mcp add mimi -- mimi mcp
 ```
 
 凭据从 `.../MIMI/control.json` 读取，也可用 `MIMI_CONTROL_URL` /
-`MIMI_CONTROL_TOKEN` 覆盖（新名优先，旧名 `FLASHCAT_CONTROL_URL` / `FLASHCAT_CONTROL_TOKEN` 兼容）；控制接口仍然只监听 `127.0.0.1`。
+`MIMI_CONTROL_TOKEN` 覆盖；控制接口仍然只监听 `127.0.0.1`。
 
 ## 数据与日志
 
@@ -132,8 +132,6 @@ claude mcp add mimi -- mimi mcp
 | 引擎 pack 归档 | `.../MIMI/packs` |
 | 控制接口凭据 | `.../MIMI/control.json`（权限 0600） |
 | 日志 | `~/Library/Logs/MIMI` |
-
-从旧版 flashCat 升级：首次启动时数据目录自动从 `flashCat` 重命名为 `MIMI`，模型、对话与已装引擎全部保留，无需重下。
 
 ## 常见问题
 

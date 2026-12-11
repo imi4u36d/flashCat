@@ -166,7 +166,6 @@ fn install_tray(app: &mut tauri::App, state: Arc<AppState>) -> Option<tauri::tra
 pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
-            crate::paths::migrate_legacy_dirs();
             let paths = Paths::discover();
             let _ = paths.ensure();
             let state = AppState::new(app.handle().clone(), paths);

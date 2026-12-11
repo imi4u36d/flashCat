@@ -211,7 +211,7 @@ def main(argv):
     )
     # The exec keeps this pid, so recording it here is how the app identifies
     # the inference server it started.
-    pid_file = os.environ.get("FLASHCAT_PID_FILE")
+    pid_file = os.environ.get("MIMI_PID_FILE")
     if pid_file:
         try:
             Path(pid_file).write_text(str(os.getpid()), encoding="utf-8")

@@ -35,8 +35,7 @@
         "enable": true,
         "scope": [
           "$HOME/Library/Application Support/MIMI/**",
-          "$HOME/Library/Application Support/flashCat/**",
-          "/tmp/**",
+              "/tmp/**",
           "/private/tmp/**"
         ]
       }

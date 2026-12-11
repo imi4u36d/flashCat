@@ -70,10 +70,7 @@ scripts/        pack 构建、版本与安装脚本
 | 控制凭据 | `.../MIMI/control.json`（0600） |
 | 日志 | `~/Library/Logs/MIMI` |
 
-旧版 flashCat 的支持目录与日志目录会在首次启动时原地重命名为 `MIMI`；重命名失败时继续读旧目录，升级不需要手动迁移。
-
-引擎页的应用内安装读 GitHub `packs` release 的在线索引（可叠加 flashxlab.com 镜像，
-按版本合并），归档跟着索引里的 http(s) 地址走。支持目录的 `packs` 是离线与自测用的
+引擎页的应用内安装读 GitHub `packs` release 的在线索引，归档跟着索引里的 http(s) 地址走。支持目录的 `packs` 是离线与自测用的
 本地源：索引里相对地址的归档必须在那里；归档不在仓库里，清理构建产物时不要删除这个目录。
 
 引擎 pack 的磁盘格式、`engines.json`、`chat-history.json`、`workspaces.json`、

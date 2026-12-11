@@ -45,25 +45,13 @@ struct ControlFile {
 }
 
 pub fn support_dir() -> PathBuf {
-    for key in ["MIMI_SUPPORT_DIR", "FLASHCAT_SUPPORT_DIR"] {
-        if let Some(dir) = std::env::var_os(key) {
-            return PathBuf::from(dir);
-        }
+    if let Some(dir) = std::env::var_os("MIMI_SUPPORT_DIR") {
+        return PathBuf::from(dir);
     }
-    let home = std::env::var_os("HOME")
+    std::env::var_os("HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"));
-    let current = home.join("Library/Application Support/MIMI");
-    if current.exists() {
-        return current;
-    }
-    // The app renames the pre-rename folder on first launch; a CLI started
-    // before that, or after a failed rename, still needs to find it.
-    let legacy = home.join("Library/Application Support/flashCat");
-    if legacy.exists() {
-        return legacy;
-    }
-    current
+        .unwrap_or_else(|| PathBuf::from("/"))
+        .join("Library/Application Support/MIMI")
 }
 
 fn read_control_file() -> Option<ControlFile> {
@@ -76,13 +64,11 @@ fn read_control_file() -> Option<ControlFile> {
 /// test harness (or a non-default support directory) can point elsewhere.
 pub fn discover() -> Result<Credentials, String> {
     let file = read_control_file();
-    let env_url = ["MIMI_CONTROL_URL", "FLASHCAT_CONTROL_URL"]
-        .iter()
-        .find_map(|key| std::env::var(key).ok())
+    let env_url = std::env::var("MIMI_CONTROL_URL")
+        .ok()
         .filter(|value| !value.trim().is_empty());
-    let env_token = ["MIMI_CONTROL_TOKEN", "FLASHCAT_CONTROL_TOKEN"]
-        .iter()
-        .find_map(|key| std::env::var(key).ok())
+    let env_token = std::env::var("MIMI_CONTROL_TOKEN")
+        .ok()
         .filter(|value| !value.trim().is_empty());
 
     let base_url = env_url

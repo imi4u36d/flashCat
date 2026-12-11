@@ -2360,11 +2360,7 @@ fn process_belongs_to(pid: u32, root: &Path) -> bool {
         return false;
     };
     let command = String::from_utf8_lossy(&output.stdout);
-    command.contains(&root.display().to_string())
-        || command.contains("MIMI/engines")
-        // An engine started by the pre-rename build can still be running
-        // during the upgrade launch; keep recognising its command line.
-        || command.contains("flashCat/engines")
+    command.contains(&root.display().to_string()) || command.contains("MIMI/engines")
 }
 
 /// Executable and working-directory paths of a process, as lsof sees them.

@@ -515,6 +515,7 @@ async fn synthesize_planned(
         voice.as_deref(),
         seed,
         &language,
+        reference.as_deref(),
     );
     let audio_dir = state.paths.support.join("audio");
     let cache_dir = audio_dir.join("cache");
@@ -1390,6 +1391,7 @@ fn cache_key(
     voice: Option<&str>,
     seed: u64,
     language: &str,
+    reference: Option<&str>,
 ) -> u64 {
     let mut hasher = DefaultHasher::new();
     model.hash(&mut hasher);
@@ -1398,6 +1400,13 @@ fn cache_key(
     voice.hash(&mut hasher);
     seed.hash(&mut hasher);
     language.hash(&mut hasher);
+    // A Base checkpoint clones whatever voice.wav holds, so the clip is part of
+    // the key: replacing it must not replay audio cached from the old one.
+    // Hashing only when a reference exists keeps the no-reference key stable,
+    // and a Some value always feeds extra bytes into the hasher.
+    if let Some(reference) = reference {
+        reference.hash(&mut hasher);
+    }
     hasher.finish()
 }
 
@@ -1887,6 +1896,15 @@ mod tests {
         assert!(!spoken.contains("tool_call"), "{spoken}");
         assert!(!spoken.contains("generate_images"), "{spoken}");
         assert!(!spoken.contains("lying on the sofa"), "{spoken}");
+    }
+
+    #[test]
+    fn cache_key_changes_with_the_reference_clip() {
+        let key =
+            |reference: Option<&str>| cache_key("model", "你好", None, None, 7, "zh", reference);
+        assert_eq!(key(None), key(None));
+        assert_ne!(key(None), key(Some("clip-a")));
+        assert_ne!(key(Some("clip-a")), key(Some("clip-b")));
     }
 
     #[test]

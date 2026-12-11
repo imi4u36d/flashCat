@@ -12,12 +12,12 @@
 #
 # Environment:
 #   GH_TOKEN / GITHUB_TOKEN   contents: write
-#   GITHUB_REPOSITORY         owner/repo; defaults to imi4u36d/flashCat
+#   GITHUB_REPOSITORY         owner/repo; defaults to imi4u36d/mimi
 #   PACKS_RELEASE             release tag, default: packs
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-REPO="${GITHUB_REPOSITORY:-imi4u36d/flashCat}"
+REPO="${GITHUB_REPOSITORY:-imi4u36d/mimi}"
 RELEASE="${PACKS_RELEASE:-packs}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/flashcat-index.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT

@@ -14,7 +14,7 @@ export function Footer() {
   return (
     <footer className="footer">
       <div className="footer-brand">
-        <strong>flashCat</strong>
+        <strong>Mimi</strong>
         <p>{copy.footer.local}</p>
         <p className="footer-muted">{copy.footer.noTracking}</p>
       </div>

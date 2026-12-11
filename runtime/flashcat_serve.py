@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Serve a model flashCat keeps in its own directory, with Splash's engine.
+"""Serve a model MIMI keeps in its own directory, with Splash's engine.
 
-flashCat's models live outside Splash's models directory, and `splash serve`
+MIMI's models live outside Splash's models directory, and `splash serve`
 only takes a Hub repository ID (it resolves a repository, it never serves a
 path), so this script prepares the files itself —
 
@@ -19,12 +19,12 @@ network request: no Hub ID is resolved and no download happens.
                       --port PORT [SERVER OPTION ...]
 
 --runtime is the Splash release or checkout (the directory holding install/,
-server/ and engine/), --models-dir is where preparations are kept (flashCat's
+server/ and engine/), --models-dir is where preparations are kept (MIMI's
 own models directory). --target is a GGUF file, any part of a split GGUF, or
 a model directory; --draft is a DFlash2 draft directory (config.json and
 safetensors weights); --mmproj is a GGUF vision projector. --assembly is a
 model Splash already prepared (a .resolved assembly or a selection link to
-one), which is served as it is: that is how flashCat starts the models
+one), which is served as it is: that is how MIMI starts the models
 Splash installed instead of copying them into its own directory.
 
 Everything else, --language-only and --offline aside, goes to the server
@@ -42,7 +42,7 @@ from pathlib import Path
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
 # The server keeps this process's pid through the exec below, so a detached
-# watchdog can end it when the flashCat app that started it is gone: otherwise
+# watchdog can end it when the MIMI app that started it is gone: otherwise
 # an app that quits or crashes leaves the port bound until the next launch
 # reclaims it.
 WATCHDOG = """
@@ -75,7 +75,7 @@ if alive(child):
             pass
 """
 
-# flashCat's own arguments; every other argument is the server's.
+# MIMI's own arguments; every other argument is the server's.
 VALUE_FLAGS = {
     "--runtime": "runtime",
     "--models-dir": "models_dir",
@@ -94,7 +94,7 @@ def empty(value):
 
 
 def parse(argv):
-    """flashCat's arguments, and the server's in order."""
+    """MIMI's arguments, and the server's in order."""
     values = {
         "runtime": None,
         "models_dir": None,
@@ -156,7 +156,7 @@ def main(argv):
         return 1
 
     if args["language_only"] and args["mmproj"]:
-        print("==> flashCat 仅文本模式：忽略视觉投影器", flush=True)
+        print("==> MIMI 仅文本模式：忽略视觉投影器", flush=True)
         args["mmproj"] = None
 
     if args["assembly"]:
@@ -168,9 +168,9 @@ def main(argv):
             print(f"error: cannot serve {model}: it is not a prepared Splash model", file=sys.stderr)
             return 1
         model = model.resolve()
-        print(f"==> flashCat 使用已安装模型：{model}", flush=True)
+        print(f"==> MIMI 使用已安装模型：{model}", flush=True)
     else:
-        print(f"==> flashCat 准备本地模型：{args['target']}", flush=True)
+        print(f"==> MIMI 准备本地模型：{args['target']}", flush=True)
         try:
             model = prepare_local_model(
                 args["target"],
@@ -182,7 +182,7 @@ def main(argv):
         except ModelError as error:
             print(f"error: {error}", file=sys.stderr)
             return 1
-        print(f"==> flashCat 已准备：{model}", flush=True)
+        print(f"==> MIMI 已准备：{model}", flush=True)
 
     # The server of this runtime, from any working directory: -P keeps the
     # directory, which may hold a package of the same name, off sys.path, and

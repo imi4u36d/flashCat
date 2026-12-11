@@ -29,7 +29,7 @@
 5. **构建**：`npm run build`、`cargo test`、Tauri 打包 `app,dmg`。构建会刷新
    `src-tauri/Cargo.lock` 与 `cli/Cargo.lock` 里的包版本，照旧在发版后补一个
    `chore(release): Cargo.lock 同步 <version>` 提交。
-6. **发布**：产物按 `flashCat-<version>.dmg` 收进 `.build/release/`，
+6. **发布**：产物按 `MIMI-<version>.dmg` 收进 `.build/release/`，
    计算 SHA-256，`scripts/release-notes.sh` 生成固定格式正文，打 tag
    `v<version>`，`gh release create` 上传产物并推送 tag 与分支。
 
@@ -47,7 +47,7 @@ release 正文是 CHANGELOG 版本段的机器切分，所以写的时候遵守�
 
 ### 3. Release 固定格式
 
-标题：`flashCat <version>：<一句总结>`（`--summary`）。正文由
+标题：`咪咪 <version>：<一句总结>`（`--summary`）。正文由
 `scripts/release-notes.sh` 生成，顺序固定：
 
 ```

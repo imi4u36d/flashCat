@@ -1,7 +1,7 @@
 # flashXLab site
 
-flashxlab.com 的官网，住在 flashCat 仓库的 `site/` 目录里，承载
-[flashCat](https://github.com/imi4u36d/flashCat) 的产品页：
+flashxlab.com 的官网，住在 mimi 仓库的 `site/` 目录里，承载
+[咪咪](https://github.com/imi4u36d/mimi) 的产品页：
 一个跑在 Mac 上、把四个本地推理引擎收进同一个窗口和同一个网关端口的控制台。
 
 线上地址：<https://flashxlab.com>（www 同样解析到该站点）；随应用发版的流程见仓库根 `../docs/release.md`。
@@ -49,7 +49,7 @@ deploy/README.md        # 阿里云 ECS + nginx 发布说明
 ## 版本号
 
 页面上展示的版本、发布日期和 `.dmg` 下载地址都来自
-`https://api.github.com/repos/imi4u36d/flashCat/releases/latest`。
+`https://api.github.com/repos/imi4u36d/mimi/releases/latest`。
 请求结果缓存在 `localStorage` 的 `flashxlab:release:v1`，10 分钟内不重复请求；
 接口不可用时退回 `VERSION_FALLBACK` / `DATE_FALLBACK`（`src/data.ts`），下载按钮指向 Releases 页面。
 api.github.com 对单个 IP 只有 60 次/小时，国内访问也常被拖慢，所以这两个回退值要跟着版本发；
@@ -60,7 +60,7 @@ api.github.com 对单个 IP 只有 60 次/小时，国内访问也常被拖慢�
 页面上的界面图由真实前端代码渲染，不是设计稿，也不再手截窗口：
 
 ```bash
-# 1. 在 flashCat 仓库根渲染（见 ../scripts/screenshots/README.md）
+# 1. 在 mimi 仓库根渲染（见 ../scripts/screenshots/README.md）
 node scripts/screenshots/render.mjs
 mkdir -p site/shots/app && cp shots/app/overview-dark.png site/shots/app/overview.png && cp shots/app/chat-dark.png site/shots/app/chat.png && cp shots/app/settings-dark.png site/shots/app/settings.png
 
@@ -92,5 +92,5 @@ BASE_URL=http://localhost:4317/ npm run qa   # 同上，检查 dist/
 
 ## 品牌
 
-flashXLab 是出品方，flashCat 是产品名。导航与页脚标注 flashXLab，
-其余文案统一用 flashCat。
+flashXLab 是出品方，咪咪（英文 Mimi）是产品名。导航与页脚标注 flashXLab，
+其余文案统一用 咪咪（en / ja 用 Mimi）。

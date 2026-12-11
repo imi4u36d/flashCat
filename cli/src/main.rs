@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-//! flashCat's terminal client.
+//! 咪咪's terminal client.
 //!
 //! `top` renders the overview page in a shell block (rex, tmux, a plain
 //! terminal); `mcp` exposes the same control API to MCP-aware agents. Both read
@@ -19,7 +19,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("flashcat: {message}");
+            eprintln!("mimi: {message}");
             ExitCode::FAILURE
         }
     }
@@ -50,36 +50,36 @@ fn run() -> Result<(), String> {
         }
         "mcp" => mcp::serve(),
         "version" | "--version" | "-V" => {
-            println!("flashcat {}", env!("CARGO_PKG_VERSION"));
+            println!("mimi {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         "help" | "--help" | "-h" => {
             print_help();
             Ok(())
         }
-        other => Err(format!("未知命令 {other}（flashcat help 查看用法）")),
+        other => Err(format!("未知命令 {other}（mimi help 查看用法）")),
     }
 }
 
 fn print_help() {
     println!(
         "\
-flashcat — flashCat 的终端客户端
+mimi — 咪咪 的终端客户端
 
 用法:
-  flashcat top              实时概览（q 退出、r 刷新）
-  flashcat top --once       打印一帧后退出
-  flashcat status           同 top --once
-  flashcat status --json    /v1/status 原始 JSON
-  flashcat mcp              以 stdio MCP 服务器运行
-  flashcat version
+  mimi top              实时概览（q 退出、r 刷新）
+  mimi top --once       打印一帧后退出
+  mimi status           同 top --once
+  mimi status --json    /v1/status 原始 JSON
+  mimi mcp              以 stdio MCP 服务器运行
+  mimi version
 
 在 rex 里开一屏概览:
-  rex window new flashCat -- flashcat top
-  rex split -b \"$REX_BLOCK\" --split=right --ratio 35 -- flashcat top
+  rex window new MIMI -- mimi top
+  rex split -b \"$REX_BLOCK\" --split=right --ratio 35 -- mimi top
 
 接入 MCP 客户端（Claude Code 等）:
-  claude mcp add flashcat -- flashcat mcp
+  claude mcp add mimi -- mimi mcp
 
 控制接口凭据取自 {control}；
 可用 FLASHCAT_CONTROL_URL / FLASHCAT_CONTROL_TOKEN 覆盖。",

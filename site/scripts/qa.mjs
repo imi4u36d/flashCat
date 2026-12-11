@@ -72,7 +72,7 @@ async function checkOverflow(page, label) {
   const {context, page} = await open(1440, 960);
 
   const title = await page.title();
-  if (!title.includes('flashCat')) problems.push('zh title missing brand');
+  if (!title.includes('咪咪')) problems.push('zh title missing brand');
 
   const heroTitle = await page.locator('.hero-title').innerText();
   if (!heroTitle.includes('一个地址')) problems.push(`zh hero title wrong: ${heroTitle}`);

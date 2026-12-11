@@ -43,9 +43,9 @@ nginx -t && systemctl reload nginx
 
 ```bash
 curl -sI https://flashxlab.com/ | head -n 1                 # 200
-curl -s https://flashxlab.com/ | grep -o '<title>[^<]*'     # flashCat — Mac 上的本地 AI 控制台 · flashXLab
-curl -s https://flashxlab.com/en/ | grep -o '<title>[^<]*'  # flashCat — The local AI console for Mac · flashXLab
-curl -s https://flashxlab.com/ja/ | grep -o '<title>[^<]*'  # flashCat — Mac のためのローカル AI コンソール · flashXLab
+curl -s https://flashxlab.com/ | grep -o '<title>[^<]*'     # 咪咪 — Mac 上的本地模型控制台 · flashXLab
+curl -s https://flashxlab.com/en/ | grep -o '<title>[^<]*'  # Mimi — local model console for Mac · flashXLab
+curl -s https://flashxlab.com/ja/ | grep -o '<title>[^<]*'  # Mimi — Mac 上面的ローカルモデルコンソール · flashXLab
 curl -s https://flashxlab.com/en/ | grep -o 'rel="canonical" href="[^"]*"'  # https://flashxlab.com/en/
 curl -sI https://flashxlab.com/assets/overview.webp | grep -i content-type  # image/webp
 curl -sI https://flashxlab.com/assets/og.jpg | grep -i content-type         # image/jpeg

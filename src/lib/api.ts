@@ -137,7 +137,7 @@ export const api = {
     call<EngineView>("set_draft_assignment", { engine, model, choice }),
 
   // oMLX owns its per-model settings; these read and write that store rather
-  // than a flashCat copy. See docs/model-settings.md.
+  // than a MIMI copy. See docs/model-settings.md.
   omlxModelSettings: (engine: string) =>
     call<OmlxModelSettings[]>("omlx_model_settings", { engine }),
   updateOmlxModelSettings: (engine: string, model: string, patch: Record<string, unknown>) =>

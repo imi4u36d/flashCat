@@ -1342,10 +1342,15 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .ok_or_else(|| "找不到 HOME".to_string())?;
-    let path = home.join("Library/LaunchAgents/com.zhuo.flashCat.plist");
+    let path = home.join("Library/LaunchAgents/com.zhuo.mimi.plist");
+    // A login item written before the rename still launches the old bundle
+    // path; leaving it behind gives the user two entries and one of them fails.
+    let legacy = home.join("Library/LaunchAgents/com.zhuo.flashCat.plist");
     if !enabled {
-        if path.exists() {
-            std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+        for item in [&path, &legacy] {
+            if item.exists() {
+                std::fs::remove_file(item).map_err(|error| error.to_string())?;
+            }
         }
         return Ok(());
     }
@@ -1361,7 +1366,7 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let xml = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>com.zhuo.flashCat</string><key>ProgramArguments</key><array><string>/usr/bin/open</string><string>-a</string><string>{}</string></array><key>RunAtLoad</key><true/></dict></plist>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>com.zhuo.mimi</string><key>ProgramArguments</key><array><string>/usr/bin/open</string><string>-a</string><string>{}</string></array><key>RunAtLoad</key><true/></dict></plist>\n",
         xml_escape(&app.display().to_string())
     );
     std::fs::write(&path, xml).map_err(|error| error.to_string())?;
@@ -1377,6 +1382,7 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
         let detail = String::from_utf8_lossy(&lint.stderr).trim().to_string();
         return Err(format!("登录项 plist 校验失败：{detail}"));
     }
+    let _ = std::fs::remove_file(&legacy);
     Ok(())
 }
 
@@ -1458,7 +1464,7 @@ fn serving_port(state: &Arc<AppState>, engine: &str) -> Result<u16, String> {
     Ok(state.config.read().port(engine, &pack.descriptor()))
 }
 
-/// oMLX keeps per-model settings in its own store; flashCat reads and writes
+/// oMLX keeps per-model settings in its own store; MIMI reads and writes
 /// that store rather than keeping a second copy. See
 /// `docs/model-settings.md`.
 #[tauri::command]
@@ -1940,7 +1946,7 @@ mod tests {
     use super::*;
 
     fn temp_dir() -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("flashcat-paste-{}", uuid::Uuid::new_v4()))
+        std::env::temp_dir().join(format!("mimi-paste-{}", uuid::Uuid::new_v4()))
     }
 
     #[test]

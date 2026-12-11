@@ -57,7 +57,7 @@ pub async fn generate(
     phase(state, thread_id, turn_id, "准备视频模型");
     let view = state.runtime.prepare_model(state, engine, model).await?;
     let port = view.port.ok_or_else(|| "引擎没有可用端口".to_string())?;
-    let meter = state.meter.start(engine, model, "video", "flashCat", None);
+    let meter = state.meter.start(engine, model, "video", "MIMI", None);
     let result = request(state, port, model, prompt, thread_id, turn_id, cancel).await;
     match result {
         Ok(video) => {
@@ -479,7 +479,7 @@ fn save_mp4(state: &Arc<AppState>, bytes: Vec<u8>, note: &str) -> Result<Generat
 }
 
 fn muxer_path() -> Option<PathBuf> {
-    if let Some(value) = std::env::var_os("FLASHCAT_VIDEO_MUX") {
+    if let Some(value) = crate::paths::env_compat("VIDEO_MUX") {
         let path = PathBuf::from(value);
         if path.exists() {
             return Some(path);
@@ -507,7 +507,7 @@ fn muxer_path() -> Option<PathBuf> {
 }
 
 fn ffmpeg_path() -> Option<PathBuf> {
-    if let Some(value) = std::env::var_os("FLASHCAT_FFMPEG") {
+    if let Some(value) = crate::paths::env_compat("FFMPEG") {
         let path = PathBuf::from(value);
         if path.exists() {
             return Some(path);

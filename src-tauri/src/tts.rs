@@ -564,7 +564,7 @@ async fn synthesize_planned(
 
     let meter = state
         .meter
-        .start(&engine, &model.id, "speech", "flashCat", None);
+        .start(&engine, &model.id, "speech", "MIMI", None);
     let url = format!("http://127.0.0.1:{port}/v1/audio/speech");
     let result = request_speech(state, &url, &body, &fallback, cancel).await;
     match result {

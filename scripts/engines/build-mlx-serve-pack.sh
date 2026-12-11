@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Build a self-contained MLX-Serve runtime pack from the upstream macOS CLI
-# archive. The DMG is intentionally not used: flashCat drives the signed CLI
+# archive. The DMG is intentionally not used: MIMI drives the signed CLI
 # server, not the upstream desktop application.
 #
 # This is the one engine that does not recompile locally by default. Upstream's

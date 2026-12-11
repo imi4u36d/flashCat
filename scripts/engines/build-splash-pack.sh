@@ -9,7 +9,7 @@
 # SDK 和显式 macOS 目标编译，而不是等上游的预编译产物。`--from-tarball`
 # 保留原来的路径：直接校验、解包官方发行包。
 #
-# 两种路径最后都补上 flashCat 自己的 serve 包装脚本与 manifest.json。
+# 两种路径最后都补上 咪咪 自己的 serve 包装脚本与 manifest.json。
 #
 # Usage:
 #   scripts/engines/build-splash-pack.sh [--version 1.7.5] [--out DIR] [--force]
@@ -30,7 +30,7 @@ DEFAULT_MIN_MACOS="26.0"
 TARBALL_PLATFORM="arm64-macos26"
 HOST_MIN_MACOS="$(sw_vers -productVersion | cut -d. -f1).0"
 FROM_SOURCE=1
-# flashCat 侧的 serve 包装脚本（准备本地模型文件后再 exec 运行时自己的服务器）。
+# 咪咪 侧的 serve 包装脚本（准备本地模型文件后再 exec 运行时自己的服务器）。
 SERVE_WRAPPER="$ROOT/runtime/flashcat_serve.py"
 
 VERSION="$DEFAULT_VERSION"
@@ -230,7 +230,7 @@ pack_extract "$TARBALL" "$PACK_STAGING" strip
 printf '    %s extracted\n' "$(du -sh "$PACK_STAGING" | awk '{print $1}')"
 elapsed "$T"
 
-step "Copying flashCat serve wrapper into the pack root"
+step "Copying MIMI serve wrapper into the pack root"
 cp -a "$SERVE_WRAPPER" "$PACK_STAGING/flashcat_serve.py"
 # 打印用户最终会看到的路径，而不是 staging 名（staging 在 pack_swap 后就不存在了）。
 printf '    %s\n' "$PACK_DIR/flashcat_serve.py"

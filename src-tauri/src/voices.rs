@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-//! Voice presets for flashCat.
+//! Voice presets for MIMI.
 //!
 //! Stores built-in and user-defined voice presets in `voices.json`. Each
 //! preset holds VoiceDesign style instructions plus optional built-in speaker
@@ -613,7 +613,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": TOOL_LIST,
-                "description": "查看 flashCat 里已有的音色预设列表以及本机已安装的语音模型信息（型号、架构与内置说话人）。创建或修改音色前先调用此工具。",
+                "description": "查看 MIMI 里已有的音色预设列表以及本机已安装的语音模型信息（型号、架构与内置说话人）。创建或修改音色前先调用此工具。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -629,7 +629,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": TOOL_CREATE,
-                "description": "在 flashCat 中新建一个自定义音色预设，并可立即设为当前使用的声音。",
+                "description": "在 MIMI 中新建一个自定义音色预设，并可立即设为当前使用的声音。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -675,7 +675,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": TOOL_UPDATE,
-                "description": "修改 flashCat 中已有的音色预设（内置或自定义均可）。支持局部更新任意字段；传 voice: null 或 seed: null 可清除对应覆写。",
+                "description": "修改 MIMI 中已有的音色预设（内置或自定义均可）。支持局部更新任意字段；传 voice: null 或 seed: null 可清除对应覆写。",
                 "parameters": {
                     "type": "object",
                     "properties": {

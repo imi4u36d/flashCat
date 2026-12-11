@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh the flashCat engine pack mirror
+Description=Refresh the MIMI engine pack mirror
 Wants=network-online.target
 After=network-online.target
 

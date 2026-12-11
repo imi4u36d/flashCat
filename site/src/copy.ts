@@ -84,10 +84,10 @@ export interface Copy {
 export const copy: Record<Lang, Copy> = {
   zh: {
     meta: {
-      title: 'flashCat — Mac 上的本地模型控制台 · flashXLab',
+      title: '咪咪 — Mac 上的本地模型控制台 · flashXLab',
       description:
         '一台 Mac、四个引擎、一个出发牌：装引擎、下模型、对话，并对外提供 OpenAI 与 Claude 接口。模型与数据留在本机。',
-      ogTitle: 'flashCat — Mac 上的本地模型控制台',
+      ogTitle: '咪咪 — Mac 上的本地模型控制台',
       ogDescription: '一台 Mac、四个引擎、一个出发牌，全部本地运行。',
     },
     ui: {
@@ -128,7 +128,7 @@ export const copy: Record<Lang, Copy> = {
         {title: '生成与画廊', body: '图片与视频作品自动进画廊，按类型分栏，文件留在本机目录。'},
         {title: '概览', body: '预填充与解码读数及 60 秒曲线、上下文与内存占用、活跃请求与最近记录。'},
         {title: '日志', body: '按来源与级别筛选、搜索、暂停跟随；引擎 stdout 实时进入。'},
-        {title: '数据', body: '设置、对话与权重都在 ~/Library/Application Support/flashCat；接口只监听回环地址。'},
+        {title: '数据', body: '设置、对话与权重都在 ~/Library/Application Support/MIMI；接口只监听回环地址。'},
       ],
     },
     exhibits: {
@@ -140,7 +140,7 @@ export const copy: Record<Lang, Copy> = {
         '预填充与解码速率、上下文与内存占用、活跃请求与最近记录。',
         '引擎、模型、画廊、日志与通用设置都在设置页内分区。',
       ],
-      altPrefix: 'flashCat 图版：',
+      altPrefix: '咪咪 图版：',
     },
     protocol: {
       title: '票据',
@@ -171,7 +171,7 @@ export const copy: Record<Lang, Copy> = {
       primary: '下载 .dmg',
       secondary: '全部版本',
       req: 'Apple Silicon · macOS 12.0 或更高 · 应用约 28 MB',
-      note: '应用为 ad-hoc 签名，未经 Apple 公证：首次打开被拦截时，右键 flashCat → 打开。',
+      note: '应用为 ad-hoc 签名，未经 Apple 公证：首次打开被拦截时，右键 咪咪 → 打开。',
     },
     footer: {
       product: '章节',
@@ -186,10 +186,10 @@ export const copy: Record<Lang, Copy> = {
 
   en: {
     meta: {
-      title: 'flashCat — local model console for Mac · flashXLab',
+      title: 'Mimi — local model console for Mac · flashXLab',
       description:
         'One Mac, four engines, one departure board: install runtimes, download models, chat, and serve OpenAI and Claude APIs. Models and data stay local.',
-      ogTitle: 'flashCat — local model console for Mac',
+      ogTitle: 'Mimi — local model console for Mac',
       ogDescription: 'One Mac, four engines, one departure board. Everything runs locally.',
     },
     ui: {
@@ -230,7 +230,7 @@ export const copy: Record<Lang, Copy> = {
         {title: 'Generation', body: 'Images and videos collect in a gallery by type; files stay in local folders.'},
         {title: 'Overview', body: 'Prefill and decode readouts with a 60-second curve, context and memory usage, active requests and recent records.'},
         {title: 'Logs', body: 'Filter by source and level, search, pause follow; engine stdout streams in live.'},
-        {title: 'Data', body: 'Settings, conversations and weights live in ~/Library/Application Support/flashCat; the API only listens on loopback.'},
+        {title: 'Data', body: 'Settings, conversations and weights live in ~/Library/Application Support/MIMI; the API only listens on loopback.'},
       ],
     },
     exhibits: {
@@ -242,7 +242,7 @@ export const copy: Record<Lang, Copy> = {
         'Prefill and decode rates, context and memory usage, active requests and recent records.',
         'Engines, models, gallery, logs and general settings live as sections inside Settings.',
       ],
-      altPrefix: 'flashCat plate: ',
+      altPrefix: 'Mimi plate: ',
     },
     protocol: {
       title: 'Ticket',
@@ -273,7 +273,7 @@ export const copy: Record<Lang, Copy> = {
       primary: 'Download .dmg',
       secondary: 'All releases',
       req: 'Apple Silicon · macOS 12.0 or newer · about 28 MB',
-      note: 'The app is ad-hoc signed, not notarized: if Gatekeeper blocks it, right-click flashCat → Open.',
+      note: 'The app is ad-hoc signed, not notarized: if Gatekeeper blocks it, right-click Mimi → Open.',
     },
     footer: {
       product: 'Sections',
@@ -288,10 +288,10 @@ export const copy: Record<Lang, Copy> = {
 
   ja: {
     meta: {
-      title: 'flashCat — Mac 上面的ローカルモデルコンソール · flashXLab',
+      title: 'Mimi — Mac 上面的ローカルモデルコンソール · flashXLab',
       description:
         'Mac 1台、エンジン4つ、ひとつの出発ボード：ランタイムの导入、モデル取得、チャット、OpenAI と Claude API の提供。モデルとデータは手元に残る。',
-      ogTitle: 'flashCat — Mac 上面的ローカルモデルコンソール',
+      ogTitle: 'Mimi — Mac 上面的ローカルモデルコンソール',
       ogDescription: 'Mac 1台、エンジン4つ、出発ボードひとつ。すべてローカルで動く。',
     },
     ui: {
@@ -332,7 +332,7 @@ export const copy: Record<Lang, Copy> = {
         {title: '生成', body: '画像と動画は自動的にギャラリーへ。タイプごとに整理、ファイルはローカルに保存。'},
         {title: '概要', body: 'プリフィルとデコードの読み取り値と 60 秒カーブ、コンテキストとメモリ使用量、アクティブなリクエスト。'},
         {title: 'ログ', body: 'ソースとレベルで絞り込み、検索、フォロー停止。エンジン stdout をリアルタイム表示。'},
-        {title: 'データ', body: '設定、会話、重みは ~/Library/Application Support/flashCat に。API はループバックのみでリッスン。'},
+        {title: 'データ', body: '設定、会話、重みは ~/Library/Application Support/MIMI に。API はループバックのみでリッスン。'},
       ],
     },
     exhibits: {
@@ -344,7 +344,7 @@ export const copy: Record<Lang, Copy> = {
         'プリフィルとデコード速度、コンテキストとメモリ使用量、アクティブなリクエストと直近の記録。',
         'エンジン、モデル、ギャラリー、ログ、一般設定はすべて設定ページ内のセクション。',
       ],
-      altPrefix: 'flashCat プレート：',
+      altPrefix: 'Mimi プレート：',
     },
     protocol: {
       title: 'チケット',
@@ -375,7 +375,7 @@ export const copy: Record<Lang, Copy> = {
       primary: '.dmg をダウンロード',
       secondary: 'すべてのバージョン',
       req: 'Apple Silicon · macOS 12.0 以上 · 約 28 MB',
-      note: 'アプリは ad-hoc 署名で未公証。遮断された場合は flashCat を右クリック → 開く。',
+      note: 'アプリは ad-hoc 署名で未公証。遮断された場合は Mimi を右クリック → 開く。',
     },
     footer: {
       product: 'セクション',

@@ -10,16 +10,18 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PREFIX="${PREFIX:-/Applications}"
-TARGET="$PREFIX/flashCat.app"
+TARGET="$PREFIX/MIMI.app"
+# 改名前的旧安装（legacy）；安装结束时一并删除。
+LEGACY="$PREFIX/flashCat.app"
 
 # LaunchServices keeps an entry per bundle path, not per identifier. Two copies
-# of com.zhuo.flashCat on disk (the installed app plus a staging build) let
+# of com.zhuo.mimi on disk (the installed app plus a staging build) let
 # Spotlight, the Dock or `open -b` resolve to the older one — the exact way an
 # outdated build reappears after an update. Every install therefore unregisters
 # everything else and registers the copy in $PREFIX last.
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
-APP="${1:-$ROOT/src-tauri/target/release/bundle/macos/flashCat.app}"
+APP="${1:-$ROOT/src-tauri/target/release/bundle/macos/MIMI.app}"
 
 if [ ! -d "$APP/Contents/MacOS" ]; then
     echo "error: $APP is not an app bundle; run make app first" >&2
@@ -35,9 +37,10 @@ if [ ! -w "$PREFIX" ]; then
 fi
 
 # 1. Stop the running copies so the new install launches cleanly.
-echo "==> Stop running flashCat instances"
+echo "==> Stop running MIMI instances"
 pids="$(pgrep -f "$APP/Contents/MacOS/" || true)"
 pids="$pids $(pgrep -f "$TARGET/Contents/MacOS/" || true)"
+pids="$pids $(pgrep -f "$LEGACY/Contents/MacOS/" || true)"
 if [ -n "${pids// /}" ]; then
     kill $pids 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -59,7 +62,7 @@ fi
 #    rollback copy is kept after the fact.
 BACKUP=""
 if [ -e "$TARGET" ]; then
-    BACKUP="$PREFIX/.flashCat-previous-$(date +%Y%m%d-%H%M%S).app"
+    BACKUP="$PREFIX/.mimi-previous-$(date +%Y%m%d-%H%M%S).app"
     mv "$TARGET" "$BACKUP"
     echo "==> Previous install moved to $BACKUP"
 fi
@@ -97,7 +100,7 @@ else
 fi
 
 # 5. LaunchServices: the installed bundle is the only one allowed to answer
-#    for com.zhuo.flashCat. Staging and backup copies are unregistered here.
+#    for com.zhuo.mimi. Staging and backup copies are unregistered here.
 "$LSREGISTER" -u "$APP" >/dev/null 2>&1 || true
 [ -n "$BACKUP" ] && "$LSREGISTER" -u "$BACKUP" >/dev/null 2>&1 || true
 "$LSREGISTER" -f "$TARGET" >/dev/null 2>&1 || true
@@ -105,7 +108,7 @@ fi
 # 6. Report what landed.
 INSTALLED_VERSION="$(plutil -extract CFBundleShortVersionString raw "$TARGET/Contents/Info.plist" 2>/dev/null || echo unknown)"
 SIZE="$(du -sh "$TARGET" | cut -f1)"
-echo "==> Installed flashCat $INSTALLED_VERSION to $TARGET ($SIZE)"
+echo "==> Installed MIMI $INSTALLED_VERSION to $TARGET ($SIZE)"
 INSTALL_OK=1
 
 # 7. Bookkeeping only, now that the new bundle is in place: no rollback copy is
@@ -114,16 +117,21 @@ INSTALL_OK=1
 if [ -n "$BACKUP" ] && [ -d "$BACKUP" ]; then
     rm -rf "$BACKUP" 2>/dev/null || echo "note: could not remove old backup $BACKUP"
 fi
-for old in "$PREFIX"/.flashCat-previous-*.app; do
+for old in "$PREFIX"/.mimi-previous-*.app; do
     [ -e "$old" ] || continue
     "$LSREGISTER" -u "$old" >/dev/null 2>&1 || true
     rm -rf "$old" 2>/dev/null || echo "note: could not remove old backup $old"
 done
+# 删除改名前的旧安装（legacy flashCat.app），避免机器上残留两份。
+if [ -e "$LEGACY" ]; then
+    "$LSREGISTER" -u "$LEGACY" >/dev/null 2>&1 || true
+    rm -rf "$LEGACY" 2>/dev/null || echo "note: could not remove legacy install $LEGACY"
+fi
 
 if [ "${LAUNCH:-0}" = "1" ]; then
     open "$TARGET"
     sleep 4
-    INSTALLED_EXE="$(plutil -extract CFBundleExecutable raw "$TARGET/Contents/Info.plist" 2>/dev/null || echo flashcat)"
+    INSTALLED_EXE="$(plutil -extract CFBundleExecutable raw "$TARGET/Contents/Info.plist" 2>/dev/null || echo MIMI)"
     if pgrep -f "$TARGET/Contents/MacOS/$INSTALLED_EXE" >/dev/null; then
         echo "     launched"
     else
@@ -138,5 +146,5 @@ PORT="${PORT:-9000}"
 holder="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)"
 if [ -n "${holder// /}" ]; then
     echo "note: port $PORT is still held by an older inference server (PID ${holder// /})"
-    echo "      kill $holder, or choose another port in flashCat Settings."
+    echo "      kill $holder, or choose another port in MIMI Settings."
 fi

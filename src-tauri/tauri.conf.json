@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "flashCat",
+  "productName": "MIMI",
   "version": "2.2.1",
-  "identifier": "com.zhuo.flashCat",
+  "identifier": "com.zhuo.mimi",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "flashCat",
+        "title": "咪咪",
         "width": 1320,
         "height": 860,
         "minWidth": 1080,
@@ -34,6 +34,7 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
+          "$HOME/Library/Application Support/MIMI/**",
           "$HOME/Library/Application Support/flashCat/**",
           "/tmp/**",
           "/private/tmp/**"

@@ -64,7 +64,7 @@ fn install_termination_cleanup(state: Arc<AppState>) {
 /// visibility follows the setting, so flipping "仅 Dock / Dock + 菜单栏"
 /// in Settings takes effect without a restart.
 fn install_tray(app: &mut tauri::App, state: Arc<AppState>) -> Option<tauri::tray::TrayIcon> {
-    let Ok(show) = MenuItemBuilder::with_id("show", "显示 flashCat").build(app) else {
+    let Ok(show) = MenuItemBuilder::with_id("show", "显示 咪咪").build(app) else {
         return None;
     };
     let Ok(toggle) = MenuItemBuilder::with_id("toggle", "启动 / 停止默认引擎").build(app)
@@ -74,7 +74,7 @@ fn install_tray(app: &mut tauri::App, state: Arc<AppState>) -> Option<tauri::tra
     let Ok(copy) = MenuItemBuilder::with_id("copy", "复制网关地址").build(app) else {
         return None;
     };
-    let Ok(quit) = MenuItemBuilder::with_id("quit", "退出 flashCat").build(app) else {
+    let Ok(quit) = MenuItemBuilder::with_id("quit", "退出 咪咪").build(app) else {
         return None;
     };
     let Ok(menu) = MenuBuilder::new(app)
@@ -90,9 +90,9 @@ fn install_tray(app: &mut tauri::App, state: Arc<AppState>) -> Option<tauri::tra
         .map(|image| image.to_owned());
     // Read before the builder's event closure moves `state`.
     let tray_visible = state.settings.read().value.tray_icon != "dock";
-    let mut builder = TrayIconBuilder::with_id("flashcat-tray")
+    let mut builder = TrayIconBuilder::with_id("mimi-tray")
         .menu(&menu)
-        .tooltip("flashCat")
+        .tooltip("MIMI")
         .show_menu_on_left_click(true);
     if let Some(icon) = icon {
         builder = builder.icon(icon);
@@ -166,6 +166,7 @@ fn install_tray(app: &mut tauri::App, state: Arc<AppState>) -> Option<tauri::tra
 pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
+            crate::paths::migrate_legacy_dirs();
             let paths = Paths::discover();
             let _ = paths.ensure();
             let state = AppState::new(app.handle().clone(), paths);
@@ -174,7 +175,7 @@ pub fn run() {
             state.log_line(
                 "app",
                 "info",
-                &format!("flashCat desktop {} 启动", env!("CARGO_PKG_VERSION")),
+                &format!("MIMI desktop {} 启动", env!("CARGO_PKG_VERSION")),
             );
             // Before the gateway or the UI can ask for an engine: attach to one
             // that outlived the previous app, or stop leftovers, so this launch
@@ -335,7 +336,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while building flashCat");
+        .expect("error while building MIMI");
 
     app.run(|app_handle, event| {
         match event {

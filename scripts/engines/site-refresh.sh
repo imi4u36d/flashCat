@@ -24,9 +24,9 @@
 set -euo pipefail
 
 SITE_PACKS_DIR="${SITE_PACKS_DIR:-}"
-UPSTREAM_INDEX_URL="${UPSTREAM_INDEX_URL:-https://github.com/imi4u36d/flashCat/releases/download/packs/pack-index.json}"
+UPSTREAM_INDEX_URL="${UPSTREAM_INDEX_URL:-https://github.com/imi4u36d/mimi/releases/download/packs/pack-index.json}"
 INDEX_NAME="${INDEX_NAME:-pack-index.json}"
-LOCK_FILE="${LOCK_FILE:-${TMPDIR:-/tmp}/flashcat-site-refresh.lock}"
+LOCK_FILE="${LOCK_FILE:-${TMPDIR:-/tmp}/mimi-site-refresh.lock}"
 CURL_MAX_TIME="${CURL_MAX_TIME:-900}"
 
 usage() {

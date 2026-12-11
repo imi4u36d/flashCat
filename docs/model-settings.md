@@ -2,9 +2,9 @@
 
 状态：四个引擎都已实现 · 2026-12-09
 
-## 前提：flashCat 只按单模型使用
+## 前提：咪咪只按单模型使用
 
-四个引擎里只有 oMLX 与 MLX-Serve 的 manifest 标了 `multiModel`，但 flashCat 一直
+四个引擎里只有 oMLX 与 MLX-Serve 的 manifest 标了 `multiModel`，但咪咪一直
 是**一次只服务一个模型**：
 
 - Splash 与 MTPLX 标的是 `singleModel` + `modelSwitch: restart`，换模型即重启进程。
@@ -15,14 +15,14 @@
 
 这个前提让设计简单很多：**「引擎设置」和「模型设置」在用户心智里是同一件事**，
 不必解释进程模型。oMLX 的多模型能力（多份权重同时驻留、`is_pinned` 常驻、
-`is_default` 默认模型）因此**不进入 flashCat 的界面**——用户看不到也用不上。
+`is_default` 默认模型）因此**不进入咪咪的界面**——用户看不到也用不上。
 
 ## 目标
 
 让「模型」不只有权重和路径，还能有它自己的设置。试点先做 oMLX 与 Splash，
 但两者走的是**两条不同的路**——这不是取舍失误，而是上游能力的真实差异：
 
-| 引擎 | 每模型设置的载体 | flashCat 怎么接 |
+| 引擎 | 每模型设置的载体 | 咪咪怎么接 |
 | --- | --- | --- |
 | oMLX | HTTP admin API，持久化在 `~/.omlx/model_settings.json` | **直接读写上游**（方案 A） |
 | Splash | `splash serve` 的启动参数 | 构建期 dump 进 pack 的 `manifest.json`，应用按模型拼 argv |
@@ -53,9 +53,9 @@ Splash 的 43 个 `serve` 选项里只有 6 个跟模型有关
 
 ## 采样参数不在这里（重要）
 
-**每模型的采样默认值在 flashCat 里是死字段**，四个引擎都是。上游的解析顺序是
+**每模型的采样默认值在咪咪里是死字段**，四个引擎都是。上游的解析顺序是
 「请求 > 模型设置 > 全局默认」（oMLX `server.py` 的 `get_sampling_params`），
-而 flashCat 的两条路径都**每次都发采样参数**：
+而咪咪的两条路径都**每次都发采样参数**：
 
 - `chat.rs` 无条件发 `temperature` / `top_p` / `top_k` / `min_p` /
   `presence_penalty` / `repetition_penalty`
@@ -65,7 +65,7 @@ Splash 的 43 个 `serve` 选项里只有 6 个跟模型有关
 MTPLX 的 `--default-temperature` 是同一个「请求没设时才用」的语义，一样被盖掉。
 
 唯一的例外路径是 oMLX 的 `force_sampling`（模型级或全局），它让模型设置反过来
-压过请求——但 flashCat 从不发这个字段。
+压过请求——但咪咪从不发这个字段。
 
 第一版抽屉里放了温度、Top P、Top K、重复惩罚、最大 Token 数五个字段，其中四个
 是死的（`max_tokens` 只在用户设了全局上限时才死）。已全部移除，并在此记录原因。
@@ -76,22 +76,22 @@ MTPLX 的 `--default-temperature` 是同一个「请求没设时才用」的语�
 ## 为什么是方案 A（上游为唯一事实来源）
 
 oMLX 的 `ModelSettingsManager` 把设置写在 `~/.omlx/model_settings.json`，并且
-自带一个 Web 管理界面读写同一个文件。flashCat 如果另存一份，用户在上游界面改
-了设置、flashCat 显示的却是旧值——这种分叉一旦出现就很难解释，而且用户无法判
+自带一个 Web 管理界面读写同一个文件。咪咪如果另存一份，用户在上游界面改
+了设置、咪咪显示的却是旧值——这种分叉一旦出现就很难解释，而且用户无法判
 断哪一份是对的。
 
 方案 A 的三条依据，都在上游代码里核对过：
 
 1. **接口本来就支持部分更新。** `PUT /admin/api/models/{id}/settings` 的请求体
    是 `ModelSettingsRequest`，用 `model_fields_set` 区分「没发这个字段」和
-   「发的是 null」（后者表示恢复默认）。flashCat 只发用户改过的那几个字段即可。
-2. **flashCat 已经在用这个接口。** `runtime.rs` 的 `apply_omlx_trust_remote_code`
+   「发的是 null」（后者表示恢复默认）。咪咪只发用户改过的那几个字段即可。
+2. **咪咪已经在用这个接口。** `runtime.rs` 的 `apply_omlx_trust_remote_code`
    就是 `PUT /admin/api/models/{id}/settings`，只发 `trust_remote_code` 一个字段。
    通道、鉴权、错误处理都是现成的。
 3. **读接口返回完整设置。** `GET /admin/api/models` 的每行都有 `settings`
    （`asdict(settings)`，全部 89 个字段）以及一组兼容性标记。
 
-代价是要容忍字段缺失与版本差异：上游加字段时 flashCat 不认识就不显示，
+代价是要容忍字段缺失与版本差异：上游加字段时咪咪不认识就不显示，
 上游删字段时读到的旧值忽略即可。这比维护一份会分叉的副本便宜。
 
 ## 上游已经把这件事做过了
@@ -157,7 +157,7 @@ struct LaunchOption {
 （`omlx_model_settings` / `update_omlx_model_settings` /
 `reset_omlx_model_settings`）：
 
-- `models(port)` → `GET /admin/api/models`，只取 flashCat 关心的字段：`id` /
+- `models(port)` → `GET /admin/api/models`，只取咪咪关心的字段：`id` /
   `display_name` / `model_type` / `loaded` / `thinking_default` /
   `preserve_thinking_default` / `reasoning_efforts` / `model_context_length` /
   `dflash_compatible`(+reason) / `mtp_compatible`(+reason) / `settings`。
@@ -172,7 +172,7 @@ struct LaunchOption {
   且 `scope` 覆盖全部可写字段——一次重置界面上显示的所有项。
 
 **鉴权**沿用现有 `omlx_api_key()`（读 `~/.omlx/settings.json`）。注意
-`skip_api_key_verification` 默认是 `false`，所以**默认是要鉴权的**；flashCat 的
+`skip_api_key_verification` 默认是 `false`，所以**默认是要鉴权的**；咪咪的
 manifest 没有传 `--api-key`，读到 key 时带上即可，没有 key 时靠回环免验证。
 
 **界面**（`Models.tsx` 的 `ModelSettingsModal`），从模型行展开区的「模型设置」按钮
@@ -183,7 +183,7 @@ manifest 没有传 `--api-key`，读到 key 时带上即可，没有 key 时靠�
 上游有七区，这里只开三区。理由：63 个可写字段里 `qwen35_ane_prefill_*` 有 12 个、
 `dflash_*` 有 8 个，全是模型家族专属，全摊给用户等于把上游的实验旋钮变成默认体验。
 多模型专属的 `is_pinned` / `is_default` / `external_engine` / `prefill_helper_*`
-也不显示——flashCat 一次只服务一个模型。
+也不显示——咪咪一次只服务一个模型。
 
 字段留空即「跟随默认」，输入框的占位符写「跟随模型」而不是空白，所以用户分得清
 哪些是自己改过的。**只发用户改过的字段**：整份回传会把界面上没有的字段悄悄重置。
@@ -238,7 +238,7 @@ flag 逐条抄自上游自己的 parser（Splash `serve_options.py`、MTPLX `cli
   确实能生效，但全是模型家族专属，且要等 `options` 元数据进来才适合逐个暴露。
 - oMLX 的配置档（profiles）与 benchmark 最优设置（`GET /settings/optimal`）。
   两者都是上游已有的好功能，但属于「更多」而不是「补齐」，留到之后。
-- oMLX 的多模型能力：`is_pinned`、`is_default`、多份权重同时驻留。flashCat 按
+- oMLX 的多模型能力：`is_pinned`、`is_default`、多份权重同时驻留。咪咪按
   单模型使用，这些不进入界面。
 - 把 `hidden` 从前端 `useState` 挪到持久化。这是 oMLX 试点的一部分（上游有
   `is_hidden` 且持久化），但 Splash 侧需要单独决定存在哪。

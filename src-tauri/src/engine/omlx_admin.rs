@@ -4,7 +4,7 @@
 //! oMLX's per-model settings, read and written through its own admin API.
 //!
 //! oMLX persists these in `~/.omlx/model_settings.json` and ships a web UI that
-//! edits the same file. flashCat reads and writes that file's owner rather than
+//! edits the same file. MIMI reads and writes that file's owner rather than
 //! keeping a second copy: a user who changes a setting in oMLX's own UI must see
 //! it here, and a user who changes it here must see it there. Storing a parallel
 //! copy would let the two drift, and once they drift there is no way to tell
@@ -22,11 +22,11 @@ use serde_json::Value;
 
 use crate::state::AppState;
 
-/// One oMLX model with the settings flashCat's model page shows.
+/// One oMLX model with the settings MIMI's model page shows.
 ///
 /// oMLX's `GET /admin/api/models` returns far more than this — residency
 /// ceilings, cluster state, benchmark compatibility rows. Only what a
-/// single-model flashCat can act on is carried across.
+/// single-model MIMI can act on is carried across.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmlxModelSettings {
@@ -279,7 +279,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_model_row_keeps_only_what_flashcat_acts_on() {
+    fn a_model_row_keeps_only_what_mimi_acts_on() {
         let value = json!({
             "id": "Qwen3-8B-4bit",
             "display_name": "Qwen3 8B",
@@ -294,7 +294,7 @@ mod tests {
             "mtp_compatible": true,
             "mtp_compatibility_reason": "",
             "settings": {"temperature": 0.6, "trust_remote_code": false},
-            // Everything below is upstream detail flashCat does not surface.
+            // Everything below is upstream detail MIMI does not surface.
             "estimated_size": 4_000_000_000u64,
             "cluster": {"peers": 2},
             "prefill_helper": {"supported": true},

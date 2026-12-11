@@ -52,11 +52,13 @@ const FONT_PX_DEFAULT = 14;
 
 /// 字号存成本地偏好：老版本存的是 small/normal/large 三档，换成数字时顺带迁移。
 function storedFontPx(): number {
-  const stored = Number(localStorage.getItem("flashcat.uiFontPx"));
+  // Both locale keys below are read from the pre-rename spelling as a fallback,
+  // so an upgrade does not reset the window's text size.
+  const stored = Number(localStorage.getItem("mimi.uiFontPx") ?? localStorage.getItem("flashcat.uiFontPx"));
   if (Number.isFinite(stored) && stored >= FONT_PX_MIN && stored <= FONT_PX_MAX) {
     return Math.round(stored);
   }
-  const legacy = localStorage.getItem("flashcat.uiScale");
+  const legacy = localStorage.getItem("mimi.uiScale") ?? localStorage.getItem("flashcat.uiScale");
   return legacy === "small" ? 13 : legacy === "large" ? 16 : FONT_PX_DEFAULT;
 }
 
@@ -93,6 +95,7 @@ export function SettingsPage() {
   const personas = useApp((state) => state.snapshot?.personas) ?? [];
   const voices = useApp((state) => state.snapshot?.voices) ?? [];
   const supportDir = useApp((state) => state.snapshot?.supportDir) ?? "";
+  const logsDir = useApp((state) => state.snapshot?.logsDir) ?? "";
   const version = useApp((state) => state.snapshot?.version) ?? "";
   const defaultEngine = useApp((state) => state.snapshot?.defaultEngine ?? null);
   const hardware = useApp((state) => state.snapshot?.hardware);
@@ -150,7 +153,9 @@ export function SettingsPage() {
   }, [settings]);
 
   useEffect(() => {
-    localStorage.setItem("flashcat.uiFontPx", String(fontPx));
+    localStorage.setItem("mimi.uiFontPx", String(fontPx));
+    localStorage.removeItem("mimi.uiScale");
+    localStorage.removeItem("flashcat.uiFontPx");
     localStorage.removeItem("flashcat.uiScale");
     document.documentElement.style.fontSize = `${fontPx}px`;
   }, [fontPx]);
@@ -933,7 +938,7 @@ export function SettingsPage() {
                       setComposerDraft(t("settings.voiceCraftDraft"));
                       setPage("chat");
                       window.setTimeout(
-                        () => window.dispatchEvent(new Event("flashcat:focus-composer")),
+                        () => window.dispatchEvent(new Event("mimi:focus-composer")),
                         90,
                       );
                     }}
@@ -1164,7 +1169,7 @@ export function SettingsPage() {
                       setComposerDraft(t("settings.personaCraftDraft"));
                       setPage("chat");
                       window.setTimeout(
-                        () => window.dispatchEvent(new Event("flashcat:focus-composer")),
+                        () => window.dispatchEvent(new Event("mimi:focus-composer")),
                         90,
                       );
                     }}
@@ -1463,7 +1468,7 @@ export function SettingsPage() {
               <div className="mb-2 flex items-center gap-3.5 border-b border-line pb-4">
                 <AppMark size={40} />
                 <div>
-                  <div className="text-[14px] font-semibold text-ink">flashCat {version}</div>
+                  <div className="text-[14px] font-semibold text-ink">咪咪 {version}</div>
                   <div className="text-[11.5px] text-ink3">{t("settings.aboutTagline")}</div>
                 </div>
                 <Pill tone="accent" className="ml-auto">
@@ -1483,13 +1488,13 @@ export function SettingsPage() {
                 />
                 <SettingRow
                   title={t("settings.logDir")}
-                  detail={<span className="font-mono text-[9.5px]">~/Library/Logs/flashCat</span>}
+                  detail={<span className="font-mono text-[9.5px]">{logsDir}</span>}
                   control={
                     <IconButton
                       icon="folder"
                       label={t("settings.revealLogDir")}
                       onClick={() =>
-                        void api.revealPath(`${supportDir.replace("/Application Support/flashCat", "/Logs/flashCat")}`).catch(() => undefined)
+                        void api.revealPath(logsDir).catch(() => undefined)
                       }
                     />
                   }

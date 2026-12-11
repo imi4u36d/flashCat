@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-//! `flashcat top`: the overview page as a live terminal dashboard.
+//! `mimi top`: the overview page as a live terminal dashboard.
 //!
 //! One worker thread polls `/v1/status` and `/v1/metrics` at the same one
 //! second cadence as the app's overview; the UI thread only draws the latest
@@ -41,7 +41,7 @@ pub fn run(once: bool) -> Result<(), String> {
         return Ok(());
     }
     if !is_tty() {
-        return Err("top 需要交互式终端；脚本或日志里请用 `flashcat top --once`。".into());
+        return Err("top 需要交互式终端；脚本或日志里请用 `mimi top --once`。".into());
     }
 
     let (tx, rx) = mpsc::channel();
@@ -150,7 +150,7 @@ pub fn render(snapshot: &Snapshot, width: usize, height: usize, now: f64) -> Vec
     let gateway_port = gateway.and_then(|gateway| number(gateway, "port"));
 
     let left = format!(
-        "{ACCENT}{BOLD}flashCat{RESET} {version}  {DIM}pid{}  up {}{RESET}",
+        "{ACCENT}{BOLD}MIMI{RESET} {version}  {DIM}pid{}  up {}{RESET}",
         pid.map(|pid| format!(" {pid}")).unwrap_or_default(),
         app_uptime.map(uptime).unwrap_or_else(|| "—".into())
     );
@@ -169,12 +169,12 @@ pub fn render(snapshot: &Snapshot, width: usize, height: usize, now: f64) -> Vec
 
     if let Some(error) = &snapshot.status_error {
         lines.push(format!(
-            "{BAD}无法连接 flashCat{RESET} {DIM}{}{RESET}",
+            "{BAD}无法连接 MIMI{RESET} {DIM}{}{RESET}",
             truncate(error, width.saturating_sub(16))
         ));
         lines.push(rule(width));
         lines.push(format!(
-            "{DIM}先打开 flashCat 应用；控制接口凭据在 {}。{RESET}",
+            "{DIM}先打开 MIMI 应用；控制接口凭据在 {}。{RESET}",
             crate::control::support_dir().join("control.json").display()
         ));
         return finish(
@@ -800,7 +800,7 @@ mod tests {
                 }],
                 "recent": [{
                     "at": 1_760_000_000.0, "model": "Qwen3-4B", "engine": "splash",
-                    "protocol": "openai", "client": "flashCat", "promptTokens": 1280,
+                    "protocol": "openai", "client": "MIMI", "promptTokens": 1280,
                     "completionTokens": 512, "cachedTokens": 0, "firstTokenMs": 400.0,
                     "durationMs": 12400.0, "decodeTps": 43.2, "finishReason": "stop", "error": null
                 }],
@@ -847,7 +847,7 @@ mod tests {
         snapshot.metrics = None;
         snapshot.status_error = Some("control.json 不存在".into());
         let lines = render(&snapshot, 100, 20, 0.0);
-        assert!(lines.join("\n").contains("无法连接 flashCat"));
+        assert!(lines.join("\n").contains("无法连接 MIMI"));
         assert_eq!(lines.len(), 20);
     }
 }

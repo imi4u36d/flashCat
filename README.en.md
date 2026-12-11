@@ -1,16 +1,16 @@
-<img src="src-tauri/icons/128x128.png" width="88" align="right" alt="flashCat" />
+<img src="src-tauri/icons/128x128.png" width="88" align="right" alt="Mimi" />
 
-# flashCat
+# Mimi
 
 **A local LLM console for Mac.** Install inference engines, download models, chat, and turn the machine into an endpoint any AI client can connect to. Models and data stay on the machine.
 
 [简体中文](README.md) | English
 
-[![Release](https://img.shields.io/github/v/release/imi4u36d/flashCat?display_name=tag&style=flat-square)](https://github.com/imi4u36d/flashCat/releases/latest)
-[![macOS 12+](https://img.shields.io/badge/macOS-12.0%2B-black?style=flat-square)](https://github.com/imi4u36d/flashCat/releases/latest)
+[![Release](https://img.shields.io/github/v/release/imi4u36d/mimi?display_name=tag&style=flat-square)](https://github.com/imi4u36d/mimi/releases/latest)
+[![macOS 12+](https://img.shields.io/badge/macOS-12.0%2B-black?style=flat-square)](https://github.com/imi4u36d/mimi/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
-![flashCat overview](https://flashxlab.com/assets/overview.webp?v=2.2.0)
+![Mimi overview](https://flashxlab.com/assets/overview.webp?v=2.2.0)
 
 ## Features
 
@@ -56,9 +56,9 @@
 
 ## Install
 
-Download the newest `.dmg` from [Releases](https://github.com/imi4u36d/flashCat/releases/latest) and drag flashCat into Applications.
+Download the newest `.dmg` from [Releases](https://github.com/imi4u36d/mimi/releases/latest) and drag Mimi into Applications.
 
-The app is ad-hoc signed and not notarized. If Gatekeeper blocks it, right-click flashCat in Finder → Open, or use System Settings → Privacy & Security → Open Anyway.
+The app is ad-hoc signed and not notarized. If Gatekeeper blocks it, right-click Mimi in Finder → Open, or use System Settings → Privacy & Security → Open Anyway.
 
 ## Quick start
 
@@ -93,43 +93,45 @@ Point the Claude SDK at Base URL `http://127.0.0.1:9000`. Model names come from 
 
 ## Terminal and MCP
 
-The `flashcat` command in `cli/` leaves the app alone and reads the control API it publishes on this machine.
+The `mimi` command in `cli/` leaves the app alone and reads the control API it publishes on this machine.
 
 ```bash
-make cli                       # build cli/target/release/flashcat
+make cli                       # build cli/target/release/mimi
 make install-cli               # install into /usr/local/bin (PREFIX overrides)
 
-flashcat top                   # live overview: prefill/decode, context, memory, KV, active and recent requests
-flashcat top --once            # print one frame
-flashcat status --json         # /v1/status for scripts
+mimi top                   # live overview: prefill/decode, context, memory, KV, active and recent requests
+mimi top --once            # print one frame
+mimi status --json         # /v1/status for scripts
 ```
 
 One pane in rex, beside the editor:
 
 ```bash
-rex window new flashCat -- flashcat top
-rex split -b "$REX_BLOCK" --split=right --ratio 35 -- flashcat top
+rex window new MIMI -- mimi top
+rex split -b "$REX_BLOCK" --split=right --ratio 35 -- mimi top
 ```
 
-`flashcat mcp` is a stdio MCP server that exposes the same control API to agents such as Claude Code and Codex: status, metrics, engine start/stop, model switching, logs, doctor, gateway and settings.
+`mimi mcp` is a stdio MCP server that exposes the same control API to agents such as Claude Code and Codex: status, metrics, engine start/stop, model switching, logs, doctor, gateway and settings.
 
 ```bash
-claude mcp add flashcat -- flashcat mcp
+claude mcp add mimi -- mimi mcp
 ```
 
-Credentials come from `.../flashCat/control.json`; `FLASHCAT_CONTROL_URL` and `FLASHCAT_CONTROL_TOKEN` override them. The control API still listens on `127.0.0.1` only.
+Credentials come from `.../MIMI/control.json`; `MIMI_CONTROL_URL` and `MIMI_CONTROL_TOKEN` override them (the legacy `FLASHCAT_CONTROL_URL` / `FLASHCAT_CONTROL_TOKEN` are still read). The control API still listens on `127.0.0.1` only.
 
 ## Data and logs
 
 | Content | Location |
 | --- | --- |
-| Settings, conversations, workspaces, grants | `~/Library/Application Support/flashCat` |
-| Engine runtimes | `.../flashCat/engines/<engine>/<version>` |
-| Model weights | `.../flashCat/models/<engine>` |
-| Shared models | `.../flashCat/shared-models` |
-| Engine pack archives | `.../flashCat/packs` |
-| Control credentials | `.../flashCat/control.json` (0600) |
-| Logs | `~/Library/Logs/flashCat` |
+| Settings, conversations, workspaces, grants | `~/Library/Application Support/MIMI` |
+| Engine runtimes | `.../MIMI/engines/<engine>/<version>` |
+| Model weights | `.../MIMI/models/<engine>` |
+| Shared models | `.../MIMI/shared-models` |
+| Engine pack archives | `.../MIMI/packs` |
+| Control credentials | `.../MIMI/control.json` (0600) |
+| Logs | `~/Library/Logs/MIMI` |
+
+Upgrading from flashCat? On first launch the `flashCat` folders are renamed in place to `MIMI`; models, conversations and installed engines are kept — nothing needs re-downloading.
 
 ## FAQ
 

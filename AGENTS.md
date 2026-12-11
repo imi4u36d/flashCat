@@ -1,4 +1,4 @@
-# AGENTS.md — flashCat
+# AGENTS.md — 咪咪 (MIMI)
 
 本文件面向在本仓库工作的所有 AI 助手与自动化代理（含 worktree 里的代理）。
 它只约束本仓库，不改变任何全局配置。

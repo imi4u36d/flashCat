@@ -38,6 +38,7 @@ export function LogsPage() {
   const { t } = useTranslation();
   const logs = useApp((state) => state.logs);
   const toast = useApp((state) => state.toast);
+  const logsDir = useApp((state) => state.snapshot?.logsDir) ?? "~/Library/Logs/MIMI";
   const paused = useApp((state) => state.logsPaused);
   const setPaused = useApp((state) => state.setLogsPaused);
   const [source, setSource] = useState("all");
@@ -153,7 +154,7 @@ export function LogsPage() {
             icon="copy"
             label={t("logs.copyDirPath")}
             onClick={() => {
-              void copyText("~/Library/Logs/flashCat").then((ok) => {
+              void copyText(logsDir).then((ok) => {
                 if (ok) toast("success", t("logs.dirCopied"));
               });
             }}

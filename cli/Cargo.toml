@@ -1,12 +1,12 @@
 [package]
-name = "flashcat-cli"
+name = "mimi-cli"
 version = "2.2.1"
 edition = "2021"
 license = "MIT"
-description = "flashCat terminal client: live overview, status and MCP tools for the local control API"
+description = "MIMI terminal client: live overview, status and MCP tools for the local control API"
 
 [[bin]]
-name = "flashcat"
+name = "mimi"
 path = "src/main.rs"
 
 [dependencies]

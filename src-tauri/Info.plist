@@ -2,7 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>NSPrefersDisplaySafeAreaCompatibilityMode</key>
-  <false/>
+  <!-- The bundle folder and executable stay ASCII (MIMI.app), so scripts and
+       paths never need quoting; the Dock, menu bar and About box read this. -->
+  <key>CFBundleDisplayName</key>
+  <string>咪咪</string>
 </dict>
 </plist>

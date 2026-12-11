@@ -26,10 +26,10 @@ const EMBEDDED_INDEX: &str = include_str!("../../pack-index.json");
 /// self-hosted mirror: uncomment it after deploying
 /// `scripts/engines/site-refresh.sh`. When both are present, neither host being
 /// stale can hide a runtime the other one already published.
-/// `FLASHCAT_PACK_INDEX_URL` still wins for local testing.
+/// `MIMI_PACK_INDEX_URL` still wins for local testing.
 const REMOTE_INDEX_URLS: &[&str] = &[
     // "https://flashxlab.com/flashcat/packs/pack-index.json",
-    "https://github.com/imi4u36d/flashCat/releases/download/packs/pack-index.json",
+    "https://github.com/imi4u36d/mimi/releases/download/packs/pack-index.json",
 ];
 /// A remote answer is reused for six hours; "重新检查" forces a refetch.
 const REMOTE_INDEX_TTL: Duration = Duration::from_secs(6 * 3600);
@@ -163,9 +163,9 @@ impl PackInstaller {
                 } else {
                     Some(match loaded.base.as_deref() {
                         Some(base) => format!(
-                            "pack 归档目录里没有可用归档；把索引列出的 tar.gz 放进 {base}，或设置 FLASHCAT_PACK_INDEX_URL"
+                            "pack 归档目录里没有可用归档；把索引列出的 tar.gz 放进 {base}，或设置 MIMI_PACK_INDEX_URL"
                         ),
-                        None => "没有可用的 pack 归档目录；设置 FLASHCAT_PACK_INDEX_URL 或把归档放进支持目录的 packs".into(),
+                        None => "没有可用的 pack 归档目录；设置 MIMI_PACK_INDEX_URL 或把归档放进支持目录的 packs".into(),
                     })
                 };
                 PackIndexView {
@@ -414,9 +414,8 @@ struct FetchedIndex {
 }
 
 async fn load_index(support: &Path, force: bool) -> Result<LoadedIndex, String> {
-    let env_url = std::env::var("FLASHCAT_PACK_INDEX_URL")
-        .ok()
-        .filter(|value| !value.is_empty());
+    let env_url =
+        crate::paths::env_compat_string("PACK_INDEX_URL").filter(|value| !value.is_empty());
     if let Some(value) = env_url {
         if value.starts_with("http://") || value.starts_with("https://") {
             if value.starts_with("http://") && !is_loopback(&value) {
@@ -702,7 +701,7 @@ fn parse_index(text: &str, base: Option<String>, source: String) -> Result<Loade
 }
 
 fn pack_archive_base() -> Option<PathBuf> {
-    if let Some(value) = std::env::var_os("FLASHCAT_PACK_ARCHIVE_DIR") {
+    if let Some(value) = crate::paths::env_compat("PACK_ARCHIVE_DIR") {
         let path = PathBuf::from(value);
         if path.exists() {
             return Some(path);
@@ -712,18 +711,13 @@ fn pack_archive_base() -> Option<PathBuf> {
     if checkout.exists() {
         return Some(checkout);
     }
-    let support = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .map(|home| home.join("Library/Application Support/flashCat/packs"));
-    if let Some(path) = support {
-        // 自动建目录：新安装没有这个目录时，用户至少可以把归档放进去；
-        // 是否「可用」由 index() 按实际归档判断，空目录不会被误报成可安装。
-        if !path.exists() {
-            let _ = std::fs::create_dir_all(&path);
-        }
-        return path.is_dir().then_some(path);
+    let support = crate::paths::Paths::discover().support.join("packs");
+    // 自动建目录：新安装没有这个目录时，用户至少可以把归档放进去；
+    // 是否「可用」由 index() 按实际归档判断，空目录不会被误报成可安装。
+    if !support.exists() {
+        let _ = std::fs::create_dir_all(&support);
     }
-    None
+    support.is_dir().then_some(support)
 }
 
 fn validate_release(release: &PackRelease) -> Result<(), String> {

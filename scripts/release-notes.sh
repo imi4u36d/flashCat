@@ -75,9 +75,9 @@ END {
 
     printf "## 安装\n\n";
     printf "需要 Apple Silicon Mac 与 macOS 12.0 或更新版本。应用使用 ad-hoc 签名、";
-    printf "未经过 Apple 公证：首次打开若被 Gatekeeper 拦下，在「应用程序」里右键 flashCat →";
+    printf "未经过 Apple 公证：首次打开若被 Gatekeeper 拦下，在「应用程序」里右键 MIMI →";
     printf "「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。\n\n";
-    printf "**dmg（推荐）**：打开 `flashCat-%s.dmg`，把 flashCat 拖进「应用程序」。\n", ver;
+    printf "**dmg（推荐）**：打开 \`MIMI-%s.dmg\`，把 MIMI 拖进「应用程序」。\n", ver;
 
     n = split(shastr, rows, "\n");
     if (n > 0 && rows[1] != "") {
@@ -90,7 +90,7 @@ END {
     }
 
     if (prev != "") {
-        printf "\n## 完整变更\n\n[%s...v%s](https://github.com/imi4u36d/flashCat/compare/%s...v%s)\n",
+        printf "\n## 完整变更\n\n[%s...v%s](https://github.com/imi4u36d/mimi/compare/%s...v%s)\n",
             prev, ver, prev, ver;
     }
 }

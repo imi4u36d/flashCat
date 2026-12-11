@@ -8,7 +8,7 @@
 #   --skip-build  跳过前端构建 / cargo test / Tauri 打包，只发已构建的产物
 #
 # release 正文的固定格式由 scripts/release-notes.sh 生成（docs/release.md）：
-# 标题「flashCat <版本>：<总结>」，正文 = intro / 重点 / 修复 / 安装 / 校验 / 完整变更。
+# 标题「MIMI <版本>：<总结>」，正文 = intro / 重点 / 修复 / 安装 / 校验 / 完整变更。
 # 发版后的站点同步与 README 同步见 docs/release.md。
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -42,18 +42,18 @@ collect_assets() {
     # 产物按发布命名约定收进 .build/release/。
     # 先清掉旧版本产物：残留的 dmg 会混进 --sha 列表，多行值会被 macOS awk 拒绝。
     mkdir -p "$STAGE"
-    rm -f "$STAGE"/flashCat-*.dmg "$STAGE"/flashCat-*.pkg
+    rm -f "$STAGE"/MIMI-*.dmg "$STAGE"/MIMI-*.pkg
     local dmg
-    dmg="$(ls src-tauri/target/release/bundle/dmg/flashCat_*"$VERSION"*.dmg 2>/dev/null | head -1 || true)"
+    dmg="$(ls src-tauri/target/release/bundle/dmg/MIMI_*"$VERSION"*.dmg 2>/dev/null | head -1 || true)"
     [ -n "$dmg" ] || { echo "error: no dmg for $VERSION under bundle/dmg" >&2; exit 1; }
-    cp "$dmg" "$STAGE/flashCat-$VERSION.dmg"
+    cp "$dmg" "$STAGE/MIMI-$VERSION.dmg"
 }
 
 notes_args() {
     # --sha NAME=HASH 列表 + --prev
     local f
     NOTES_ARGS=(--prev "$PREV")
-    for f in "$STAGE"/flashCat-*; do
+    for f in "$STAGE"/MIMI-*; do
         [ -e "$f" ] || continue
         NOTES_ARGS+=(--sha "$(basename "$f")=$(shasum -a 256 "$f" | awk '{print $1}')")
     done
@@ -67,7 +67,7 @@ if [ "$DRY" = 1 ]; then
     echo "check: scripts/check-version.sh"
     if [ "$BUILD" = 1 ]; then echo "build: npm run build + cargo test + tauri build (app,dmg)"; fi
     echo "tag: $TAG"
-    echo "release: gh release create $TAG --title \"flashCat $VERSION: $SUMMARY\""
+    echo "release: gh release create $TAG --title \"MIMI $VERSION: $SUMMARY\""
     if [ "$PUSH" = 1 ]; then echo "push: origin HEAD + $TAG"; fi
     step "release 正文预览（取自 [Unreleased] 段）"
     scripts/release-notes.sh unreleased
@@ -128,16 +128,16 @@ notes_args
 scripts/release-notes.sh "$VERSION" "${NOTES_ARGS[@]}" > "$STAGE/notes.md"
 
 git rev-parse --verify "$TAG" >/dev/null 2>&1 || git tag "$TAG"
-ASSETS=("$STAGE/flashCat-$VERSION.dmg")
+ASSETS=("$STAGE/MIMI-$VERSION.dmg")
 if [ "$PUSH" = 1 ]; then
     git push origin "$TAG"
-    gh release create "$TAG" --title "flashCat $VERSION: $SUMMARY" --notes-file "$STAGE/notes.md" "${ASSETS[@]}"
+    gh release create "$TAG" --title "MIMI $VERSION: $SUMMARY" --notes-file "$STAGE/notes.md" "${ASSETS[@]}"
     git push origin HEAD
 else
     echo "tag $TAG 已在本地创建，release 未发布。准备好后："
     echo "  git push origin HEAD && git push origin $TAG"
-    echo "  gh release create $TAG --title \"flashCat $VERSION: $SUMMARY\" --notes-file $STAGE/notes.md ${ASSETS[*]}"
+    echo "  gh release create $TAG --title \"MIMI $VERSION: $SUMMARY\" --notes-file $STAGE/notes.md ${ASSETS[*]}"
 fi
 
-printf '\n发版完成：https://github.com/imi4u36d/flashCat/releases/tag/%s\n' "$TAG"
+printf '\n发版完成：https://github.com/imi4u36d/mimi/releases/tag/%s\n' "$TAG"
 printf '下一步（见 docs/release.md）：flashXLab 站点改 VERSION_FALLBACK / DATE_FALLBACK / ASSET_VERSION，\n界面有改动就重渲染截图，然后经 workbench 发布到 flashxlab.com。\n'

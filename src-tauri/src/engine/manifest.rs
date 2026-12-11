@@ -652,7 +652,7 @@ mod tests {
 
     #[test]
     fn a_consistent_splash_command_line_passes() {
-        // The argv flashCat itself assembles for the default splash tuning:
+        // The argv MIMI itself assembles for the default splash tuning:
         // --max-cache-disk with --persistent-cache and --cache-dir together.
         let tuning = Tuning {
             prefix_cache_disk_gb: Some(20),

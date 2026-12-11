@@ -1,4 +1,4 @@
-export const REPO = 'imi4u36d/flashCat';
+export const REPO = 'imi4u36d/mimi';
 
 // Product shots keep stable file names, so nginx's 7-day /assets/ cache would
 // serve the previous release's images. Version the URL instead.
@@ -18,7 +18,7 @@ export const LINKS = {
 // Only used when the GitHub API is unreachable; the live value comes from
 // the latest release at runtime.
 // Shown when the GitHub API is unreachable (or rate-limited, which happens a lot
-// from mainland China). Bump both values when a new flashCat release ships.
+// from mainland China). Bump both values when a new Mimi release ships.
 export const VERSION_FALLBACK = '2.2.0';
 export const DATE_FALLBACK = '2026-12-10';
 

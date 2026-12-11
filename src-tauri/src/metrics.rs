@@ -658,7 +658,7 @@ mod tests {
             model: "test-model".into(),
             engine: "splash".into(),
             protocol: "chat".into(),
-            client: "flashCat".into(),
+            client: "MIMI".into(),
             thread_id: None,
             started: first - 0.1,
             first_token: Some(first),
@@ -724,7 +724,7 @@ mod tests {
     #[test]
     fn engine_sync_overrides_the_estimate_with_exact_counts() {
         let meter = Meter::new(&test_paths());
-        let id = meter.start("splash", "test-model", "chat", "flashCat", Some("thread-1"));
+        let id = meter.start("splash", "test-model", "chat", "MIMI", Some("thread-1"));
         meter.set_prompt_tokens(&id, 100, false);
 
         meter.sync_engine(
@@ -754,7 +754,7 @@ mod tests {
     #[test]
     fn engine_sync_ignores_other_engines_and_empty_rows() {
         let meter = Meter::new(&test_paths());
-        let id = meter.start("omlx", "test-model", "chat", "flashCat", None);
+        let id = meter.start("omlx", "test-model", "chat", "MIMI", None);
         meter.set_prompt_tokens(&id, 100, false);
 
         meter.sync_engine(
@@ -819,8 +819,8 @@ mod tests {
     #[test]
     fn sync_engine_rows_pairs_multiple_requests_by_arrival_order() {
         let meter = Meter::new(&test_paths());
-        let first_id = meter.start("splash", "test-model", "chat", "flashCat", Some("thread-1"));
-        let second_id = meter.start("splash", "test-model", "chat", "flashCat", Some("thread-2"));
+        let first_id = meter.start("splash", "test-model", "chat", "MIMI", Some("thread-1"));
+        let second_id = meter.start("splash", "test-model", "chat", "MIMI", Some("thread-2"));
         {
             let mut inner = meter.inner.lock();
             if let Some(first) = inner.active.get_mut(&first_id) {

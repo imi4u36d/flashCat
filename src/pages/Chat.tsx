@@ -231,8 +231,8 @@ export function ChatPage() {
 
   useEffect(() => {
     const focusComposer = () => textareaRef.current?.focus();
-    window.addEventListener("flashcat:focus-composer", focusComposer);
-    return () => window.removeEventListener("flashcat:focus-composer", focusComposer);
+    window.addEventListener("mimi:focus-composer", focusComposer);
+    return () => window.removeEventListener("mimi:focus-composer", focusComposer);
   }, []);
 
   const onScroll = () => {

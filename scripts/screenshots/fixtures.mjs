@@ -311,7 +311,7 @@ export function buildFixtures({ theme = "light", page = "overview", version = "d
         ? {
             id: `pack-${descriptor.id}`,
             version: descriptor.id === "omlx" ? "0.8.5" : descriptor.id === "splash" ? "1.7.6" : "0.3.2",
-            root: `/Applications/flashCat.app/Contents/Resources/packs/${descriptor.id}`,
+            root: `/Applications/MIMI.app/Contents/Resources/packs/${descriptor.id}`,
             source: "user",
             removable: true,
           }
@@ -321,7 +321,7 @@ export function buildFixtures({ theme = "light", page = "overview", version = "d
             {
               id: `pack-${descriptor.id}`,
               version: descriptor.id === "omlx" ? "0.8.5" : descriptor.id === "splash" ? "1.7.6" : "0.3.2",
-              root: `/Applications/flashCat.app/Contents/Resources/packs/${descriptor.id}`,
+              root: `/Applications/MIMI.app/Contents/Resources/packs/${descriptor.id}`,
               source: "user",
               removable: true,
             },
@@ -343,7 +343,7 @@ export function buildFixtures({ theme = "light", page = "overview", version = "d
                 id: MODEL,
                 engine: "omlx",
                 name: "Qwen3-30B-A3B-4bit",
-                path: `~/Library/Application Support/flashCat/omlx/models/${MODEL}`,
+                path: `~/Library/Application Support/MIMI/omlx/models/${MODEL}`,
                 bytes: Math.round(16.8 * GB),
                 modified: now - 86400 * 3,
                 quantization: "4-bit",
@@ -355,7 +355,7 @@ export function buildFixtures({ theme = "light", page = "overview", version = "d
                 id: "mlx-community/Qwen2.5-Coder-14B-4bit",
                 engine: "omlx",
                 name: "Qwen2.5-Coder-14B-4bit",
-                path: "~/Library/Application Support/flashCat/omlx/models/mlx-community/Qwen2.5-Coder-14B-4bit",
+                path: "~/Library/Application Support/MIMI/omlx/models/mlx-community/Qwen2.5-Coder-14B-4bit",
                 bytes: Math.round(8.1 * GB),
                 modified: now - 86400 * 9,
                 quantization: "4-bit",
@@ -381,7 +381,7 @@ export function buildFixtures({ theme = "light", page = "overview", version = "d
       model: MODEL,
       engine: "omlx",
       protocol: "openai",
-      client: "flashCat",
+      client: "MIMI",
       promptTokens: 2048,
       completionTokens: 316,
       cachedTokens: 1536,
@@ -413,7 +413,7 @@ export function buildFixtures({ theme = "light", page = "overview", version = "d
       model: "mlx-community/Qwen2.5-Coder-14B-4bit",
       engine: "omlx",
       protocol: "openai",
-      client: "flashCat",
+      client: "MIMI",
       promptTokens: 1024,
       completionTokens: 2048,
       cachedTokens: 0,
@@ -558,7 +558,7 @@ export function buildFixtures({ theme = "light", page = "overview", version = "d
 
   const snapshot = {
     version,
-    supportDir: "~/Library/Application Support/flashCat",
+    supportDir: "~/Library/Application Support/MIMI",
     hardware: {
       chip: "Apple M4 Pro",
       cpuCores: 14,
@@ -603,7 +603,7 @@ export function buildFixtures({ theme = "light", page = "overview", version = "d
     defaultEngine: "omlx",
     chat: { threads, activeThreadId: "thread-overview", conversation },
     workspaces: [
-      { path: "~/zhuo/flashCat", name: "flashCat", sortIndex: 0, pinnedAt: null },
+      { path: "~/zhuo/mimi", name: "mimi", sortIndex: 0, pinnedAt: null },
     ],
     personas: personas(),
     voices: voices(),

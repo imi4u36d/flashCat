@@ -1092,7 +1092,7 @@ export function AppMark({
     >
       <img
         src={appIcon}
-        alt="flashCat"
+        alt="MIMI"
         draggable={false}
         className="h-full w-full scale-[1.2] object-contain"
       />

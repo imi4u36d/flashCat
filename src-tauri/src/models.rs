@@ -53,6 +53,13 @@ pub struct Hardware {
     pub platform: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemMemoryUsage {
+    pub used_bytes: u64,
+    pub total_bytes: u64,
+}
+
 pub fn installed_model_ids(paths: &Paths, engine: &str, layout: ModelLayout) -> Vec<String> {
     installed_models(paths, engine, layout)
         .into_iter()
@@ -1134,6 +1141,16 @@ pub fn hardware() -> Hardware {
         memory_bytes: system.total_memory(),
         disk_free_bytes,
         platform: format!("macOS {}", os_version()),
+    }
+}
+
+/// Machine-wide memory usage, refreshed on demand for the overview card.
+pub fn system_memory_usage() -> SystemMemoryUsage {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    SystemMemoryUsage {
+        used_bytes: system.used_memory(),
+        total_bytes: system.total_memory(),
     }
 }
 

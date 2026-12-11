@@ -24,7 +24,7 @@ export default {
   contextUsage: "上下文占用",
   unoccupied: "未占用",
   memoryUsage: "内存占用",
-  peakMemory: "峰值 {{value}}",
+  engineMemoryUsage: "引擎占用 {{value}}",
   kvCache: "KV 缓存",
   live: "实时",
   // Active sessions

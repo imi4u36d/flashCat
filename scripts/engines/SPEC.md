@@ -37,18 +37,15 @@ pack 的统一形状是 `vendor/engines/<engine-id>/<version>/`。入口可以�
 
 `build-*-pack.sh` → `make-pack-release.sh`（出 `tar.gz` + `.release.json`）→ `make-pack-index.sh` → `gh release upload packs`。`.github/workflows/pack-refresh.yml` 每 20 分钟自动做同一件事：查上游最新稳定版 → 只构建索引里缺失的版本 → 上传归档和 `.release.json` → 重新发布 `pack-index.json`。它只动 **`packs` 这一个 release**，不改 `VERSION`、不打 tag，所以引擎更新不会触发应用发版。
 
-应用默认读 `https://github.com/imi4u36d/mimi/releases/download/packs/pack-index.json`；结果缓存 6 小时，面板「重新检查」与打开安装面板会强制刷新，在线索引不可达时才回退内置索引。flashxlab.com 镜像可选：部署 `scripts/engines/site-refresh.sh` 后，把 `packs.rs` 的 `REMOTE_INDEX_URLS` 里那一行取消注释，应用就会并行读两份并按引擎 + 版本合并（同版本取 `generatedAt` 更新的一份）。任一主机滞后、不可达或只发布了一部分 pack，都不会漏掉另一份已经可用的版本。
+应用默认读 `https://github.com/imi4u36d/mimi/releases/download/packs/pack-index.json`；结果缓存 6 小时，面板「重新检查」与打开安装面板会强制刷新，在线索引不可达时才回退内置索引。
 
 - **CI 只构建缺失版本。** `plan-pack-builds.py` 先读已发布的索引，再问每个上游 `/releases/latest`；只有索引里没有的稳定版才进入 macOS 构建矩阵。Splash 优先用官方 tarball 重打包（几秒），oMLX/MTPLX 从源码编译，MLX-Serve 用上游签名 CLI。
 - **`packs` release 与应用 release 分离。** 它用固定 tag `packs`、`--latest=false`，应用更新器不会把它当成新版本；pack 上传只改资产，不产生新 release。`make release-packs` 仍是手动补传/离线发布的入口。
-- **站点镜像只上传 JSON 就能发版。** `make pack-site` 默认把归档地址写成 GitHub `packs` release 的绝对地址（`SITE_ARCHIVE_BASE`），所以站点侧只需要上传一个几 KB 的 `pack-index.json` 到 `/flashcat/packs/`。要把归档也放到站点，用 `make pack-site-local`：它写相对地址并把索引引用的归档 hardlink 到 `vendor/site/packs/`，整个目录一次上传。发布后用 `make pack-site-check` 校验索引确实是 JSON、每个归档都可达且大小一致（`--deep` 再下载验 sha256）。
-- **站点可以让脚本每 20 分钟自动拉新 pack。** `scripts/engines/site-refresh.sh` 读站点现有索引 + GitHub 索引，合并没有的版本，下载并校验新归档，然后原子替换索引；`deploy/systemd` 里有配套 timer。它只镜像已发布的 pack，不负责编译——编译在 GitHub Actions 或本机。
-- **站点不能让 SPA 回退接住索引路径。** flashxlab.com 对未知路径会返回 `index.html`；`/flashcat/packs/pack-index.json` 必须是真实静态文件，否则应用会把它识别为「网页而不是 JSON」并只用 GitHub 索引（面板会显示原因）。
-- **`generatedAt` 决定同版本谁生效。** 索引生成器写入 Unix 秒；两个主机都有同一版本时，新生成的覆盖旧的（修 sha256 / 换归档地址后重新生成即可），没有这个字段的旧索引视为最旧。面板里的时间就是参与合并的最新一份索引的生成时间。
+- **`generatedAt` 决定同版本谁生效。** 索引生成器写入 Unix 秒；重新生成会覆盖旧的一份（修 sha256 / 换归档地址后重新生成即可），没有这个字段的旧索引视为最旧。面板里的时间就是参与合并的索引生成时间。
 
 - **索引里的 `url` 相对索引自身解析。** `make-pack-index.sh` 不带 `--base-url` 时写的是相对文件名（`mtplx-2.13.3-arm64-macos27.0.tar.gz`），只有显式传了 `--base-url` 才换成发布域前缀。**本机绝对路径一律不写**：那样索引只在这台机器上能用，别人首次启动永远装不上引擎，而索引恰恰是要被分发出去的那一份。`http(s)://` 绝对地址是例外，原样保留——它明确指向一个上游托管、已经可用的归档。相对地址与本地绝对路径仍统一取 basename，脏的 release 文件不会把 `/Users/...` 带进发出的索引。
 - **归档默认放 `vendor/packs`，不要放 `dist/packs`。** `dist/` 是 Vite 的产物目录，`npm run build` 会清空它；把 GB 级归档放进去会在构建时被一起删掉。`make-pack-release.sh` 与 `make-pack-index.sh` 的默认输出/输入都是 `vendor/packs`（已 gitignore）。
-- **索引必须与归档同一个可达目录，或写绝对地址。** 相对地址意味着索引指到哪一层，归档就得在那层的旁边；`--base-url` 是唯一例外（归档上 CDN、索引留在别处）。GitHub release `packs` 里索引与归档并列，所以相对地址可直接用；flashxlab.com 的在线索引默认用 `SITE_ARCHIVE_BASE` 指向 GitHub 归档，用 `pack-site-local` 时才要求把归档一起上传到索引旁边。本机自测就用 `MIMI_PACK_INDEX_URL=file://$PWD/vendor/packs/pack-index.json`。
+- **索引必须与归档同一个可达目录，或写绝对地址。** 相对地址意味着索引指到哪一层，归档就得在那层的旁边；`--base-url` 是唯一例外（归档上 CDN、索引留在别处）。GitHub release `packs` 里索引与归档并列，所以相对地址可直接用。本机自测就用 `MIMI_PACK_INDEX_URL=file://$PWD/vendor/packs/pack-index.json`。
 - **pack 不可移动。** 原生扩展会把绝对 rpath 烧进去，安装路径必须含版本号且装完不许挪。`fix-pack-rpaths.sh` 负责把指向 pack 内部的 rpath 改写成 `@loader_path/...` 等价形式并重新签名。
 - **清单版本、目录名、引擎自己的 `--version` 三者必须一致**，构建脚本会挡。
 - 校验方式是用产物里的 python 起服务、打一次 `/health`，然后用 `lsof` 按端口杀进程释放（mtplx 的 argv 是 `python3.13`，`pkill -f` 杀不到）。

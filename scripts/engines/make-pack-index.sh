@@ -6,9 +6,7 @@
 #   scripts/engines/make-pack-index.sh
 #   scripts/engines/make-pack-index.sh --packs vendor/packs --base-url https://host/packs
 #   scripts/engines/make-pack-index.sh --out pack-index.json --base-url https://host/packs
-#   scripts/engines/make-pack-index.sh --out vendor/site/packs/pack-index.json --stage vendor/site/packs
 #
-# `--stage DIR` hardlinks (or copies) every archive referenced by a relative URL
 # into DIR, so the whole folder — index plus archives — can be uploaded to a
 # static host in one go. Absolute URLs are left alone: their archives live on
 # another host.
@@ -29,14 +27,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PACKS="$ROOT/vendor/packs"
 OUT="$ROOT/pack-index.json"
 BASE_URL=""
-STAGE=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --packs)    PACKS="$2"; shift 2 ;;
     --out)      OUT="$2"; shift 2 ;;
     --base-url) BASE_URL="$2"; shift 2 ;;
-    --stage)    STAGE="$2"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -55,7 +51,7 @@ if [ ${#RELEASES[@]} -eq 0 ]; then
   exit 1
 fi
 
-PACKS="$PACKS" OUT="$OUT" BASE_URL="$BASE_URL" STAGE="$STAGE" python3 - "${RELEASES[@]}" <<'PY'
+PACKS="$PACKS" OUT="$OUT" BASE_URL="$BASE_URL" python3 - "${RELEASES[@]}" <<'PY'
 import json, os, re, shutil, sys, time
 
 packs_dir = os.environ["PACKS"]
@@ -117,29 +113,4 @@ for engine in sorted(engines):
     print(f"    {engine}: {versions}")
 print(f"==> {out}")
 
-stage = os.environ.get("STAGE", "")
-if stage:
-    os.makedirs(stage, exist_ok=True)
-    staged = 0
-    for entries in engines.values():
-        for entry in entries:
-            url = entry["url"]
-            if re.match(r"^(https?|file)://", url):
-                continue
-            name = os.path.basename(url)
-            source = os.path.join(packs_dir, name)
-            target = os.path.join(stage, name)
-            if not os.path.isfile(source):
-                print(f"warning: {name} is listed but missing from {packs_dir}", file=sys.stderr)
-                continue
-            if os.path.abspath(source) == os.path.abspath(target):
-                continue
-            if os.path.lexists(target):
-                os.unlink(target)
-            try:
-                os.link(source, target)
-            except OSError:
-                shutil.copy2(source, target)
-            staged += 1
-    print(f"==> staged {staged} archive(s) in {stage}")
 PY

@@ -21,16 +21,10 @@ use crate::logs::now_seconds;
 use crate::state::AppState;
 
 const EMBEDDED_INDEX: &str = include_str!("../../pack-index.json");
-/// Online indexes, tried in parallel and merged per engine/version. GitHub's
-/// `packs` release is the baseline. The flashxlab.com copy is an optional
-/// self-hosted mirror: uncomment it after deploying
-/// `scripts/engines/site-refresh.sh`. When both are present, neither host being
-/// stale can hide a runtime the other one already published.
+/// The online index, merged per engine/version with the embedded copy.
 /// `MIMI_PACK_INDEX_URL` still wins for local testing.
-const REMOTE_INDEX_URLS: &[&str] = &[
-    // "https://flashxlab.com/flashcat/packs/pack-index.json",
-    "https://github.com/imi4u36d/mimi/releases/download/packs/pack-index.json",
-];
+const REMOTE_INDEX_URLS: &[&str] =
+    &["https://github.com/imi4u36d/mimi/releases/download/packs/pack-index.json"];
 /// A remote answer is reused for six hours; "重新检查" forces a refetch.
 const REMOTE_INDEX_TTL: Duration = Duration::from_secs(6 * 3600);
 const REMOTE_INDEX_CACHE: &str = "pack-index.remote.json";
@@ -1188,14 +1182,14 @@ mod tests {
         ]}}"#;
         let loaded = parse_index(
             text,
-            Some("https://flashxlab.com/flashcat/packs".into()),
-            "https://flashxlab.com/flashcat/packs/pack-index.json".into(),
+            Some("https://packs.example.com".into()),
+            "https://packs.example.com/pack-index.json".into(),
         )
         .unwrap();
         assert_eq!(loaded.generated_at, 10);
         assert_eq!(
             loaded.engines["splash"][0].url,
-            "https://flashxlab.com/flashcat/packs/splash-1.7.6.tar.gz"
+            "https://packs.example.com/splash-1.7.6.tar.gz"
         );
     }
 
@@ -1203,8 +1197,8 @@ mod tests {
     fn html_fallback_is_reported_as_a_page_not_json() {
         let error = parse_index(
             "<!doctype html><title>flashXlab</title>",
-            Some("https://flashxlab.com".into()),
-            "https://flashxlab.com/pack-index.json".into(),
+            Some("https://packs.example.com".into()),
+            "https://packs.example.com/pack-index.json".into(),
         )
         .unwrap_err();
         assert!(error.contains("网页而不是 JSON"), "{error}");
@@ -1217,11 +1211,11 @@ mod tests {
                 r#"{"schemaVersion":1,"generatedAt":10,"engines":{"splash":[
                     {"version":"1.7.5","url":"a.tar.gz","sha256":"aa","bytes":1}
                 ]}}"#,
-                Some("https://flashxlab.com/packs".into()),
-                "https://flashxlab.com/packs/pack-index.json".into(),
+                Some("https://packs.example.com".into()),
+                "https://packs.example.com/pack-index.json".into(),
             )
             .unwrap(),
-            url: "https://flashxlab.com/flashcat/packs/pack-index.json",
+            url: "https://packs.example.com/pack-index.json",
             priority: 0,
         };
         let newer = FetchedIndex {

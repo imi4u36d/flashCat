@@ -15,8 +15,7 @@ CARGO_ENV := PATH="$(RUST_BIN):$$PATH"
 
 .PHONY: all app install dev web test version-check package dmg run uninstall \
 	cli install-cli \
-	splash-pack pack-index pack-plan release-packs pack-site pack-site-local \
-	pack-site-check clean
+	splash-pack pack-index pack-plan release-packs clean
 
 all: app
 
@@ -78,31 +77,6 @@ splash-pack:
 ## live somewhere else than beside the index (`make pack-index BASE_URL=…`).
 pack-index:
 	./scripts/engines/make-pack-index.sh $(if $(BASE_URL),--base-url $(BASE_URL),)
-
-## The online index the app reads first. Uploading one JSON file refreshes it —
-## no app build, no GitHub release. Archives default to the GitHub `packs`
-## release; `make pack-site-local` points at archives beside the index instead.
-SITE_DIR ?= vendor/site/packs
-SITE_INDEX_URL ?= https://flashxlab.com/flashcat/packs/pack-index.json
-SITE_ARCHIVE_BASE ?= https://github.com/imi4u36d/mimi/releases/download/packs
-pack-site:
-	./scripts/engines/make-pack-index.sh --out $(SITE_DIR)/pack-index.json \
-		$(if $(SITE_ARCHIVE_BASE),--base-url $(SITE_ARCHIVE_BASE),)
-	@if [ -z "$(SKIP_CHECK)" ]; then \
-		./scripts/engines/check-pack-site.sh $(SITE_DIR)/pack-index.json; \
-	fi
-
-## Same index, but relative archive URLs and every archive staged (hardlinked)
-## into SITE_DIR — upload the whole folder to serve archives from the site too.
-pack-site-local:
-	./scripts/engines/make-pack-index.sh --out $(SITE_DIR)/pack-index.json --stage $(SITE_DIR)
-	@if [ -z "$(SKIP_CHECK)" ]; then \
-		./scripts/engines/check-pack-site.sh $(SITE_DIR)/pack-index.json; \
-	fi
-
-## Fetch the published index and check every archive URL it lists.
-pack-site-check:
-	./scripts/engines/check-pack-site.sh $(SITE_INDEX_URL)
 
 ## Print the upstream versions GitHub Actions would build next (no build).
 pack-plan:

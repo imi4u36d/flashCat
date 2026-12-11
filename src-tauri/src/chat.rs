@@ -377,20 +377,31 @@ impl ChatStore {
             }
             thread.updated_at = now_seconds();
         }
-        if let Some(index) = state
+        // The conversation view mirrors the thread the user has open. A turn
+        // that finishes in the background after the user switched threads must
+        // update its own thread only: pushing here would show thread A's reply
+        // inside thread B and then persist it into conversation.json.
+        let in_view = state
             .conversation
             .iter()
-            .position(|candidate| candidate.id == message.id)
-        {
+            .position(|candidate| candidate.id == message.id);
+        let viewing = state.active_thread.as_deref() == Some(thread_id);
+        if let Some(index) = in_view {
             state.conversation[index] = message.clone();
-        } else {
+        } else if viewing {
             state.conversation.push(message.clone());
         }
-        let conversation = state.conversation.clone();
+        let conversation = if in_view.is_some() || viewing {
+            Some(state.conversation.clone())
+        } else {
+            None
+        };
         let threads = state.threads.clone();
         drop(state);
         self.persist_threads(&threads);
-        self.persist_conversation(&conversation);
+        if let Some(conversation) = conversation {
+            self.persist_conversation(&conversation);
+        }
     }
 
     pub fn delete_thread(&self, id: &str) {
@@ -954,7 +965,11 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         let mut round_usage = Usage::default();
         let mut round_first_token = false;
         let mut round_finish_reason: Option<String> = None;
-        let mut buffer = String::new();
+        // SSE lines arrive on arbitrary TCP boundaries, so bytes are buffered
+        // and decoded only once a full line is in hand; decoding each chunk on
+        // its own would turn a split CJK/emoji character into U+FFFD and drop
+        // the line as invalid JSON.
+        let mut buffer: Vec<u8> = Vec::new();
         let mut stream = response.bytes_stream();
         let mut pending_content = String::new();
         let mut pending_reasoning = String::new();
@@ -1001,9 +1016,11 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                 chunk = stream.next() => {
                     let Some(chunk) = chunk else { break };
                     let chunk = chunk.map_err(|error| format!("读取流失败：{error}"))?;
-                    buffer.push_str(&String::from_utf8_lossy(&chunk));
-                    while let Some(index) = buffer.find('\n') {
-                        let line = buffer[..index].trim_end_matches('\r').to_string();
+                    buffer.extend_from_slice(&chunk);
+                    while let Some(index) = buffer.iter().position(|byte| *byte == b'\n') {
+                        let line = String::from_utf8_lossy(&buffer[..index])
+                            .trim_end_matches('\r')
+                            .to_string();
                         buffer.drain(..=index);
                         let Some(payload) = line.strip_prefix("data:") else { continue };
                         let payload = payload.trim();
@@ -1094,8 +1111,9 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                 }
             }
         }
-        if !interrupted && buffer.trim().starts_with("data:") {
-            if let Some(payload) = buffer.trim().strip_prefix("data:") {
+        let tail = String::from_utf8_lossy(&buffer);
+        if !interrupted && tail.trim().starts_with("data:") {
+            if let Some(payload) = tail.trim().strip_prefix("data:") {
                 let payload = payload.trim();
                 if payload != "[DONE]" {
                     if let Ok(value) = serde_json::from_str::<Value>(payload) {
@@ -1211,6 +1229,12 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         usage.merge_round(round_usage);
 
         if interrupted || !tools_enabled || round_calls.is_empty() {
+            if interrupted {
+                // Cancelled mid-stream: these calls were never executed (their
+                // arguments may even be cut off), so they have no tool response
+                // to replay and would poison the next request.
+                round_calls.clear();
+            }
             all_calls.extend(round_calls);
             break;
         }
@@ -1291,6 +1315,13 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                 interrupted = true;
                 break;
             }
+        }
+        if interrupted {
+            // Cancelled while a call was still running: results are pushed in
+            // call order, so keeping that prefix leaves every assistant
+            // tool_call paired with its tool response. Strict engines reject
+            // the whole conversation when one is missing.
+            round_calls.truncate(round_results.len());
         }
         if raw_text_calls {
             // The text protocol has no wire-level call/result pairing: replay
@@ -1610,30 +1641,47 @@ pub(crate) fn build_request(
             continue;
         }
         if !message.tool_calls.is_empty() {
-            let calls: Vec<Value> = message
+            // Older builds persisted cancelled tool rounds with every call but
+            // only the results that ran. Replaying an assistant tool_calls row
+            // without its tool response makes strict engines reject the whole
+            // conversation, so only complete pairs go out.
+            let paired: Vec<&ToolCall> = message
                 .tool_calls
                 .iter()
-                .map(|call| {
-                    json!({
-                        "id": call.id,
-                        "type": "function",
-                        "function": {"name": call.name, "arguments": call.arguments}
-                    })
+                .filter(|call| {
+                    message
+                        .tool_results
+                        .iter()
+                        .any(|result| result.call_id == call.id)
                 })
                 .collect();
-            let mut row = json!({"role": "assistant", "tool_calls": calls});
-            if !message.content.is_empty() {
-                row["content"] = Value::String(message.content.clone());
+            if !paired.is_empty() {
+                let calls: Vec<Value> = paired
+                    .iter()
+                    .map(|call| {
+                        json!({
+                            "id": call.id,
+                            "type": "function",
+                            "function": {"name": call.name, "arguments": call.arguments}
+                        })
+                    })
+                    .collect();
+                let mut row = json!({"role": "assistant", "tool_calls": calls});
+                if !message.content.is_empty() {
+                    row["content"] = Value::String(message.content.clone());
+                }
+                rows.push(row);
+                for result in &message.tool_results {
+                    if paired.iter().any(|call| call.id == result.call_id) {
+                        rows.push(json!({
+                            "role": "tool",
+                            "tool_call_id": result.call_id,
+                            "content": result.content,
+                        }));
+                    }
+                }
+                continue;
             }
-            rows.push(row);
-            for result in &message.tool_results {
-                rows.push(json!({
-                    "role": "tool",
-                    "tool_call_id": result.call_id,
-                    "content": result.content,
-                }));
-            }
-            continue;
         }
         if message.content.is_empty() && message.user_image_paths.is_empty() {
             continue;
@@ -1999,6 +2047,83 @@ mod tests {
         assert_eq!(body["min_p"], 0.0);
         assert_eq!(body["presence_penalty"], 0.0);
         assert_eq!(body["repetition_penalty"], 1.0);
+    }
+
+    #[test]
+    fn a_background_turn_never_writes_into_the_open_thread() {
+        let paths = temp_paths();
+        let store = ChatStore::load(&paths);
+        let first = store.new_thread(None);
+        store.append(
+            &first.id,
+            ChatMessage::user("你好".into(), None, Vec::new()),
+        );
+        let second = store.new_thread(None);
+        store.append(
+            &second.id,
+            ChatMessage::user("别的话题".into(), None, Vec::new()),
+        );
+        // The first thread's turn finishes while the second one is open.
+        let mut reply = ChatMessage::assistant("m".into());
+        reply.content = "迟到的回答".into();
+        store.replace(&first.id, reply.clone());
+        let snapshot = store.snapshot();
+        assert_eq!(
+            snapshot.active_thread_id.as_deref(),
+            Some(second.id.as_str())
+        );
+        assert!(snapshot
+            .conversation
+            .iter()
+            .all(|message| message.id != reply.id));
+        let stored = snapshot
+            .threads
+            .iter()
+            .find(|thread| thread.id == first.id)
+            .unwrap();
+        assert!(stored.messages.iter().any(|message| message.id == reply.id));
+        let persisted: Vec<ChatMessage> =
+            serde_json::from_str(&std::fs::read_to_string(paths.conversation_file()).unwrap())
+                .unwrap();
+        assert!(persisted.iter().all(|message| message.id != reply.id));
+        let _ = std::fs::remove_dir_all(&paths.support);
+    }
+
+    #[test]
+    fn a_cancelled_tool_round_replays_only_paired_calls() {
+        let settings = crate::settings::Settings::default();
+        let mut assistant = message("assistant", "看看目录");
+        assistant.tool_calls = vec![
+            ToolCall {
+                id: "call_1".into(),
+                name: "fs.list".into(),
+                arguments: "{\"path\":\".\"}".into(),
+            },
+            ToolCall {
+                id: "call_2".into(),
+                name: "fs.read".into(),
+                arguments: "{\"path\":\"./a".into(),
+            },
+        ];
+        assistant.tool_results = vec![ToolResult {
+            call_id: "call_1".into(),
+            content: "a.txt".into(),
+        }];
+        let body = build_request(
+            &settings,
+            "m",
+            &[message("user", "hi"), assistant],
+            &[],
+            &[],
+        )
+        .unwrap();
+        let rows = body["messages"].as_array().unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[1]["role"], "assistant");
+        assert_eq!(rows[1]["tool_calls"].as_array().unwrap().len(), 1);
+        assert_eq!(rows[1]["tool_calls"][0]["id"], "call_1");
+        assert_eq!(rows[2]["role"], "tool");
+        assert_eq!(rows[2]["tool_call_id"], "call_1");
     }
 
     #[test]

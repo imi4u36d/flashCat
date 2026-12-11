@@ -89,13 +89,14 @@ export function LogsPage() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-
+  // 行数在上限处恒定，跟随要看最新一行，而不是数组长度。
+  const latestSeq = filtered[filtered.length - 1]?.seq;
   useEffect(() => {
     if (!autoScroll || paused) return;
     const element = scrollRef.current;
     if (!element) return;
     element.scrollTop = element.scrollHeight;
-  }, [filtered.length, rowsReady, autoScroll, paused]);
+  }, [latestSeq, rowsReady, autoScroll, paused]);
 
   const clear = async () => {
     try {
@@ -298,20 +299,22 @@ const LogRow = memo(LogRowView);
 function highlight(text: string, query: string) {
   const needle = query.trim();
   if (!needle) return text;
-  const lower = text.toLowerCase();
-  const target = needle.toLowerCase();
+  // Match case-insensitively on the original string: lowercasing can change
+  // length (e.g. "İ" → "i̇"), so indices taken from a lowercased copy would
+  // slice the wrong characters out of `text`.
+  const pattern = new RegExp(
+    needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    "gi",
+  );
   const parts: Array<string | { hit: string }> = [];
   let index = 0;
-  while (index < text.length) {
-    const found = lower.indexOf(target, index);
-    if (found < 0) {
-      parts.push(text.slice(index));
-      break;
-    }
+  for (const match of text.matchAll(pattern)) {
+    const found = match.index ?? 0;
     if (found > index) parts.push(text.slice(index, found));
-    parts.push({ hit: text.slice(found, found + needle.length) });
-    index = found + needle.length;
+    parts.push({ hit: match[0] });
+    index = found + match[0].length;
   }
+  if (index < text.length) parts.push(text.slice(index));
   return parts.map((part, position) =>
     typeof part === "string" ? (
       part

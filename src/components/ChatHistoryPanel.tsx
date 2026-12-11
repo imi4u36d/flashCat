@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import {
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -26,6 +27,7 @@ import {
   MenuItem,
   Modal,
   SearchInput,
+  useOverlayEscape,
 } from "./ui";
 
 /// 对话历史面板：历史从侧边栏搬进对话页后，搜索、置顶、重命名、删除全部
@@ -80,17 +82,11 @@ export function ChatHistoryPanel({
   }, [threads, query]);
   const groups = useMemo(() => groupThreads(filtered), [filtered, t]);
 
-  // Escape 关面板；菜单或弹窗打开时它们先消费按键，面板保持不动。
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (menu || renameTarget || deleteTarget) return;
-      onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, menu, renameTarget, deleteTarget, onClose]);
+  // Escape 关面板；菜单或弹窗在栈顶时先由它们消费按键，面板保持不动。
+  useOverlayEscape(open, onClose);
+
+  const closeMenu = useCallback(() => setMenu(null), []);
+  useOverlayEscape(Boolean(menu), closeMenu);
 
   useEffect(() => {
     if (!menu) return;
@@ -103,15 +99,8 @@ export function ChatHistoryPanel({
         setMenu(null);
       }
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenu(null);
-    };
     document.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
+    return () => document.removeEventListener("mousedown", onPointerDown);
   }, [menu]);
 
   const menuThread =
@@ -322,6 +311,7 @@ export function ChatHistoryPanel({
           value={renameText}
           onChange={(event) => setRenameText(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "Enter") void renameThread();
           }}
         />

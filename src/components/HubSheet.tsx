@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "./Icon";
@@ -82,7 +82,13 @@ export function HubSheet({
     [engines],
   );
 
+  // Monotonic request ids: a slower older response must never overwrite the
+  // newest search results or repo detail.
+  const searchSeqRef = useRef(0);
+  const repoSeqRef = useRef(0);
+
   const runSearch = async (nextPage = 0) => {
+    const seq = (searchSeqRef.current += 1);
     setLoading(true);
     try {
       const pageData = await api.hubSearch({
@@ -92,6 +98,7 @@ export function HubSheet({
         page: nextPage,
         source,
       });
+      if (seq !== searchSeqRef.current) return;
       if (pageData.error && source === "huggingFace" && !autoTried) {
         setAutoTried(true);
         const mirror = await api.hubSearch({
@@ -101,6 +108,7 @@ export function HubSheet({
           page: nextPage,
           source: "hfMirror",
         });
+        if (seq !== searchSeqRef.current) return;
         if (!mirror.error) {
           setSource("hfMirror");
           setResult(mirror);
@@ -111,6 +119,7 @@ export function HubSheet({
       setResult(pageData);
       setPageIndex(nextPage);
     } catch (error) {
+      if (seq !== searchSeqRef.current) return;
       setResult({
         items: [],
         page: nextPage,
@@ -119,7 +128,7 @@ export function HubSheet({
         error: errorMessage(error),
       });
     } finally {
-      setLoading(false);
+      if (seq === searchSeqRef.current) setLoading(false);
     }
   };
 
@@ -147,6 +156,11 @@ export function HubSheet({
 
   useEffect(() => {
     if (!open) {
+      // Drop responses still in flight so they cannot repopulate a closed sheet.
+      searchSeqRef.current += 1;
+      repoSeqRef.current += 1;
+      setLoading(false);
+      setRepoLoading(false);
       setSelectedRepo(null);
       setInstalls([]);
       setQuery("");
@@ -156,12 +170,14 @@ export function HubSheet({
   }, [open]);
 
   const openRepo = async (item: HubItem) => {
+    const seq = (repoSeqRef.current += 1);
     setRepoLoading(true);
     try {
       const [repo, localInstalls] = await Promise.all([
         api.hubRepo(item.id, source),
         api.repoInstalls(item.id).catch(() => [] as RepoInstall[]),
       ]);
+      if (seq !== repoSeqRef.current) return;
       setSelectedRepo(repo);
       setInstalls(localInstalls);
       const compatible = installed.filter(
@@ -189,6 +205,7 @@ export function HubSheet({
           const shared = (await api.sharedModels()).find(
             (row) => row.repo.toLowerCase() === item.id.toLowerCase(),
           );
+          if (seq !== repoSeqRef.current) return;
           const granted = (shared?.engines ?? []).filter((id) =>
             compatible.some((engine) => engine.id === id),
           );
@@ -225,9 +242,10 @@ export function HubSheet({
         installedCompanion ?? (group?.required ? (group.options[0]?.id ?? "") : ""),
       );
     } catch (error) {
+      if (seq !== repoSeqRef.current) return;
       toast("error", errorMessage(error));
     } finally {
-      setRepoLoading(false);
+      if (seq === repoSeqRef.current) setRepoLoading(false);
     }
   };
 
@@ -683,6 +701,7 @@ export function HubSheet({
               value={query}
               onChange={setQuery}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                 if (event.key === "Enter") void runSearch(0);
               }}
               placeholder={

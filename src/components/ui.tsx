@@ -11,6 +11,7 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type TextareaHTMLAttributes,
 } from "react";
@@ -611,7 +612,7 @@ export function Select<T extends string>({
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const ref = useClickOutside<HTMLDivElement>(close);
-  useEscape(open, close);
+  useOverlayEscape(open, close);
 
   const selected = options.find((item) => item.value === value);
 
@@ -803,8 +804,85 @@ export function Modal({
   footer?: ReactNode;
 }) {
   const { t } = useTranslation();
-  useEscape(open, onClose);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const isTop = useOverlayEscape(open, onClose);
   const { mounted, state } = usePresence(open, 190);
+
+  // Remember the element that opened the dialog so focus can go back to it.
+  // Content that receives autoFocus on mount is not a restore target.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const active = document.activeElement;
+    previousFocusRef.current =
+      active instanceof HTMLElement && !dialogRef.current?.contains(active)
+        ? active
+        : null;
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open || !mounted) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const previous = previousFocusRef.current;
+    // Content mounted with autoFocus keeps its own target; everything else
+    // lands on the dialog itself and Tabs into the content from there.
+    if (!dialog.contains(document.activeElement)) {
+      dialog.focus({ preventScroll: true });
+    }
+    return () => {
+      const active = document.activeElement;
+      if (
+        previous?.isConnected &&
+        (!active || active === document.body || dialog.contains(active))
+      ) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [open, mounted]);
+
+  // Keep keyboard focus inside the topmost dialog: anything behind the modal
+  // (or focus dropped to the page after a stacked overlay closes) is unreachable.
+  useEffect(() => {
+    if (!open || !mounted) return;
+    const onFocusIn = (event: FocusEvent) => {
+      if (!isTop()) return;
+      const dialog = dialogRef.current;
+      const target = event.target;
+      if (!dialog || !(target instanceof Node) || dialog.contains(target)) return;
+      dialog.focus({ preventScroll: true });
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, [open, mounted, isTop]);
+
+  const trapTab = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab" || event.nativeEvent.isComposing) return;
+    const dialog = dialogRef.current;
+    const target = event.target;
+    if (!dialog || !(target instanceof HTMLElement)) return;
+    // A nested dialog owns the keystroke; this one must not steal its focus.
+    if (target.closest('[role="dialog"]') !== dialog) return;
+    const items = focusableElements(dialog);
+    if (items.length === 0) {
+      event.preventDefault();
+      dialog.focus({ preventScroll: true });
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === dialog || active === first || !dialog.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !dialog.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
   if (!mounted) return null;
   const closing = state === "closing";
   return (
@@ -817,8 +895,11 @@ export function Modal({
         onClick={closing ? undefined : onClose}
       />
       <div
+        ref={dialogRef}
+        tabIndex={-1}
+        onKeyDown={trapTab}
         className={cx(
-          "relative flex max-h-[82vh] w-full flex-col overflow-hidden rounded-[18px] border border-line bg-surface shadow-[var(--shadow-float)]",
+          "relative flex max-h-[82vh] w-full flex-col overflow-hidden rounded-[18px] border border-line bg-surface shadow-[var(--shadow-float)] outline-none",
           closing ? "animate-modal-out pointer-events-none" : "animate-modal-in",
         )}
         style={{ maxWidth: width }}
@@ -843,15 +924,69 @@ export function Modal({
 }
 
 
-function useEscape(open: boolean, onClose: () => void) {
+// Overlay layers: Escape may only reach the topmost overlay, otherwise one
+// press closes a whole stack of them (command palette over a modal, a select
+// over a dialog, ...). Layers register while they are open and pop on unmount.
+const overlayStack: string[] = [];
+let overlaySeq = 0;
+
+function useOverlayLayer(active: boolean): () => boolean {
+  const idRef = useRef("");
+  if (!idRef.current) idRef.current = `overlay-${(overlaySeq += 1)}`;
+  useLayoutEffect(() => {
+    if (!active) return;
+    const id = idRef.current;
+    overlayStack.push(id);
+    return () => {
+      const index = overlayStack.lastIndexOf(id);
+      if (index !== -1) overlayStack.splice(index, 1);
+    };
+  }, [active]);
+  return useCallback(
+    () => overlayStack[overlayStack.length - 1] === idRef.current,
+    [],
+  );
+}
+
+export function useOverlayEscape(
+  active: boolean,
+  onClose: () => void,
+  options?: { preventDefault?: boolean },
+): () => boolean {
+  const isTop = useOverlayLayer(active);
+  const preventDefault = options?.preventDefault ?? false;
   useEffect(() => {
-    if (!open) return;
+    if (!active) return;
     const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      // An IME candidate window uses Escape to cancel the composition; that
+      // keystroke must not bubble up as a dismiss gesture.
+      if (event.isComposing || event.keyCode === 229) return;
+      if (!isTop()) return;
+      if (preventDefault) event.preventDefault();
+      onClose();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [open, onClose]);
+  }, [active, isTop, onClose, preventDefault]);
+  return isTop;
+}
+
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",");
+
+function focusableElements(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (element) =>
+      element.getAttribute("aria-hidden") !== "true" &&
+      element.getClientRects().length > 0,
+  );
 }
 
 export function Spinner({ size = 14 }: { size?: number }) {

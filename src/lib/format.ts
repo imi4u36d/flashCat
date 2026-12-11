@@ -50,7 +50,9 @@ const TOKEN_UNITS = ["", "K", "M", "B"] as const;
 
 /** 12.3K / 692.8M / 1.4B：逐 token 读数按量级进位（原生 Format.tokens）。 */
 export function tokens(value: number | null | undefined): string {
-  if (value === null || value === undefined || value <= 0) return "0";
+  if (value === null || value === undefined || Number.isNaN(value) || value <= 0) {
+    return "0";
+  }
   let size = value;
   let index = 0;
   while (size >= 999.95 && index < TOKEN_UNITS.length - 1) {
@@ -63,7 +65,9 @@ export function tokens(value: number | null | undefined): string {
 
 /** 131072 → 131K，只用于上下文窗口这种整千读数（原生 Format.tokensShort）。 */
 export function tokensShort(value: number | null | undefined): string {
-  if (value === null || value === undefined || value <= 0) return "—";
+  if (value === null || value === undefined || Number.isNaN(value) || value <= 0) {
+    return "—";
+  }
   let size = value;
   let index = 0;
   while (size >= 999.5 && index < TOKEN_UNITS.length - 1) {
@@ -308,9 +312,11 @@ export function maskToolMarkup(text: string): string {
     if (at >= 0) out = out.slice(0, at);
   }
   // A marker split across two deltas: drop the unfinished tail until the next
-  // token completes it.
+  // token completes it. Only a tail of 4+ marker chars is wire format; shorter
+  // tails ("<t", "<|", "``", "```") are ordinary prose or a closed Markdown
+  // span/fence and must survive on both streaming and persisted text.
   for (const marker of TOOL_MARKERS) {
-    for (let length = Math.min(marker.length - 1, out.length); length >= 2; length -= 1) {
+    for (let length = Math.min(marker.length - 1, out.length); length >= 4; length -= 1) {
       if (out.endsWith(marker.slice(0, length))) {
         return out.slice(0, out.length - length);
       }

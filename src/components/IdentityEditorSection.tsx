@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, errorMessage } from "../lib/api";
@@ -48,6 +48,9 @@ export function IdentityEditorSection({
   const engines = useApp((state) => state.snapshot?.engines ?? []);
   const [generating, setGenerating] = useState(false);
   const [picking, setPicking] = useState(false);
+  // 肖像生成要跑数十秒，期间文本仍可编辑；完成时按最新值合并，避免回退用户输入。
+  const valueRef = useRef(value);
+  valueRef.current = value;
 
   const imageModels = useMemo(
     () => engines.flatMap((engine) => engine.models).filter(isImageModel),
@@ -119,18 +122,19 @@ export function IdentityEditorSection({
         useExistingReference: value.referenceImages.length > 0,
         referenceImages: value.referenceImages,
       });
+      const latest = valueRef.current;
       const nextRefs = Array.from(
-        new Set([res.path, ...value.referenceImages]),
+        new Set([res.path, ...latest.referenceImages]),
       ).slice(0, MAX_REFERENCE_IMAGES);
       onChange({
-        ...value,
-        imageSeed: value.imageSeed ?? res.seed,
-        imageModel: value.imageModel ?? res.model,
+        ...latest,
+        imageSeed: latest.imageSeed ?? res.seed,
+        imageModel: latest.imageModel ?? res.model,
         referenceImages: nextRefs,
       });
       toast(
         "success",
-        t("profiles.portraitGenerated", { seed: value.imageSeed ?? res.seed }),
+        t("profiles.portraitGenerated", { seed: latest.imageSeed ?? res.seed }),
       );
     } catch (error) {
       toast("error", errorMessage(error));

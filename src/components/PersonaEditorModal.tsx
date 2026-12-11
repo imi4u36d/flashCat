@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, errorMessage } from "../lib/api";
@@ -142,13 +142,17 @@ export function PersonaEditorModal({
   const [form, setForm] = useState<EditorState>(() => makeInitialState(persona, settings));
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // 后台 refresh() 每次都换 settings 引用；放进依赖会反复重置未保存的表单，
+  // 所以只在打开/切换人设时重置，默认值经 ref 读取最新 settings。
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   useEffect(() => {
     if (!open) return;
-    setForm(makeInitialState(persona, settings));
+    setForm(makeInitialState(persona, settingsRef.current));
     setSaving(false);
     setConfirmDelete(false);
-  }, [open, persona, settings]);
+  }, [open, persona]);
 
   const submit = async () => {
     const trimmedName = form.name.trim();
@@ -336,7 +340,9 @@ export function PersonaEditorModal({
 
         <IdentityEditorSection
           value={form.identity}
-          onChange={(identity) => setForm({ ...form, identity })}
+          onChange={(identity) =>
+            setForm((prev) => ({ ...prev, identity }))
+          }
           personaId={persona?.id ?? null}
         />
 

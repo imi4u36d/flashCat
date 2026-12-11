@@ -221,8 +221,11 @@ export function accentPalette(
   if (preset === "iconOrange") {
     return dark ? orange.dark : orange.light;
   }
+  // 纯黑（seed 0）是合法的自定义主题，不能按真值判断回落到预设色。
   const seedHex =
-    preset === "custom" && seed ? seed : seeds[preset] ?? seeds.violet;
+    preset === "custom" && typeof seed === "number"
+      ? seed
+      : seeds[preset] ?? seeds.violet;
   return derive(seedHex, dark);
 }
 

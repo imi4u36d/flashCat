@@ -221,12 +221,17 @@ export function ModelsPage() {
       }
       return;
     }
-    selectEngine(engine.id, model.id);
     if (engine.runtime.state === "ready") {
-      if (engine.runtime.model === model.id) return;
+      if (engine.runtime.model === model.id) {
+        selectEngine(engine.id, model.id);
+        return;
+      }
+      // Selecting before the swap is confirmed would leave the composer bound
+      // to a model the engine is not serving if the user cancels.
       setSwitchTarget({ engine, model });
       return;
     }
+    selectEngine(engine.id, model.id);
     setBusy(`use:${engine.id}:${model.id}`);
     try {
       await api.startEngine(engine.id, model.id);
@@ -240,9 +245,17 @@ export function ModelsPage() {
 
   const confirmSwitch = async () => {
     if (!switchTarget) return;
+    // The chat page can still be mid-stream while this page is open; swapping
+    // the resident weights would cut the reply short.
+    if (Object.keys(useApp.getState().streaming).length > 0) {
+      setSwitchTarget(null);
+      toast("warning", t("app.stopBeforeSwitch"));
+      return;
+    }
     setBusy("switch");
     try {
       await api.switchModel(switchTarget.engine.id, switchTarget.model.id);
+      selectEngine(switchTarget.engine.id, switchTarget.model.id);
       toast("success", t("models.switchedTo", { model: shortModel(switchTarget.model.id) }));
       setSwitchTarget(null);
     } catch (error) {

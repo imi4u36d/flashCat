@@ -92,6 +92,9 @@ docs(architecture): 记录 pack 索引契约
 一个提交只做一件事。格式化、重命名这类大 diff 单独提交，方便 `git blame --ignore-rev`
 跳过。
 
+改动一律走分支 + PR，不直接提交到 `main`。AI 助手与自动化代理的额外约束见
+[AGENTS.md](AGENTS.md)。
+
 ## 版本
 
 `VERSION` 文件是唯一来源。不要在任何脚本里硬编码版本号——`scripts/version.sh`

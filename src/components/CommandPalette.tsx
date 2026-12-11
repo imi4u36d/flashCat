@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, errorMessage } from "../lib/api";
@@ -10,7 +10,7 @@ import { copyText, cx, shortModel } from "../lib/format";
 import type { EngineView, ModelRow, PageId } from "../lib/types";
 import { useApp } from "../store";
 import { Icon, type IconName } from "./Icon";
-import { EngineMark, Pill, usePresence } from "./ui";
+import { EngineMark, Pill, useOverlayEscape, usePresence } from "./ui";
 
 interface PaletteItem {
   id: string;
@@ -77,6 +77,11 @@ export function CommandPalette() {
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const closePalette = useCallback(() => setOpen(false), [setOpen]);
+
+  // Escape only closes the palette while it is the topmost overlay, so ⌘K
+  // stacked over a modal does not tear the modal down with it.
+  useOverlayEscape(open, closePalette, { preventDefault: true });
 
   useEffect(() => {
     if (!open) return;
@@ -333,11 +338,6 @@ export function CommandPalette() {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setOpen(false);
-        return;
-      }
       if (!filtered.length) return;
       if (event.key === "ArrowDown") {
         event.preventDefault();

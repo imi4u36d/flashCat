@@ -23,7 +23,7 @@ import {
 } from "../lib/thinking";
 import type { Settings } from "../lib/types";
 import { Icon } from "./Icon";
-import { MenuDivider, Popover, useClickOutside } from "./ui";
+import { MenuDivider, Popover, useClickOutside, useOverlayEscape } from "./ui";
 
 const EDGE_PAD = 8;
 
@@ -74,16 +74,9 @@ export function ThinkingSlider({
     if (!open) {
       activePointerIdRef.current = null;
       setDragPos(null);
-      return;
     }
-    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onWindowKeyDown);
-    return () => window.removeEventListener("keydown", onWindowKeyDown);
   }, [open]);
+  useOverlayEscape(open, closePopover);
 
   const committedLevel = thinkingLevelFromSettings(mode, effort);
   const committedIndex = thinkingLevelIndex(committedLevel);
